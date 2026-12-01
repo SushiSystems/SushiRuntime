@@ -55,7 +55,10 @@ namespace SushiRuntime
          * @param n Number of work-items to iterate.
          */
         template <int M = N, std::enable_if_t<M == 1, int> = 0>
-        Extent(std::size_t n) : extent(n) {}
+        Extent(std::size_t n) : extent(n)
+        {
+
+        }
 
         /**
          * @brief An extent from explicit per-dimension sizes (origin 0).
@@ -67,20 +70,29 @@ namespace SushiRuntime
                                    (std::is_convertible_v<Sizes, std::size_t> && ...),
                                    int> = 0>
         Extent(Sizes... sizes)
-            : extent(static_cast<std::size_t>(sizes)...) {}
+            : extent(static_cast<std::size_t>(sizes)...)
+        {
+
+        }
 
         /**
          * @brief An extent from a SYCL range, origin 0.
          * @param r Work-items per dimension.
          */
-        explicit Extent(sycl::range<N> r) : extent(r) {}
+        explicit Extent(sycl::range<N> r) : extent(r)
+        {
+
+        }
 
         /**
          * @brief An extent from a SYCL range and an explicit origin.
          * @param r Work-items per dimension.
          * @param o Index of the first work-item, so the kernel iterates a sub-box.
          */
-        Extent(sycl::range<N> r, sycl::id<N> o) : extent(r), origin(o) {}
+        Extent(sycl::range<N> r, sycl::id<N> o) : extent(r), origin(o)
+        {
+
+        }
 
         /**
          * @brief Reports how much work this shape represents.

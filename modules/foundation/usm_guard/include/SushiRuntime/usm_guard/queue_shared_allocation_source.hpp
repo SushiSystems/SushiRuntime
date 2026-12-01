@@ -47,7 +47,10 @@ namespace SushiRuntime
         {
             public:
                 /** @param queue Must outlive every allocation of the source. */
-                explicit QueueSharedAllocationSource(sycl::queue& queue) noexcept : queue_(&queue) {}
+                explicit QueueSharedAllocationSource(sycl::queue& queue) noexcept : queue_(&queue)
+                {
+
+                }
 
                 [[nodiscard]] void* allocate(std::size_t bytes, std::size_t alignment) override
                 {

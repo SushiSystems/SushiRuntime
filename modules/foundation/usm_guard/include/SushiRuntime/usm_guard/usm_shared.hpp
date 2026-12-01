@@ -56,7 +56,10 @@ namespace SushiRuntime
              */
             USMShared(sycl::queue& q, size_t count)
                 : owned_(std::make_unique<QueueSharedAllocationSource>(q)), source_(owned_.get()),
-                  ptr_(allocate(count)), count_(count) {}
+                  ptr_(allocate(count)), count_(count)
+            {
+
+            }
 
             /**
              * @brief Allocates through a source.
@@ -64,7 +67,10 @@ namespace SushiRuntime
              * @param count Number of elements of type T to allocate.
              */
             USMShared(SharedAllocationSource& source, size_t count)
-                : source_(&source), ptr_(allocate(count)), count_(count) {}
+                : source_(&source), ptr_(allocate(count)), count_(count)
+            {
+
+            }
 
             ~USMShared() { reset(); }
 

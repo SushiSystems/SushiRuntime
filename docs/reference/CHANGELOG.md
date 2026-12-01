@@ -5,6 +5,7 @@
 - 2026-12-01 — cli: Required SushiCore 0.21.1 and Python 3.11, and dropped `tomli`; the tooling version in `tools/settings.py` matches the pin (`pyproject.toml`).
 - 2026-12-01 — backlog: Moved every RW and KI entry to one table of B-<n> IDs; `docs/backlog/ID_MAP.md` maps each old ID.
 - 2026-12-01 — tests: Took `tolerance.hpp` from the SushiCore package through `sushi_test_support()` and removed the two copies (`SushiRuntimeTests.cmake`).
+- 2026-12-01 — build: Moved the option guards of the root `CMakeLists.txt` into `sushiruntime_add_examples()`, `sushiruntime_add_install_rules()` and `sushiruntime_add_test_tree()` (`cmake/`).
 - 2026-11-25 — general: Fault a host dereference of Device memory on the host backend (RW-175).
 - 2026-11-25 — api: Added RuntimeConfig::guard_device_memory and HostRuntimeConfig::guard_device_memory, off by default; Runtime::create() refuses it over a non-CPU device (RW-175, `runtime_config.hpp`).
 - 2026-11-25 — scheduler: Released a kernel whose last outstanding predecessor was just submitted on the same device at that submit, to wait for it on the device (RW-176, `submit_release.hpp`).

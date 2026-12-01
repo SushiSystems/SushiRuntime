@@ -262,7 +262,9 @@ namespace SushiRuntime
          */
         SchedulerExecutionEngine::SchedulerExecutionEngine(RuntimeContext& context)
             : impl_(make_sushi<Impl>(context))
-        {}
+        {
+
+        }
 
         /**
          * @brief Destroys the SchedulerExecutionEngine.

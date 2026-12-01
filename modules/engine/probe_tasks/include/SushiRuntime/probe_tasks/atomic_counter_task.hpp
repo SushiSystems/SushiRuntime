@@ -57,7 +57,10 @@ namespace SushiRuntime
              * @param c Reference to the atomic counter to increment.
              */
             explicit AtomicCounterTask(std::atomic<size_t>& c)
-                : counter_(c) {}
+                : counter_(c)
+            {
+
+            }
 
             const char* name() const noexcept override { return "AtomicCounterTask"; }
 

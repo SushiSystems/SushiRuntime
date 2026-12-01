@@ -64,6 +64,8 @@ if(NOT SR_BUILD_TESTS)
     endfunction()
     function(sushiruntime_add_tier_test_programs)
     endfunction()
+    function(sushiruntime_add_test_tree)
+    endfunction()
     return()
 endif()
 
@@ -471,4 +473,9 @@ function(sushiruntime_add_tier_test_programs)
                 MODULE "${module}" DECLARED ${declared} FILTER ${patterns})
         endforeach()
     endforeach()
+endfunction()
+
+# Adds tests/, the tests that cross module boundaries; a module's own tests are declared in its folder.
+function(sushiruntime_add_test_tree)
+    add_subdirectory("${PROJECT_SOURCE_DIR}/tests")
 endfunction()

@@ -46,10 +46,16 @@ namespace SushiRuntime
     {
         public:
             /** @brief Constructs the zero identifier. */
-            constexpr StrongID() noexcept : raw_(Rep{}) {}
+            constexpr StrongID() noexcept : raw_(Rep{})
+            {
+
+            }
 
             /** @brief Wraps @p v as an identifier of this domain. */
-            explicit constexpr StrongID(Rep v) noexcept : raw_(v) {}
+            explicit constexpr StrongID(Rep v) noexcept : raw_(v)
+            {
+
+            }
 
             /**
              * @brief Returns the wrapped integer value.

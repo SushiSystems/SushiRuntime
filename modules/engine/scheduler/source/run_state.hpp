@@ -51,7 +51,10 @@ namespace SushiRuntime
         struct RunState
         {
             /** @brief Builds the state of a scheduler whose zones record into @p collector. */
-            explicit RunState(Profile::Collector& collector) noexcept : collector(collector) {}
+            explicit RunState(Profile::Collector& collector) noexcept : collector(collector)
+            {
+
+            }
 
             /** @brief Logs and clears what the finished run left unrun and how often a poll waited on its oldest event. */
             void log_run_tail() noexcept;

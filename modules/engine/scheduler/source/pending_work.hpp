@@ -115,7 +115,10 @@ namespace SushiRuntime
         {
             public:
                 /** @brief Builds the queues empty; the lock waits record into @p collector, which must outlive them. */
-                explicit PendingWork(Profile::Collector& collector) noexcept : collector_(collector) {}
+                explicit PendingWork(Profile::Collector& collector) noexcept : collector_(collector)
+                {
+
+                }
 
 
                 PendingWork(const PendingWork&) = delete;

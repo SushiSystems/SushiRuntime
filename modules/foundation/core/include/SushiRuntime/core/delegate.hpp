@@ -55,7 +55,10 @@ namespace SushiRuntime
             Delegate() noexcept = default;
 
             /** @brief Constructs an empty Delegate (explicit null form). */
-            Delegate(std::nullptr_t) noexcept {}
+            Delegate(std::nullptr_t) noexcept
+            {
+
+            }
 
             /**
              * @brief Erases f into inline storage without allocating.

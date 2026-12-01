@@ -57,7 +57,10 @@ namespace SushiRuntime
          * @param l Work-group size per dimension; each @p g dimension must be a
          *          whole multiple of the matching @p l dimension.
          */
-        NdRange(sycl::range<N> g, sycl::range<N> l) : global(g), local(l) {}
+        NdRange(sycl::range<N> g, sycl::range<N> l) : global(g), local(l)
+        {
+
+        }
 
         /**
          * @brief Builds the launch from global and local ranges and an origin.
@@ -66,7 +69,10 @@ namespace SushiRuntime
          * @param o Added to each work-item's global id before the kernel receives it.
          */
         NdRange(sycl::range<N> g, sycl::range<N> l, sycl::id<N> o)
-            : global(g), local(l), origin(o) {}
+            : global(g), local(l), origin(o)
+        {
+
+        }
 
         /**
          * @brief Converts to the SYCL type a parallel_for takes.

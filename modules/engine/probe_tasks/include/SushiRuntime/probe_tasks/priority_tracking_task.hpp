@@ -58,7 +58,10 @@ namespace SushiRuntime
              * @param mtx Mutex protecting the shared execution order list.
              */
             PriorityTrackingTask(int p, std::vector<int>& order, std::mutex& mtx)
-                : priority_(p), execution_order_(order), order_mutex_(mtx) {}
+                : priority_(p), execution_order_(order), order_mutex_(mtx)
+            {
+
+            }
 
             const char* name() const noexcept override    { return "PriorityTask"; }
 

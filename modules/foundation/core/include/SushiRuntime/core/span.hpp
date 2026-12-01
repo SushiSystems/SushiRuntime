@@ -94,7 +94,10 @@ namespace SushiRuntime
              * @param count The number of elements in the memory block.
              */
             constexpr span(pointer ptr, size_type count) noexcept
-                : data_(ptr), size_(count) {}
+                : data_(ptr), size_(count)
+            {
+
+            }
 
             /**
              * @brief Constructs a span from a pair of pointers.
@@ -105,7 +108,10 @@ namespace SushiRuntime
              * @param last The pointer one past the last element.
              */
             constexpr span(pointer first, pointer last) noexcept
-                : data_(first), size_(static_cast<size_type>(last - first)) {}
+                : data_(first), size_(static_cast<size_type>(last - first))
+            {
+
+            }
 
             /**
              * @brief Constructs a span from a native C array.
@@ -117,7 +123,10 @@ namespace SushiRuntime
              */
             template <std::size_t N>
             constexpr span(element_type (&arr)[N]) noexcept
-                : data_(arr), size_(N) {}
+                : data_(arr), size_(N)
+            {
+
+            }
 
             /**
              * @brief Constructs a span over a contiguous container's data() and size().
@@ -137,7 +146,10 @@ namespace SushiRuntime
                                   decltype(std::declval<Container&>().data())> (*)[],
                               T (*)[]>>>
             constexpr span(Container&& c) noexcept
-                : data_(c.data()), size_(c.size()) {}
+                : data_(c.data()), size_(c.size())
+            {
+
+            }
 
             /**
              * @brief Retrieves the pointer to the underlying data.

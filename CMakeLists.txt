@@ -75,26 +75,15 @@ include("${SR_CMAKE_DIR}/SushiRuntimeVersionCheck.cmake")
 include("${SR_CMAKE_DIR}/SushiRuntimeTests.cmake")
 include("${SR_CMAKE_DIR}/SushiRuntimeModule.cmake")
 include("${SR_CMAKE_DIR}/SushiRuntimeLibrary.cmake")
+include("${SR_CMAKE_DIR}/SushiRuntimeExamples.cmake")
 add_subdirectory(modules)
-
-if(SR_BUILD_EXAMPLES)
-    add_subdirectory(applications/examples)
-endif()
+sushiruntime_add_examples()
 
 # --- Install and package --------------------------------------------------------
 # After add_subdirectory(modules): the rules name the library target and the include
 # roots the modules recorded.
-if(SR_INSTALL)
-    sushiruntime_install_package()
-endif()
-
-# An archive is cut from the top-level project only; a parent packages itself.
-if(SR_INSTALL AND SR_IS_TOP_LEVEL)
-    include("${SR_CMAKE_DIR}/SushiRuntimePackaging.cmake")
-endif()
+sushiruntime_add_install_rules()
 
 # --- Testing ------------------------------------------------------------------
 # Tests that cross module boundaries; a module's own tests are declared in its folder.
-if(SR_BUILD_TESTS)
-    add_subdirectory(tests)
-endif()
+sushiruntime_add_test_tree()

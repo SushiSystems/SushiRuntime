@@ -56,7 +56,10 @@ namespace SushiRuntime
          * @brief Names the whole buffer of a handle.
          * @param handle Handle of the buffer; the null handle yields an empty region.
          */
-        constexpr explicit BufferRegion(GlobalHandle handle) noexcept : base(handle) {}
+        constexpr explicit BufferRegion(GlobalHandle handle) noexcept : base(handle)
+        {
+
+        }
 
         /**
          * @brief Constructs a sub-region of one buffer.
@@ -65,7 +68,10 @@ namespace SushiRuntime
          * @param len    Byte length of the interval; K_WHOLE means to the end.
          */
         constexpr BufferRegion(GlobalHandle handle, std::size_t off, std::size_t len) noexcept
-            : base(handle), offset(off), length(len) {}
+            : base(handle), offset(off), length(len)
+        {
+
+        }
 
         /** @brief True if this region names a live handle rather than the null one. */
         constexpr bool valid() const noexcept { return !base.is_null(); }

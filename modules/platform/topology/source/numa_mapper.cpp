@@ -197,9 +197,12 @@ namespace SushiRuntime
                     unsigned int idx_a = -1, idx_b = -1;
                     
                     // Find the indices of the nodes in the matrix
-                    for (unsigned int i = 0; i < distances->nbobjs; i++) {
-                        if (distances->objs[i]->os_index == (unsigned)numa_node_a) idx_a = i;
-                        if (distances->objs[i]->os_index == (unsigned)numa_node_b) idx_b = i;
+                    for (unsigned int i = 0; i < distances->nbobjs; i++)
+                    {
+                        if (distances->objs[i]->os_index == (unsigned)numa_node_a)
+                            idx_a = i;
+                        if (distances->objs[i]->os_index == (unsigned)numa_node_b)
+                            idx_b = i;
                     }
 
                     if (idx_a != (unsigned)-1 && idx_b != (unsigned)-1) 

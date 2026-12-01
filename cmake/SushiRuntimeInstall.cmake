@@ -86,3 +86,15 @@ function(sushiruntime_install_package)
     # to it.
     sushiruntime_install_runtime_dependencies()
 endfunction()
+
+# Installs the package when SR_INSTALL is on, and cuts its archive when this is the top-level
+# project; a parent project packages itself. Call it after add_subdirectory(modules).
+function(sushiruntime_add_install_rules)
+    if(NOT SR_INSTALL)
+        return()
+    endif()
+    sushiruntime_install_package()
+    if(SR_IS_TOP_LEVEL)
+        include("${CMAKE_CURRENT_FUNCTION_LIST_DIR}/SushiRuntimePackaging.cmake")
+    endif()
+endfunction()

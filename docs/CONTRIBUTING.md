@@ -184,6 +184,10 @@ at 72 columns that say what changed and what it affects.
 Stage by path. A commit holds one logical change with its tests, its module README and its
 changelog line.
 
+The message ends with `Backlog: <ID>`, or `Backlog: none (<reason>)`. A commit that changes
+what a page describes carries the page, or a `Docs: <page> unchanged (<reason>)` line after the
+`Backlog:` line. A `fix` or `feat` commit stages a test, or carries `Tests: none (<reason>)`.
+
 ## 7. Adding a C++ dependency
 
 SushiRuntime declares its dependencies in [`cli/sushistack.deps.toml`](../cli/sushistack.deps.toml).

@@ -172,7 +172,10 @@ namespace SushiRuntime
              * driver then stops launching further steps. Default no-op so test
              * doubles need not implement it.
              */
-            virtual void cancel() noexcept {}
+            virtual void cancel() noexcept
+            {
+
+            }
 
             /**
              * @brief Reports whether the current/last run was cancelled.
@@ -186,7 +189,10 @@ namespace SushiRuntime
              * Called by the driver before the first step so a prior cancelled run
              * does not poison the next. Default no-op.
              */
-            virtual void reset_cancellation() {}
+            virtual void reset_cancellation()
+            {
+
+            }
 
             /**
              * @brief Turns the background thermal rebalancer on or off, if any.
@@ -194,7 +200,10 @@ namespace SushiRuntime
              * Default no-op so engines without a rebalancer (and test doubles) need
              * not implement it. @param enabled True to run it, false to stop it.
              */
-            virtual void set_rebalancer_enabled(bool /*enabled*/) {}
+            virtual void set_rebalancer_enabled(bool /*enabled*/)
+            {
+
+            }
 
             /** @brief Whether a background rebalancer is running. Default false. */
             virtual bool rebalancer_enabled() const { return false; }
@@ -212,7 +221,10 @@ namespace SushiRuntime
              * @see modules/engine/execution/README.md
              */
             virtual void reset_profiling(Internal::Graph::CompiledGraph& /*graph*/,
-                                         std::size_t /*expected_invocations*/ = 1) {}
+                                         std::size_t /*expected_invocations*/ = 1)
+            {
+
+            }
 
             /**
              * @brief Starts a run as submit() does and hands its observation to the context's observers
@@ -230,7 +242,10 @@ namespace SushiRuntime
              * @brief Writes the values only the engine sees, such as its workers' time, into the run's
              *        period; does nothing by default. Called once per run, with or without an observer.
              */
-            virtual void write_run_values() const {}
+            virtual void write_run_values() const
+            {
+
+            }
 
             /**
              * @brief Fills an observation with what a run that recorded timing captured.
@@ -240,7 +255,10 @@ namespace SushiRuntime
              * @see modules/engine/execution/README.md
              */
             virtual void collect_profiling(Internal::Graph::CompiledGraph& /*graph*/,
-                                           RunObservation& /*observation*/) const {}
+                                           RunObservation& /*observation*/) const
+            {
+
+            }
 
             /**
              * @brief Reports whether a run handed to this engine has not been collected yet.
@@ -271,10 +289,16 @@ namespace SushiRuntime
              * @pre Exactly one end_chained_run() follows.
              * @see modules/engine/execution/README.md
              */
-            virtual void begin_chained_run() noexcept {}
+            virtual void begin_chained_run() noexcept
+            {
+
+            }
 
             /** @brief Clears the mark one begin_chained_run() set; does nothing by default. */
-            virtual void end_chained_run() noexcept {}
+            virtual void end_chained_run() noexcept
+            {
+
+            }
         };
     } // namespace Internal::Execution
 } // namespace SushiRuntime

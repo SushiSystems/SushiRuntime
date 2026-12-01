@@ -80,14 +80,20 @@ namespace SushiRuntime
              * @param sink Receives each task this completion made runnable.
              * @see modules/engine/scheduler/README.md
              */
-            virtual void on_complete(ReadySink& /*sink*/) {}
+            virtual void on_complete(ReadySink& /*sink*/)
+            {
+
+            }
 
             
             /**
              * @brief Main execution logic for the task (Kernel Mode).
              * @param h SYCL handler to submit work.
              */
-            virtual void execute(sycl::handler& /*h*/) {}
+            virtual void execute(sycl::handler& /*h*/)
+            {
+
+            }
 
             /**
              * @brief Main execution logic for the task (Host Mode).
@@ -129,7 +135,10 @@ namespace SushiRuntime
              * through the same successor-release path as any other task. Default is a
              * no-op for task types that never opt into the native path.
              */
-            virtual void execute_native() {}
+            virtual void execute_native()
+            {
+
+            }
 
             /**
              * @brief Splits the task into two. Returns the new task part.

@@ -84,7 +84,10 @@ namespace SushiRuntime
             RunObserverHandle handle;                           /**< Removes the feed while a session runs. */
         };
 
-        Impl() : environment(profiled) {}
+        Impl() : environment(profiled)
+        {
+
+        }
 
         /** @brief Adds @p runtime as the next source index. */
         void add(std::shared_ptr<ProfiledRuntime> runtime)
