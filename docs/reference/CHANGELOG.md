@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 2026-12-02 — repository_hygiene: Added `.clang-format` and `.editorconfig` (B-54).
 - 2026-12-01 — cli: Required SushiCore 0.21.1 and Python 3.11, and dropped `tomli`; the tooling version in `tools/settings.py` matches the pin (`pyproject.toml`).
 - 2026-12-01 — backlog: Moved every RW and KI entry to one table of B-<n> IDs; `docs/backlog/ID_MAP.md` maps each old ID.
 - 2026-12-01 — tests: Took `tolerance.hpp` from the SushiCore package through `sushi_test_support()` and removed the two copies (`SushiRuntimeTests.cmake`).
