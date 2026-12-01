@@ -48,7 +48,7 @@ one adapter module of your own, as [the integration guide](guides/INTEGRATION.md
 | --- | --- |
 | [Contributing](CONTRIBUTING.md) | Setup, coding style, what a change must document, commits and dependencies |
 | [Documentation style guide](DOCUMENTATION_STYLE_GUIDE.md) | How a page here is written and where it goes |
-| [Agent instructions](../CLAUDE.md) | How an agent is asked to work in this repository |
+| [Agent instructions](../AGENTS.md) | How an agent is asked to work in this repository |
 
 ## Design
 
