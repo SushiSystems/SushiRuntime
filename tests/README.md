@@ -25,8 +25,8 @@ The code the tests of several modules share is in internal modules that only the
 `runtime_assembly` in the engine tier. Their READMEs are in `modules/<tier>/<module>/`.
 
 `tests/support/` holds the headers every test may include as `"support/<name>.hpp"`.
-`tolerance.hpp` is copied from SushiSkills and derives a floating-point tolerance from a rounding
-bound, so no comparison spells one. `runtime_environment.hpp` registers one `testing::Environment`
+`tolerance.hpp` comes from the sushicore package, included as `"tolerance.hpp"`, and derives a
+floating-point tolerance from a rounding bound, so no comparison spells one. `runtime_environment.hpp` registers one `testing::Environment`
 per program that makes the runtime and the device queue on first use and releases them after the
 last test, and `context_environment.hpp` does the same for the one device `RuntimeContext` an engine
 test program shares; a medium test that needs either derives its fixture from `TestSupport::RuntimeTest` and
@@ -114,8 +114,8 @@ The filter also selects the instantiated names, `<prefix>/<suite>.<case>/<index>
 case name has no `-`: GoogleTest aborts on both.
 
 Each shard writes its cases to `test_results/gtest/<shard>.xml` in the build tree.
-`python -m sushicore.tools.testing.test_budget --cases <folder>` reads those files, so the per-case limits apply to
-a case in a shard. `GTEST_SHUFFLE` and `GTEST_RANDOM_SEED` of the calling environment reach every
+The budget reader of the sushicore package, which `sr test` runs, reads those files, so the
+per-case limits apply to a case in a shard. `GTEST_SHUFFLE` and `GTEST_RANDOM_SEED` of the calling environment reach every
 shard.
 
 `sr test --label <label>` runs one label; `sr test` with no label runs the three sizes. Every run

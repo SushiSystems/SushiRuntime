@@ -70,6 +70,10 @@ endif()
 enable_testing()
 find_package(GTest CONFIG REQUIRED)
 
+# The tolerance helper, tolerance.hpp, comes from the sushicore package: the CLI puts the package's
+# cmake/ folder on CMAKE_MODULE_PATH, and sushi_test_support() adds the helper's folder to a target.
+include(SushiTestSupport)
+
 # The imported GTest targets ask for cxx_std_14, which a compiler newer than CMake's
 # feature table cannot answer; the tree pins C++17 itself.
 foreach(gtest_target GTest::gtest GTest::gtest_main GTest::gmock GTest::gmock_main)
@@ -153,6 +157,7 @@ function(sushiruntime_add_test_program)
         ${test_objects} GTest::gtest sushiruntime_internal_headers)
     # tests/ is an include root, so a test reaches the shared helpers as "support/<name>.hpp".
     target_include_directories(${ARG_NAME} PRIVATE "${PROJECT_SOURCE_DIR}/tests")
+    sushi_test_support(${ARG_NAME})
     set_target_properties(${ARG_NAME} PROPERTIES
         CXX_STANDARD 17
         CXX_STANDARD_REQUIRED ON
@@ -414,6 +419,7 @@ function(sushiruntime_add_test_objects)
         ${test_objects} GTest::gtest sushiruntime_internal_headers)
     # tests/ is an include root, so a test reaches the shared helpers as "support/<name>.hpp".
     target_include_directories(${ARG_NAME} PRIVATE "${PROJECT_SOURCE_DIR}/tests")
+    sushi_test_support(${ARG_NAME})
     set_target_properties(${ARG_NAME} PROPERTIES
         CXX_STANDARD 17
         CXX_STANDARD_REQUIRED ON)

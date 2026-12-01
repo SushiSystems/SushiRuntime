@@ -65,8 +65,8 @@
 #include "support/context_environment.hpp"
 #include "support/host_context.hpp"
 #include "support/host_runtime.hpp"
-#include "support/tolerance.hpp"
 #include "support/handle_table.hpp"
+#include "tolerance.hpp"
 
 using namespace SushiRuntime;
 

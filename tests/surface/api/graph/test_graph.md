@@ -115,7 +115,7 @@ The file covers layer 1 of `docs/design/GRAPH_REPLAY/README.md` (sections C and 
 
 A chainable plan runs as an in-order chain and matches the scheduler. The oracle is a host model of
 the workload: the integer buffers must match its bytes, and the `State` field matches within the
-rounding bound of its float operations, through `tests/support/tolerance.hpp`. The sized count and the gate come
+rounding bound of its float operations, through `tolerance.hpp` of the sushicore package. The sized count and the gate come
 from host providers that advance once per step, and the model reads them the same way. The rows of
 `Medium_ChainLayerWorkload` run the workload on the chain, on a runtime forced onto the scheduler, and on the chain
 with a host task among the nodes, which keeps the plan off the chain.

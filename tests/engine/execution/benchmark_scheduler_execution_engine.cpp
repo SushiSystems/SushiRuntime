@@ -63,8 +63,8 @@
 #include <SushiRuntime/measurement/completion_signal.hpp>
 #include <SushiRuntime/runtime_assembly/scheduler_factory.hpp>
 
-#include "support/tolerance.hpp"
 #include "support/handle_table.hpp"
+#include "tolerance.hpp"
 
 using namespace SushiRuntime;
 

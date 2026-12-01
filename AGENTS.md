@@ -44,6 +44,24 @@ Never invoke the underlying build system (ninja, cmake, etc.) directly. All buil
 
 For every implementation, create tasks up front and diligently update the task list as work progresses. Manage the project's implementation carefully through that to-do list, not from memory.
 
----
+<!-- agent-block:begin -->
+## Backlog and design
 
-love you boss, kolay gelsin.
+1. Session start, when the owner gave no task: `sr backlog next`. Take what it gives. A task
+   from the owner comes first.
+2. A defect or limitation turns up: `sr backlog add issue ...` or `sr backlog add work ...`
+   at once.
+3. Before changing a module: `sr design owner <path>`, and `sr backlog here <path>` for
+   the open entries on it.
+4. Finishing: `sr backlog close <ID>` in the same commit, and the changelog line it prints.
+   The commit message ends with `Backlog: <ID>`, or `Backlog: none (<reason>)`; an open entry on a
+   changed file is closed or named there.
+5. Once per clone: `python -m sushicore.tools install-hooks .`.
+
+State is read with these commands. It is never read from a markdown file or the git log.
+
+## Skills
+
+Load `sushiskills` and `sushisystems-specific` before any work. With each doctrine skill a task
+loads, load the Sushi skill that `sushisystems-specific` names beside it.
+<!-- agent-block:end -->

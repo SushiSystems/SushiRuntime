@@ -62,7 +62,7 @@ The suite `Benchmark_ProfilingQueue` is the one named above. Its equal-result ch
 The file closes two gaps: how `TaskGraph::compile()` scales with graph size, and whether
 overlapping host-to-device and device-to-host transfers with compute helps. Both live in
 `Benchmark_GraphCompile`. The transfer test does identical work on each side and prints whether
-each result matches the host reference, within the rounding bound `tests/support/tolerance.hpp`
+each result matches the host reference, within the rounding bound `tolerance.hpp` of the sushicore package
 derives from the `expected()` recurrence. It sets no bar, because real overlap needs a discrete GPU
 with copy engines. That a compiled graph has roots is held by the `Small_TaskGraphTest` tests of
 `test_scheduler_execution_engine.cpp`.

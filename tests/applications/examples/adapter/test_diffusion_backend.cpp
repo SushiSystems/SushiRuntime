@@ -35,7 +35,7 @@
 
 #include "adapter/diffusion_backend.hpp"
 #include "support/runtime_environment.hpp"
-#include "support/tolerance.hpp"
+#include "tolerance.hpp"
 
 using namespace HostProgram;
 

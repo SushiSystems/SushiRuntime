@@ -50,7 +50,7 @@
 #include "support/host_runtime.hpp"
 #include "support/runtime_environment.hpp"
 #include "support/shared_memory_devices.hpp"
-#include "support/tolerance.hpp"
+#include "tolerance.hpp"
 
 using namespace SushiRuntime;
 
