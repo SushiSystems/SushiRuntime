@@ -168,7 +168,7 @@ static_assert: 0 (graph.hpp), 0 (dynamic_graph.hpp)
 ```
 Task-recording entry points on `Graph`: 16 `add` + 5 `add_untracked` + 1 `add_emitter` + 2 `add_host` + 4 `add_reduce` + 4 `add_segmented_reduce` + `add_prefix_scan` + `add_counting_sort` = 34.
 
-Front-end cost, measured. Command: `clang++.exe -DSR_DETERMINISTIC_FP=1 -ID:/Projects/sushiruntime/include -fsycl -O3 -DNDEBUG -std=gnu++17 -D_DLL -D_MT -Wall -Wextra -pedantic -fsyntax-only <one-include TU>` (flags from `build/compile_commands.json`, llvm-sycl toolchain, 5 runs each, warm cache):
+Front-end cost, measured. Command: `clang++.exe -DSR_DETERMINISTIC_FP=1 -I<sushiruntime>/include -fsycl -O3 -DNDEBUG -std=gnu++17 -D_DLL -D_MT -Wall -Wextra -pedantic -fsyntax-only <one-include TU>` (flags from `build/compile_commands.json`, llvm-sycl toolchain, 5 runs each, warm cache):
 ```
 a_sycl  (<sycl/sycl.hpp> only)        4304 3945 3968 4055 3750 ms
 b_graph (api/graph/graph.hpp)          5621 5579 5528 5526 5656 ms
@@ -377,7 +377,7 @@ Breaks API: source-compatible with deprecations. Effort: S.
 
 ## Public API outside the graph folder (API)
 
-Read-only. Nothing was written in the repository or the scratchpad. All paths are under `D:\Projects\sushiruntime`.
+Read-only. Nothing was written in the repository or the scratchpad. All paths are under `<sushiruntime>`.
 
 Dispatch block evidence:
 - Item 1 (SOLID): judged per finding; each proposal names one seam and keeps siblings the same shape.
@@ -641,8 +641,8 @@ Read in full: `src/scheduler/scheduler.cpp`, `include/SushiRuntime/scheduler/{ta
 Method: a scratch file with `template <int Tag, std::size_t N> struct Show;` instantiated on `sizeof`/`offsetof`, compiled with the flags above and `-fsyntax-only`; the sizes are read from the "undefined template" errors. MSVC STL ABI, standalone build.
 
 ```
-clang++.exe -fsyntax-only -DNOMINMAX -DSR_DETERMINISTIC_FP=1 -DWIN32_LEAN_AND_MEAN -ID:/Projects/sushiruntime/include
-  -isystem D:/Projects/sushistack/dependencies/vcpkg/installed/x64-windows/include -fsycl -O3 -DNDEBUG -std=gnu++17
+clang++.exe -fsyntax-only -DNOMINMAX -DSR_DETERMINISTIC_FP=1 -DWIN32_LEAN_AND_MEAN -I<sushiruntime>/include
+  -isystem <sushistack>/dependencies/vcpkg/installed/x64-windows/include -fsycl -O3 -DNDEBUG -std=gnu++17
   -D_DLL -D_MT -Wno-invalid-offsetof -ferror-limit=0 sizes.cpp 2>&1 | grep -o "Show<[0-9]*, [0-9]*>"
 sizeof:  Node 800 | Task 24 | TaskMetadata 88 | SmallEventVector 160 | RegionLink 40 | TaskWork(std::function) 64
          PolledEvent 40 | ActiveEventList 10288 | TaskScheduler 45824 | Deque 192 | EpochManager 18560
@@ -931,7 +931,7 @@ Breaks API: no. Effort: S.
 
 Dispatch block: (1) no code written; every proposal below is shaped as a single-responsibility brick with a file name. (2) `humanizer` loaded and applied to this report; `performance`, `cpp-code-style`, `platform-portability`, `logging`, `api-stability` loaded. (3) No `sr`, `se`, `cmake`, `ninja` or `ctest` process started. (4) Nothing written in the repository. (6) No source written; nothing to syntax-check. (7) Nothing written to the scratchpad; it holds `cc.py` (250 bytes) and a `graphapi/` folder from other agents, which I did not touch or size.
 
-All paths are under `D:\Projects\sushiruntime`.
+All paths are under `<sushiruntime>`.
 
 ### Facts
 
@@ -1955,7 +1955,7 @@ Read-only. Nothing was run except `git log`, `git ls-tree`, `git check-ignore`, 
 
 ### Facts
 
-**Shared layer.** `sr` does not import `sushicli`. Every shared piece comes from `sushicore` (D:/Projects/sushicore, 0.8.0 at HEAD; PyPI lists 0.8.0, 0.7.0, 0.4.0 ...). No `sushicli` import exists anywhere under `cli/`. `cli/pyproject.toml:15` requires `sushicore>=0.7.0`.
+**Shared layer.** `sr` does not import `sushicli`. Every shared piece comes from `sushicore` (<sushicore>, 0.8.0 at HEAD; PyPI lists 0.8.0, 0.7.0, 0.4.0 ...). No `sushicli` import exists anywhere under `cli/`. `cli/pyproject.toml:15` requires `sushicore>=0.7.0`.
 
 **Command tree** (all in `cli/sushiruntime/cli.py` unless noted):
 
@@ -2108,7 +2108,7 @@ Ranked by how much each shortens the path from clone to a working, diagnosable r
 
 ## Tests and benchmarks (TEST)
 
-Read-only audit of `D:\Projects\sushiruntime\tests`. Nothing was built or run; every statement below comes from reading files and from grep.
+Read-only audit of `<sushiruntime>\tests`. Nothing was built or run; every statement below comes from reading files and from grep.
 
 ### Facts
 

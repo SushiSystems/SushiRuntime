@@ -321,7 +321,7 @@ jobs:
               target = root.parent / name
               if not target.is_dir():
                   subprocess.run(["git", "clone", "--depth", "1", "--branch", pin["version"],
-                                  f"https://github.com/sushisystems/{name}.git", str(target)],
+                                  f"https://github.com/SushiSystems/{name}.git", str(target)],
                                  check=True)
               clis.append(target / "cli")
           # A library package is built by that library's own CLI.

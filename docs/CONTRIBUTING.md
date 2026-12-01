@@ -135,7 +135,7 @@ A change that makes a sentence of the manual false corrects that sentence in the
 - **A document goes where the tree says.** A manual page goes in `getting_started/`,
   `architecture/`, `guides/` or `reference/`. Intent with an open phase goes in `design/`, with
   a status line and a row in [`design/README.md`](design/README.md). Open work goes in
-  [`backlog/README.md`](backlog/README.md), the only backlog. What an agent writes
+  the backlog, read and written with `sr backlog`, never by hand. What an agent writes
   while it works goes in its folder under `agent/`. Finished material moves to `archive/` and is
   not edited there. [`DOCUMENTATION_STYLE_GUIDE.md`](DOCUMENTATION_STYLE_GUIDE.md) says how a
   page is written.
@@ -151,7 +151,7 @@ A change that makes a sentence of the manual false corrects that sentence in the
 - **The checkers pass before a commit that touches `docs/`.** Run
   `python -m sushicore.tools.documentation.check_docs_layout .` and
   `python -m sushicore.tools.documentation.check_changelog .`. Both print nothing when the tree is in
-  shape. [`KNOWN_ISSUES.md`](backlog/README.md) lists the defects that stay open.
+  shape. `sr backlog list` lists the open entries.
 
 ## 6. Commits and branches
 

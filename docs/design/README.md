@@ -15,7 +15,7 @@ One document per topic. Look the topic up here before writing; extend the docume
 | [SIMULATION_ENGINE_SUBSTRATE_PLAN](SIMULATION_ENGINE_SUBSTRATE_PLAN/README.md) | Open | SushiRuntime as a simulation and game-engine substrate. |
 <!-- topics:end -->
 
-The backlog is [`REMAINING_WORK.md`](../backlog/README.md).
+The backlog is [`backlog/README.md`](../backlog/README.md), written by `sr backlog`.
 
 ## Names that left the runtime
 

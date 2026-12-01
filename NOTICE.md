@@ -11,16 +11,16 @@ code. Every component below is fetched or installed at build time.
 | Component | Where | Source | Version | Licence |
 | --- | --- | --- | --- | --- |
 | hwloc | Linked by the runtime; `cmake/Dependencies.cmake`, `[hwloc]` in `cli/sushistack.deps.toml` | https://github.com/open-mpi/hwloc | Not pinned here; vcpkg port 2.11.2 was read | BSD-3-Clause; read from the vcpkg port's `copyright` file |
-| GoogleTest | Tests only, not installed; `find_package(GTest)` in `CMakeLists.txt` | https://github.com/google/googletest | Not pinned here; vcpkg port 1.17.0 was read | BSD-3-Clause, Copyright 2008 Google Inc.; read from the vcpkg port's `copyright` file |
-| intel/llvm SYCL toolchain | Compiler and SYCL runtime; `[intel-llvm]` in `cli/sushistack.deps.toml`, `Dockerfile` | https://github.com/intel/llvm | Nightly bundle; `Dockerfile` pins `nightly-2026-06-12` | Apache-2.0 WITH LLVM-exception; read from `sycl/LICENSE.TXT` on the upstream `sycl` branch |
+| GoogleTest | Tests only, not installed; `find_package(GTest)` in `cmake/SushiRuntimeTests.cmake` | https://github.com/google/googletest | Not pinned here; vcpkg port 1.17.0 was read | BSD-3-Clause, Copyright 2008 Google Inc.; read from the vcpkg port's `copyright` file |
+| intel/llvm SYCL toolchain | Compiler and SYCL runtime; `[intel-llvm]` in `cli/sushistack.deps.toml`, `.config/docker/Dockerfile` | https://github.com/intel/llvm | Nightly bundle; `.config/docker/Dockerfile` pins `nightly-2026-06-12` | Apache-2.0 WITH LLVM-exception; read from `sycl/LICENSE.TXT` on the upstream `sycl` branch |
 | Unified Runtime | Loaded by the SYCL runtime; ships inside the intel/llvm bundle | https://github.com/intel/llvm, `unified-runtime/` | That of the bundle | Apache-2.0 WITH LLVM-exception; read from `unified-runtime/LICENSE.TXT` at commit `d5f649b7` |
-| AdaptiveCpp | Secondary SYCL toolchain; `[adaptivecpp]` in `cli/sushistack.deps.toml`, `Dockerfile` | https://github.com/AdaptiveCpp/AdaptiveCpp | v24.10.0 | BSD-2-Clause, Copyright The AdaptiveCpp Contributors; read from upstream `LICENSE` at the tag |
-| Intel OpenCL CPU runtime (`intel-oneapi-runtime-opencl`) | Installed in every Docker image; `Dockerfile` | https://apt.repos.intel.com/oneapi | Not pinned | Intel's end user licence; unverified |
-| Intel oneAPI DPC++ compiler (`intel-oneapi-compiler-dpcpp-cpp`) | One of three SYCL toolchains, off by default in the image (`WITH_ONEAPI`); `[oneapi]` in `cli/sushistack.deps.toml`, `Dockerfile` | https://apt.repos.intel.com/oneapi | Not pinned | Intel's end user licence; unverified |
-| NVIDIA CUDA toolkit | Optional GPU backend; `[cuda]` in `cli/sushistack.deps.toml`, base image in `Dockerfile` | https://developer.nvidia.com/cuda-toolkit | Image `nvidia/cuda:12.4.1-devel-ubuntu22.04` | NVIDIA's end user licence; unverified |
+| AdaptiveCpp | Secondary SYCL toolchain; `[adaptivecpp]` in `cli/sushistack.deps.toml`, `.config/docker/Dockerfile` | https://github.com/AdaptiveCpp/AdaptiveCpp | v24.10.0 | BSD-2-Clause, Copyright The AdaptiveCpp Contributors; read from upstream `LICENSE` at the tag |
+| Intel OpenCL CPU runtime (`intel-oneapi-runtime-opencl`) | Installed in every Docker image; `.config/docker/Dockerfile` | https://apt.repos.intel.com/oneapi | Not pinned | Intel's end user licence; unverified |
+| Intel oneAPI DPC++ compiler (`intel-oneapi-compiler-dpcpp-cpp`) | One of three SYCL toolchains, off by default in the image (`WITH_ONEAPI`); `[oneapi]` in `cli/sushistack.deps.toml`, `.config/docker/Dockerfile` | https://apt.repos.intel.com/oneapi | Not pinned | Intel's end user licence; unverified |
+| NVIDIA CUDA toolkit | Optional GPU backend; `[cuda]` in `cli/sushistack.deps.toml`, base image in `.config/docker/Dockerfile` | https://developer.nvidia.com/cuda-toolkit | Image `nvidia/cuda:12.4.1-devel-ubuntu22.04` | NVIDIA's end user licence; unverified |
 | typer | `sr` command line; `cli/pyproject.toml` | https://pypi.org/project/typer/ | `>=0.12`; 0.26.7 was read | MIT; read from the installed package metadata |
 | rich | `sr` command line; `cli/pyproject.toml` | https://pypi.org/project/rich/ | `>=13.0`; 15.0.0 was read | MIT; read from the installed package metadata |
-| sushicore | `sr` command line; `cli/pyproject.toml` | https://github.com/SushiSystems/SushiCore | `==0.9.7` | A Sushi Systems package under its own licence |
+| sushicore | `sr` command line; `cli/pyproject.toml` | https://github.com/SushiSystems/SushiCore | `>=0.21.1` | Apache-2.0; read from the installed package metadata |
 
 The Python packages those three pull in were not read.
 

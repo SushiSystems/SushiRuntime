@@ -1306,7 +1306,7 @@ Benchmarks: run `test_scheduler_dispatch_perf`, `test_chain_dispatch_perf` and `
 6. **Syntax check.** No source written to the repository; nothing there to check. I did check the declaration sketches of sections 1, 3.2, 3.4 and 4 as one scratch file against the real headers (it included `graph/node.hpp`, `memory/usm_registry.hpp`, `memory/allocation.hpp`, `topology/i_topology_provider.hpp`, `core/span.hpp`), with `SR_DISTRIBUTED` not defined:
 
    ```
-   $ D:/Projects/sushistack/dependencies/toolchains/llvm-sycl/bin/clang++.exe -fsyntax-only -DNOMINMAX -DSR_DETERMINISTIC_FP=1 -DWIN32_LEAN_AND_MEAN -ID:/Projects/sushiruntime/include -isystem D:/Projects/sushistack/dependencies/vcpkg/installed/x64-windows/include -fsycl -std=gnu++17 -D_DLL -D_MT -Wall -Wextra -Werror -pedantic -ffp-contract=off -fno-fast-math probe.cpp; echo "exit=$?"
+   $ <sushistack>/dependencies/toolchains/llvm-sycl/bin/clang++.exe -fsyntax-only -DNOMINMAX -DSR_DETERMINISTIC_FP=1 -DWIN32_LEAN_AND_MEAN -I<sushiruntime>/include -isystem <sushistack>/dependencies/vcpkg/installed/x64-windows/include -fsycl -std=gnu++17 -D_DLL -D_MT -Wall -Wextra -Werror -pedantic -ffp-contract=off -fno-fast-math probe.cpp; echo "exit=$?"
    exit=0
    ```
 
@@ -1315,7 +1315,7 @@ Benchmarks: run `test_scheduler_dispatch_perf`, `test_chain_dispatch_perf` and `
 
 ## Part 3: build design
 
-Read-only. Nothing was written in the repository or in the scratchpad. No `sr`, `cmake`, `ninja` or `ctest` process was started. Every statement about what CMake does comes from reading files, including the installed `GoogleTest.cmake` of CMake 4.3.3 at `D:/Projects/sushistack/dependencies/tools/cmake/share/cmake-4.3/Modules/`.
+Read-only. Nothing was written in the repository or in the scratchpad. No `sr`, `cmake`, `ninja` or `ctest` process was started. Every statement about what CMake does comes from reading files, including the installed `GoogleTest.cmake` of CMake 4.3.3 at `<sushistack>/dependencies/tools/cmake/share/cmake-4.3/Modules/`.
 
 Three findings change what the orchestrator must plan around:
 
@@ -1339,7 +1339,7 @@ Each module becomes up to three targets. None is exported or linked by the produ
 
 The `module_` infix keeps a module name from colliding with `sushiruntime_warnings`, `sushiruntime_perf`, `sushiruntime_sanitizers`, `sushiruntime_gpu_offload` and `sushiruntime_deterministic_fp`.
 
-The product stays `add_library(sushiruntime SHARED)` with alias `SushiRuntime::SushiRuntime`. It is composed from `$<TARGET_OBJECTS:...>` of the recorded object libraries. It reads global properties and links no module target, so the export set names nothing outside itself. SushiBLAS uses this shape (`D:\Projects\sushiblas\cmake\SushiBLASModule.cmake`, `modules/library/sushiblas/CMakeLists.txt:36-43`). The lowercase name `sushiruntime` must stay: SushiEngine links it (`engine/foundation/execution/CMakeLists.txt:30`, `cmake/Install.cmake:316`).
+The product stays `add_library(sushiruntime SHARED)` with alias `SushiRuntime::SushiRuntime`. It is composed from `$<TARGET_OBJECTS:...>` of the recorded object libraries. It reads global properties and links no module target, so the export set names nothing outside itself. SushiBLAS uses this shape (`<sushiblas>\cmake\SushiBLASModule.cmake`, `modules/library/sushiblas/CMakeLists.txt:36-43`). The lowercase name `sushiruntime` must stay: SushiEngine links it (`engine/foundation/execution/CMakeLists.txt:30`, `cmake/Install.cmake:316`).
 
 Global properties the function appends to:
 
@@ -2016,7 +2016,7 @@ For SYCL flags a parent does one of two things per target that compiles kernels.
 
 #### Against SushiBLAS today
 
-`D:\Projects\sushiblas\cmake\Runtime.cmake` calls `add_subdirectory("${SUSHIRUNTIME_DIR}" "${CMAKE_BINARY_DIR}/sushiruntime")`.
+`<sushiblas>\cmake\Runtime.cmake` calls `add_subdirectory("${SUSHIRUNTIME_DIR}" "${CMAKE_BINARY_DIR}/sushiruntime")`.
 
 What SushiBLAS reads and whether it survives:
 
@@ -2324,7 +2324,7 @@ Step 6 is what makes step 8 incremental: the product is composed from recorded o
 
 Read-only task. I wrote no file, ran no build, and started no `se`, `cmake`, `ninja`, `ctest` or `sr` process. Everything below is read from the tree at `703eed9` (the working tree also carries uncommitted edits by other sessions under `docs/`, `.config/`, `.github/`, `cli/`; I did not touch them).
 
-Path shorthand: `API/` is `D:\Projects\sushiruntime\modules\surface\api\include\SushiRuntime\api\`. Other paths are relative to `D:\Projects\sushiruntime\`.
+Path shorthand: `API/` is `<sushiruntime>\modules\surface\api\include\SushiRuntime\api\`. Other paths are relative to `<sushiruntime>\`.
 
 ### 1. Findings table
 
@@ -2943,7 +2943,7 @@ Outside that folder: `tests/unit/test_registration_index.cpp:192,239,298` (three
 
 #### SushiBLAS side, in outline
 
-`D:\Projects\sushiblas\cmake\SushiBLASLayers.cmake` orders the layers foundation, data, kernels, engine, operations, library. SushiBLAS today builds on `Graph::TaskGraph` (6 uses) and never on `API::Graph` (no hit for `API::Graph` or `API::Runtime` in the count above), so this is its first code over the fluent recorder, and it does not touch tensors or the SushiBLAS engine. Two modules, because the plan arithmetic and tile kernels need no graph and the recording functions do:
+`<sushiblas>\cmake\SushiBLASLayers.cmake` orders the layers foundation, data, kernels, engine, operations, library. SushiBLAS today builds on `Graph::TaskGraph` (6 uses) and never on `API::Graph` (no hit for `API::Graph` or `API::Runtime` in the count above), so this is its first code over the fluent recorder, and it does not touch tensors or the SushiBLAS engine. Two modules, because the plan arithmetic and tile kernels need no graph and the recording functions do:
 
 | Module | Layer | Holds | Depends on |
 | --- | --- | --- | --- |
@@ -2954,7 +2954,7 @@ Both need a line in `SUSHIBLAS_MODULE_LAYERS`. Whether `sushiblas_add_module` ac
 
 #### SushiEngine call sites that change
 
-All runtime use sits behind one seam file, `D:\Projects\sushiengine\engine\foundation\execution\include\SushiEngine\execution\backend\runtime_backend.hpp`. The engine's own `Sum`, `Minimum`, `Maximum` come from its math library (`engine/foundation/core/include/SushiEngine/core/types.hpp:103-106`), so the solver files that call `add_reduce` on the engine's `Graph` wrapper (`runtime_matter_solver.hpp`, `matter_device_neighbours.hpp`, `matter_ghost_gather.hpp`, `runtime_graph_builder.hpp:752`) do not change. `native_backend.hpp` implements the same four primitives without the runtime and does not change.
+All runtime use sits behind one seam file, `<sushiengine>\engine\foundation\execution\include\SushiEngine\execution\backend\runtime_backend.hpp`. The engine's own `Sum`, `Minimum`, `Maximum` come from its math library (`engine/foundation/core/include/SushiEngine/core/types.hpp:103-106`), so the solver files that call `add_reduce` on the engine's `Graph` wrapper (`runtime_matter_solver.hpp`, `matter_device_neighbours.hpp`, `matter_ghost_gather.hpp`, `runtime_graph_builder.hpp:752`) do not change. `native_backend.hpp` implements the same four primitives without the runtime and does not change.
 
 | Site | Change |
 | --- | --- |
@@ -3061,7 +3061,7 @@ Per PLAN.md:205-208 the machine's run-to-run spread reached 35 percent, so these
 
 # Phase D: distributed layer, production ready for a trusted LAN
 
-Read-only design against the working tree at `703eed9`. Paths are relative to `D:\Projects\sushiruntime`. `M/` stands for `modules/extension/distributed/`, `inc/` for `M/include/SushiRuntime/distributed/`, `src/` for `M/source/`. Nothing was built or run, so every behavioural claim comes from reading.
+Read-only design against the working tree at `703eed9`. Paths are relative to `<sushiruntime>`. `M/` stands for `modules/extension/distributed/`, `inc/` for `M/include/SushiRuntime/distributed/`, `src/` for `M/source/`. Nothing was built or run, so every behavioural claim comes from reading.
 
 ### 1. Findings table
 

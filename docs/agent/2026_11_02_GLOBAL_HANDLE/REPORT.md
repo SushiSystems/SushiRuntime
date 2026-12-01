@@ -145,7 +145,7 @@ memory only". T09 runs again one rung up, after T13, because it touches `runtime
 ## T31: SushiEngine's runtime adapter
 
 Committed in SushiEngine as `e3348900f` on `feature/global_handle`, in the worktree
-`D:/Projects/.worktrees/sushiengine-global_handle`. The adapter maps each buffer's `ResourceID`
+`<worktrees>/sushiengine-global_handle`. The adapter maps each buffer's `ResourceID`
 to its `GlobalHandle` through a table one runtime owns. Memory the runtime did not allocate fails
 its verify; the adapter has no borrowed path, because a whole raw interval has no extent to
 borrow. SushiEngine pins a SushiRuntime package older than the handle, so it builds only once the

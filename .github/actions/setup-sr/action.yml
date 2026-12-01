@@ -23,7 +23,7 @@ runs:
             target = root.parent / name
             if not target.is_dir():
                 subprocess.run(["git", "clone", "--depth", "1", "--branch", pin["version"],
-                                f"https://github.com/sushisystems/{name}.git", str(target)],
+                                f"https://github.com/SushiSystems/{name}.git", str(target)],
                                check=True)
             head = subprocess.run(["git", "-C", str(target), "rev-parse", "HEAD"], check=True,
                                   capture_output=True, text=True).stdout.strip()

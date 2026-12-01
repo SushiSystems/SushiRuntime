@@ -9,4 +9,4 @@
 name = "sushiruntime"
 alias = "sr"
 distribution = "source"
-repo = "https://github.com/sushisystems/sushiruntime.git"
+repo = "https://github.com/SushiSystems/SushiRuntime.git"
