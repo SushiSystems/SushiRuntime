@@ -13,7 +13,9 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
 from sushicore.build_tree import package_build_type
-from sushicore.provision.sushi_packages import PackageSet, RunDirs
+from sushicore.proc import CommandRunner
+from sushicore.provision.sushi_packages import DigestRecord, PackageSet, RunDirs, StaleObjectGuard
+from sushicore.provision.sushi_packages.package_builder import run_process
 
 from ..config import Config
 
@@ -77,3 +79,26 @@ def read_run_dirs(tree: Path) -> list[str]:
 def prepend_run_dirs(cfg: Config, env: dict[str, str], dirs: Sequence[str]) -> None:
     """Put *dirs* first on the search path of *env*, where a binary finds the package libraries."""
     _RUN_DIRS.prepend(env, dirs, cfg.is_windows)
+
+
+#: The package digests each tree was built against, kept in the tree.
+_DIGESTS = DigestRecord.for_module("sushiruntime")
+
+
+def clean_stale_objects(tree: Path, packages: PackageSet, env: Mapping[str, str],
+                        runner: CommandRunner) -> bool:
+    """Run the clean target of *tree* when it was built against other packages, then record them.
+
+    A package link that moves to another digest keeps its path, so without this the build would
+    keep objects compiled against the old headers.
+
+    Returns:
+        Whether the clean target ran.
+
+    Raises:
+        sushicore.provision.sushi_packages.PackageError: The clean target failed.
+    """
+    def run(command: list[str], cwd: Path, run_env: Mapping[str, str]) -> int:
+        return run_process(command, cwd, run_env, runner)
+
+    return StaleObjectGuard(_DIGESTS, run).prepare(tree, packages, env)

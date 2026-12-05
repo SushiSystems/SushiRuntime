@@ -84,6 +84,9 @@ class OnePackage:
     #: The closure libraries a filter skipped; this set skips none.
     left_out: tuple[str, ...] = ()
 
+    #: The digest of the SushiLog package; a test moves it to stand for a new package.
+    digest = "abc"
+
     def names(self) -> list[str]:
         """Returns the library names."""
         return ["sushilog"]
@@ -95,6 +98,10 @@ class OnePackage:
     def run_dirs(self, platform: str) -> list[str]:
         """Returns the one run-time folder."""
         return [K_LOG_LIB]
+
+    def digests(self) -> dict[str, str]:
+        """Returns the digest of the one package."""
+        return {"sushilog": self.digest}
 
 
 class PackageDesk:

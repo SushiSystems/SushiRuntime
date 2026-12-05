@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 2026-12-06 — cli: Made sr build clean a tree whose packages moved to other digests before it compiles, so no object keeps old headers; needs sushicore 0.22.0 (`cli/sushiruntime/services/library_packages.py`).
 - 2026-12-02 — build: Asked the installed sushicore package for its cmake folder when the configure did not pass it, so a configure from a preset finds the test support module without the CLI (`cmake/SushiRuntimeTests.cmake`).
 - 2026-12-02 — repository_hygiene: Added `.clang-format` and `.editorconfig` (B-54).
 - 2026-12-01 — cli: Required SushiCore 0.21.1 and Python 3.11, and dropped `tomli`; the tooling version in `tools/settings.py` matches the pin (`pyproject.toml`).

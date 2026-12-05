@@ -10,7 +10,7 @@ import os
 from pathlib import Path
 
 import pytest
-from sushicore.provision.sushi_packages import configure_arguments
+from sushicore.provision.sushi_packages import DigestRecord, configure_arguments
 from typer.testing import CliRunner
 
 from sushiruntime import cli, config
@@ -82,6 +82,37 @@ def test_the_run_dirs_lead_the_search_path_of_the_build(rig):
     assert compile_env["LD_LIBRARY_PATH"].split(os.pathsep)[0] == K_LOG_LIB
     assert library_packages.read_run_dirs(tree) == [K_LOG_LIB]
 
+
+
+def _built_tree(built, digest: str) -> Path:
+    """Plants a configured release tree that recorded SushiLog's package at *digest*."""
+    tree = built.root / "build" / "default-release"
+    tree.mkdir(parents=True, exist_ok=True)
+    (tree / "CMakeCache.txt").write_text("", encoding="utf-8")
+    DigestRecord.for_module("sushiruntime").save(tree, {"sushilog": digest})
+    return tree
+
+
+def _cleans(built) -> int:
+    """Returns how many clean targets the build asked for."""
+    return sum(1 for command in built.runner.commands if "clean" in command.argv)
+
+
+def test_a_moved_package_cleans_the_tree_before_the_compile(rig):
+    """A tree built against another SushiLog package drops its objects first."""
+    built = rig()
+    tree = _built_tree(built, "old")
+    assert project.build(BuildType.release, surroundings=built.surroundings) == 0
+    assert _cleans(built) == 1
+    assert DigestRecord.for_module("sushiruntime").read(tree) == {"sushilog": "abc"}
+
+
+def test_the_same_package_leaves_the_built_objects_alone(rig):
+    """A tree built against the chosen package keeps its objects."""
+    built = rig()
+    _built_tree(built, "abc")
+    assert project.build(BuildType.release, surroundings=built.surroundings) == 0
+    assert _cleans(built) == 0
 
 def test_the_recorded_run_dirs_lead_the_search_path_of_a_later_run(rig, monkeypatch):
     """A later run finds the package folders ahead of what the shell already had."""

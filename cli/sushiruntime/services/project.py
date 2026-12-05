@@ -590,6 +590,12 @@ def build(build_type: BuildType, distributed: bool = False, force: bool = False,
         (tree / STAMP_NAME).write_text(stamp_key)
         library_packages.record_run_dirs(tree, run_dirs)
 
+    try:
+        library_packages.clean_stale_objects(tree, packages, env, ws.runner)
+    except PackageError as error:
+        console.error(str(error))
+        return 1
+
     console.info("Building...")
     offset = build_report.ninja_log_offset(tree)
     rc = driver.compile(cfg, tree, cwd=root, env=env, config=cmake_build_type,
