@@ -34,9 +34,9 @@ State is read with these commands. It is never read from a markdown file or the 
 ## Skills
 
 Load `sushiskills` and `sushisystems-specific` before any work. Then load every skill the row of
-the task names, before the work; nothing else needs to be read to find them. A doctrine skill is
-`skills/<name>/SKILL.md` and a Sushi skill `sushisystems/<name>/SKILL.md` in the SushiSkills
-checkout; a harness with a skill tool loads either by its name.
+the task names, before the work; nothing else needs to be read to find them. Each is loaded by
+its name: a harness with a skill tool calls it, and any other opens `<name>/SKILL.md` in its skill
+folder, `~/.claude/skills` or `~/.agents/skills`.
 
 | Task touches | Load |
 | --- | --- |
