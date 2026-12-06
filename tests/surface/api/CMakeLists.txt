@@ -67,6 +67,7 @@ sushiruntime_add_module_tests(
         graph/test_dynamic_graph/test_layer_equivalence.cpp
         graph/test_node_options.cpp
         graph/test_plan_view.cpp
+        graph/test_recorder/test_recorder_ordered_task.cpp
         graph/test_recorder/test_recorder_parameter_limit.cpp
         graph/test_recorder/test_recorder_placement.cpp
         graph/test_recorder/test_recorder_scratch.cpp

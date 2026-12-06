@@ -138,6 +138,16 @@ TEST(Small_NodeStamp, TheStampHoldsTheParametersOfTheOptionsInOrder)
     EXPECT_EQ(stamp.parameters[3], 0u);
 }
 
+/** @brief Tests that a stamp holds the promise of the options, and none when the options made none. */
+TEST(Small_NodeStamp, TheStampHoldsThePromiseToOrderAfterDependencies)
+{
+    NodeOptions promised;
+    promised.orders_after_dependencies = true;
+
+    EXPECT_TRUE(Detail::NodeStamp(promised, nullptr).orders_after_dependencies);
+    EXPECT_FALSE(Detail::NodeStamp(NodeOptions{}, nullptr).orders_after_dependencies);
+}
+
 /** @brief Tests that the stamp holds a copy, so a source that changes after stamping does not reach it. */
 TEST(Small_NodeStamp, TheStampHoldsACopyAndNotTheCallersStorage)
 {

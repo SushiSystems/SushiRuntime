@@ -110,7 +110,8 @@ namespace SushiRuntime
                 : name(owned_name), origin(owned_origin), operation(options.operation),
                   placement_class(options.placement_class),
                   placement_key(options.placement_key), determinism(options.determinism),
-                  cost(options.cost), split(options.split), width(options.width),
+                  cost(options.cost), split(options.split),
+                  orders_after_dependencies(options.orders_after_dependencies), width(options.width),
                   parameter_count(options.parameters.size())
             {
                 for (std::size_t i = 0; i < parameter_count; ++i)
@@ -140,6 +141,9 @@ namespace SushiRuntime
 
             /** @brief Split the caller declared, shared with it; null for none. */
             std::shared_ptr<const NodeSplit> split;
+
+            /** @brief Whether the caller promised a body that orders its work after its events. */
+            bool orders_after_dependencies = false;
 
             /** @brief Launch width the caller stated, or K_WIDTH_UNKNOWN. */
             std::size_t width = K_WIDTH_UNKNOWN;

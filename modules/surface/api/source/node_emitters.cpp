@@ -255,6 +255,7 @@ namespace SushiRuntime
             if (stamp.determinism != Determinism::Unstated)
                 node.metadata.determinism = stamp.determinism;
             node.metadata.cost = stamp.cost;
+            node.metadata.orders_after_dependencies = stamp.orders_after_dependencies;
             node.declared_split = stamp.split;
             for (std::size_t i = 0; i < stamp.parameter_count; ++i)
                 node.metadata.set_param<std::uint64_t>(static_cast<int>(i), stamp.parameters[i]);

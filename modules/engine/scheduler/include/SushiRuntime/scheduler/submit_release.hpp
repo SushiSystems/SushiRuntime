@@ -47,16 +47,28 @@ namespace SushiRuntime
         constexpr std::size_t K_SUBMIT_RELEASE_IN_FLIGHT = 16;
 
         /**
+         * @brief Says whether the device orders all the work of @p node after the events its submit is given.
+         * @return True for a kernel node, and for a host node that submits device work under the
+         *         recorder's promise of NodeOptions::orders_after_dependencies.
+         */
+        [[nodiscard]] inline bool orders_work_on_device(const Internal::Graph::Node& node) noexcept
+        {
+            if (node.mode == Task::ExecutionMode::Kernel)
+                return true;
+            return node.submits_device_work() && node.metadata.orders_after_dependencies;
+        }
+
+        /**
          * @brief Says whether @p successor may be released when @p submitted is submitted, to wait for
          *        its event on the device.
-         * @return True when both are whole kernel nodes placed on one device and @p successor is neither
-         *         the sentinel nor offloadable.
+         * @return True when both are whole nodes whose work the device orders, placed on one device,
+         *         and @p successor is neither the sentinel nor offloadable.
          */
         [[nodiscard]] inline bool may_release_at_submit(const Internal::Graph::Node& submitted,
                                                         const Internal::Graph::Node& successor) noexcept
         {
-            // One command group per node, so the submitted event covers all of its device work.
-            if (submitted.mode != Task::ExecutionMode::Kernel || successor.mode != Task::ExecutionMode::Kernel)
+            // One event ends all the device work of each node, and that work waits for the events it is given.
+            if (!orders_work_on_device(submitted) || !orders_work_on_device(successor))
                 return false;
             if (successor.is_sentinel || submitted.placed_split || successor.placed_split)
                 return false;

@@ -57,7 +57,7 @@ workers polling, so the flag is an atomic with release/acquire ordering and not 
 ### set_inflight_tracker
 
 The poller is the single chokepoint where a task's scheduling life ends (release on completion) and
-where new ready successors are born (trigger_successors), except a kernel node released at its predecessor's submit, which the worker counts itself ([its page](source/submit_release.md)). It therefore owns the decrement of the in-flight counter the scheduler blocks on in TaskScheduler::wait_quiescent() to
+where new ready successors are born (trigger_successors), except a node released at its predecessor's submit, which the worker counts itself ([its page](source/submit_release.md)). It therefore owns the decrement of the in-flight counter the scheduler blocks on in TaskScheduler::wait_quiescent() to
 know a run has fully drained. A null tracker, one never wired, makes every hook do nothing.
 
 ### drop_inflight

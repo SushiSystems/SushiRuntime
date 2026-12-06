@@ -83,6 +83,9 @@ namespace SushiRuntime
             /** @brief Work one dispatch does, as the caller counted it; absent states none. */
             std::optional<NodeCost> cost = std::nullopt;
 
+            /** @brief Whether the recorder promised a body that orders its work after its events. */
+            bool orders_after_dependencies = false;
+
             /**
              * @brief Position of the placement rule that won for this node at compile time.
              *

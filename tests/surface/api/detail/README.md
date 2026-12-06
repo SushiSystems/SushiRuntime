@@ -311,6 +311,7 @@ parameters into a `Detail::NodeStamp`, which the stamp's constructor makes.
 | `AtTheLimit` | The add is accepted and the graph holds one node. |
 | `OnePastTheLimit` | The add is refused and the graph holds no node. |
 | `Small_NodeStamp.TheStampHoldsTheParametersOfTheOptionsInOrder` | The stamp holds the parameters of the options in order, their count, and 0 in the slot after the last. |
+| `Small_NodeStamp.TheStampHoldsThePromiseToOrderAfterDependencies` | The stamp holds `orders_after_dependencies` of the options, and false when the options made no promise. |
 | `Small_NodeStamp.TheStampHoldsACopyAndNotTheCallersStorage` | A source that changes after the stamp is made does not reach the stamp. |
 | `Small_NodeStamp.ParametersUpToTheLimitAllReachTheStamp` | `NodeOptions::K_MAX_PARAMETERS` parameters all reach the stamp. |
 | `Small_NodeSplitRefusal.ASplitWithoutRegionsIsRefused` | `split_refusal()` answers `InvalidArgument` for a split whose `NodeSplit::regions` is empty. |

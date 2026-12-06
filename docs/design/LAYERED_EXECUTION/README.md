@@ -312,6 +312,7 @@ the SushiAI RW-102 trace that motivate it are in `docs/agent/2026_11_25_DISPATCH
 | D3 | Only whole kernel nodes on one device, the successor neither sentinel nor offloadable | A host body could read data its predecessor has not written; a split node submits several command groups; an offloadable node may move to a queue outside the event's context |
 | D4 | A worker with 16 events in flight releases nothing | Each poll round queries every event the worker holds; 16 is a first choice, not a measured optimum |
 | D5 | A failed kernel's released successor may already be on the device; the run still records the failure and aborts | RW-27 asked for a failed event to be recorded before its successors run; release at submit gives that up for the released edges, as the chain path already does |
+| D6 | A host node that submits device work counts as a kernel node for D3 when its recorder set `NodeOptions::orders_after_dependencies`. Ruled on 2026-12-05 | Every SushiBLAS node is a `task()` body, so D3 alone released none of them; the body is already handed the predecessor's event, and only the caller can promise that the body waits for it |
 
 A dispatch handed to a submit funnel releases its successors at completion, not at submit.
 

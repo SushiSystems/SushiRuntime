@@ -466,6 +466,17 @@ The file covers `Graph::rule_registration`, which maps a rule position to the re
 | `ARulesNodesReportOneIndexOnEveryStep` | Over four steps every step has one event per node of the rule scope under the rule's index, and the graph compiles once. |
 | `AVerbReturnsThePositionOfTheRuleItRecorded` | The position a `Recorder` verb returns is the one `last_rule()` and `rule_registration()` take; the nodes of one scope return the same position. |
 
+## test_recorder/test_recorder_ordered_task.cpp
+
+The file covers when the scheduler launches a task that follows another task. `run_two_tasks` records two
+tasks over one buffer of 4 words on the runtime forced onto the scheduler. The first task's work is a host
+task that stays open for 500 ms unless the second body ends it.
+
+| Test | What it proves |
+| --- | --- |
+| `Medium_RecorderOrderedTask.APromisedTaskIsLaunchedBeforeItsPredecessorEnds` | With `NodeOptions::orders_after_dependencies` on both, the second body runs while the first task's work is open and is handed one event. |
+| `Medium_RecorderOrderedTask.ATaskWithoutThePromiseWaitsForItsPredecessor` | Without the promise the second body runs after the first task's work ended and is handed no event. |
+
 ## test_recorder/test_recorder_placement.cpp
 
 The file covers the placement of the nodes a `Recorder` records: placement scopes, placement scopes over devices, placed tasks and tasks placed by a rule. The fixtures `RecorderTest` and `RecorderHostTest` live in `test_recorder/recorder_fixtures.hpp`.

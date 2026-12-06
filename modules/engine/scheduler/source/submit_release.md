@@ -2,8 +2,8 @@
 
 **Describes:** `modules/engine/scheduler/include/SushiRuntime/scheduler/submit_release.hpp`, `modules/engine/scheduler/source/worker_rounds.cpp`
 
-A worker that submits a kernel node releases its successors at once instead of waiting for the
-node's event to complete. The successor's submit then waits for that event on the device. The
+A worker that submits a node whose work the device orders releases its successors at once instead
+of waiting for the node's event to complete. The successor's submit then waits for that event on the device. The
 rulings behind it are in [the design topic](../../../../docs/design/LAYERED_EXECUTION/README.md#release-at-submit).
 
 ## release_successors_at_submit
@@ -22,9 +22,12 @@ launch does not wait for the host to see the completion.
 
 ## may_release_at_submit
 
-Both nodes must be kernel nodes without a `placed_split`, with a checked locality and the same
+`orders_work_on_device()` must hold for both nodes: it is true for a kernel node, and for a host
+node that submits device work and whose recorder set `NodeOptions::orders_after_dependencies`.
+Such a task's body is handed `released_after()` among its events and promises to submit all of
+its work after them. Both nodes must have no `placed_split`, a checked locality and the same
 `cached_queue_index_`. The successor must be neither the sentinel nor offloadable. A host body
-would run on the worker and could read data its predecessor has not written. A split node submits
+without the promise would run on the worker and could read data its predecessor has not written. A split node submits
 several command groups, so one event does not cover it. An offloadable node may move to a device
 whose queue does not share the event's context.
 

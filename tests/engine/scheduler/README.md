@@ -281,6 +281,24 @@ The scheduler is built over an empty device set, with no thread started. The lin
 | `Small_TaskSchedulerCancel.LogsTheTasksASkippedRunLeftUnrun` | A cancelled run logs exactly one INFO naming the five tasks it skipped. |
 | `Small_TaskSchedulerCancel.ARunNobodyCancelledLogsNoSkipLine` | A run nobody cancelled logs no skip line; the test first asserts the sink saw the pool's own line. |
 
+## test_submit_release.cpp
+
+Small, on nodes built by hand with no queue. `placed_kernel` builds a kernel node placed on a device and
+`placed_task` a host node that submits device work, with or without the promise of
+`NodeOptions::orders_after_dependencies`.
+
+| Test | What it proves |
+| --- | --- |
+| `Small_SubmitRelease.TwoKernelsOnOneDeviceAreAdmitted` | `may_release_at_submit()` admits two whole kernel nodes on one device. |
+| `Small_SubmitRelease.APromisedTaskIsAdmittedOnEitherSide` | A promised task is admitted after a promised task, after a kernel and before a kernel. |
+| `Small_SubmitRelease.ATaskWithoutThePromiseOrWithoutDeviceWorkIsRefused` | A task without the promise is refused on either side, and so is a promised host node that submits no device work. |
+| `Small_SubmitRelease.EachRefusedPairWaitsForCompletion` | Eight pairs are refused: a host successor or predecessor without the promise, the sentinel, another device, an unplaced, an offloadable or a cut successor, a cut predecessor. |
+| `Small_SubmitRelease.ASubmitPushesTheSuccessorItWasTheLastPredecessorOf` | `release_successors_at_submit()` pushes a successor with one outstanding predecessor and returns 1. |
+| `Small_SubmitRelease.AReleasedSuccessorHoldsOneUnitOfTheLatch` | A released successor adds one unit to the quiescence latch. |
+| `Small_SubmitRelease.ASuccessorWithAnotherOutstandingPredecessorIsLeft` | A successor with two outstanding predecessors is not pushed. |
+| `Small_SubmitRelease.AWorkerAtTheInFlightBoundReleasesNothing` | With `K_SUBMIT_RELEASE_IN_FLIGHT` events in flight nothing is released. |
+| `Small_SubmitRelease.TheReapDoesNotPushAReleasedSuccessorAgain` | The completion of the submitted node does not report the released successor a second time. |
+
 ## test_steal_order.cpp and test_worker_pool_sizing.cpp
 
 Small, on values alone. `build_steal_order()` over an in-memory topology of four cores on two nodes:

@@ -67,6 +67,15 @@ namespace
         return node;
     }
 
+    /** @brief Builds a host node placed on @p device whose body submits device work, with or without the promise. */
+    sushi_ptr<Node> placed_task(int device, bool promised)
+    {
+        sushi_ptr<Node> node = placed_kernel(device);
+        node->mode = Task::ExecutionMode::Host;
+        node->metadata.orders_after_dependencies = promised;
+        return node;
+    }
+
     /** @brief Makes @p successor follow @p submitted and wait for @p outstanding predecessors. */
     void link(Node& submitted, Node& successor, int outstanding)
     {
@@ -96,6 +105,32 @@ TEST(Small_SubmitRelease, TwoKernelsOnOneDeviceAreAdmitted)
     const sushi_ptr<Node> successor = placed_kernel(0);
 
     EXPECT_TRUE(may_release_at_submit(*submitted, *successor));
+}
+
+/** @brief Tests that a task that promised to order its work after its events is admitted on either side of a kernel. */
+TEST(Small_SubmitRelease, APromisedTaskIsAdmittedOnEitherSide)
+{
+    const sushi_ptr<Node> kernel = placed_kernel(0);
+    const sushi_ptr<Node> first = placed_task(0, true);
+    const sushi_ptr<Node> second = placed_task(0, true);
+
+    EXPECT_TRUE(may_release_at_submit(*first, *second));
+    EXPECT_TRUE(may_release_at_submit(*kernel, *second));
+    EXPECT_TRUE(may_release_at_submit(*first, *kernel));
+}
+
+/** @brief Tests that a task without the promise, and a promised host node that submits no device work, are refused. */
+TEST(Small_SubmitRelease, ATaskWithoutThePromiseOrWithoutDeviceWorkIsRefused)
+{
+    const sushi_ptr<Node> promised = placed_task(0, true);
+    const sushi_ptr<Node> silent = placed_task(0, false);
+    const sushi_ptr<Node> native = placed_task(0, true);
+    native->submits_device_work_ = false;
+
+    EXPECT_FALSE(may_release_at_submit(*promised, *silent));
+    EXPECT_FALSE(may_release_at_submit(*silent, *promised));
+    EXPECT_FALSE(may_release_at_submit(*promised, *native));
+    EXPECT_FALSE(may_release_at_submit(*native, *promised));
 }
 
 /** @brief Tests that each refused pair waits for the predecessor's completion. */

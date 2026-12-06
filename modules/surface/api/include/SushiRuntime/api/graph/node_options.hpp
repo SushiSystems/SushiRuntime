@@ -87,6 +87,13 @@ namespace SushiRuntime
         std::optional<NodeCost> cost = {};
 
         /**
+         * @brief Promises that a task's body submits all of its work after the events it is handed,
+         *        reads no operand on the calling thread and returns the event that ends that work.
+         * @see modules/surface/api/include/SushiRuntime/api/graph/README.md
+         */
+        bool orders_after_dependencies = false;
+
+        /**
          * @brief How the node may be cut into parts the runtime places; null states no split.
          *
          * The node shares the declaration with the caller; a node without one carries a null pointer.

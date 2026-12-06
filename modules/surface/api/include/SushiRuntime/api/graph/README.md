@@ -16,7 +16,7 @@ symbol or passage it explains, and that header's file block cites this page.
 | `recorder.hpp` | Recorder, Recorder::RuleScope and the placement scope Recorder::within() opens |
 | `access.hpp` | Access, what one node reads and writes |
 | `device_sized.hpp` | DeviceSized, a launch that reads its live width on the device |
-| `node_options.hpp` | NodeOptions: the width, the name, the operation, the parameters, the placement class and key, the determinism, the cost and the split of a node |
+| `node_options.hpp` | NodeOptions: the width, the name, the operation, the parameters, the placement class and key, the determinism, the cost, the promise to order after dependencies and the split of a node |
 | `dispatch_events.hpp` | `note_dispatch_event()`, which a host-work body calls for each event it submitted |
 | `bound_operands.hpp` | `bound_operands()`, the operands a task bound by handle reads, as the handle module's `BoundOperands` |
 | `plan_view.hpp` | PlanView and PlanNode: the copy of a plan that Graph::plan() returns |
@@ -408,6 +408,7 @@ nothing.
 | `placement_class` | The engine's metadata of the node, and `PlanNode::placement_class` | No class |
 | `placement_key` | The engine's metadata of the node, and `PlanNode::placement_key` | No key; 0 is a key |
 | `determinism` | The engine's metadata of the node, and `PlanNode::determinism`; the runtime carries it and decides nothing by it | `Unstated`, which states no contract |
+| `orders_after_dependencies` | A promise about a `task()` body: every piece of work it submits waits for the events it is handed, it reads no operand on the calling thread, and the event it returns ends all of that work. The scheduler may then launch the task while its last predecessor still runs, with that predecessor's event among the events handed in. A body that breaks the promise reads data its predecessor has not written | `false`: the task is launched after its predecessors ended |
 
 The recorder copies `name` and `parameters` when the node is recorded, so a temporary string and
 a local array are valid arguments. A node carries `NodeOptions::K_MAX_PARAMETERS` parameters,
