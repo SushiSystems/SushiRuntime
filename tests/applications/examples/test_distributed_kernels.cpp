@@ -33,7 +33,6 @@
 #include <gtest/gtest.h>
 #include <sycl/sycl.hpp>
 
-#include <SushiRuntime/sushiruntime.hpp>
 #include <SushiRuntime/distributed/distributed.hpp>
 
 #include "distributed_kernels.hpp"

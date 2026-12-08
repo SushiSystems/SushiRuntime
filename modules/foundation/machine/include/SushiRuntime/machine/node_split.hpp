@@ -23,57 +23,59 @@
 
 /**
  * @file node_split.hpp
- * @brief Declares NodeSplit, how a node states that it may run in parts.
+ * @brief Declares NodeSplit, how a node states as data that it may run in parts.
  * @author Mustafa Garip
  * @see modules/foundation/machine/README.md
  */
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
-#include <functional>
+#include <vector>
 
-#include <sycl/sycl.hpp>
-
-#include <SushiRuntime/core/span.hpp>
-#include <SushiRuntime/handle/bound_operands.hpp>
-#include <SushiRuntime/machine/split_part.hpp>
-#include <SushiRuntime/machine/split_regions.hpp>
+#include <SushiRuntime/core/operation_id.hpp>
+#include <SushiRuntime/machine/operand_map.hpp>
+#include <SushiRuntime/machine/part_cost.hpp>
+#include <SushiRuntime/machine/split_join.hpp>
 
 namespace SushiRuntime
 {
+    /** @brief Holds the most parameter words one NodeSplit carries; a split with more is refused. */
+    inline constexpr std::size_t K_MAX_SPLIT_PARAMETERS = 32;
+
     /**
-     * @brief States that a node may be cut along one axis into parts the runtime places.
+     * @brief States as data that a node may be cut along one axis into parts the runtime places.
      *
-     * The runtime picks how many parts there are and where each runs; the consumer owns the
-     * kernels, the layout and the bytes each part touches. A node states it through
-     * NodeOptions::split, which refuses a split without regions.
+     * The runtime picks how many parts there are and where each runs; a registered operation runs
+     * each part. Two splits are equal when every field is, so a node that states one is reused.
      * @see modules/foundation/machine/README.md
      */
     struct NodeSplit
     {
-        std::uint32_t axis = 0;   /**< The axis to cut along, an index the consumer defines. */
-        std::uint64_t extent = 0; /**< Length of that axis; the parts cover [0, extent). */
+        std::uint32_t axis = 0;              /**< The axis to cut along, an index the consumer defines. */
+        std::uint64_t extent = 0;            /**< Length of that axis; the parts cover [0, extent). */
+        std::vector<OperandMap> reads;       /**< The bytes of each operand a part reads. */
+        std::vector<OperandMap> writes;      /**< The bytes of each operand a part writes; parts write disjoint bytes. */
+        OperationID operation = {};          /**< The registered operation that runs one part. */
+        std::vector<std::uint64_t> parameters; /**< The scalars the operation reads beside its range, at most K_MAX_SPLIT_PARAMETERS. */
+        std::uint64_t grain = 1;             /**< The unit a cut falls on; 1 allows any cut. */
+        PartCost cost;                       /**< The operations and moved bytes of a part. */
+        SplitJoin join;                      /**< How the parts are joined. */
 
-        /**
-         * @brief Returns the bytes one part reads and writes.
-         *
-         * The runtime places, moves and prices exactly these regions; it must be a pure function
-         * of the part, and the parts of one node must write disjoint bytes.
-         */
-        std::function<SplitRegions(const SplitPart&)> regions;
+        /** @brief Returns whether every field is equal. */
+        [[nodiscard]] bool operator==(const NodeSplit& other) const noexcept
+        {
+            return axis == other.axis && extent == other.extent && reads == other.reads &&
+                   writes == other.writes && operation == other.operation &&
+                   parameters == other.parameters && grain == other.grain && cost == other.cost &&
+                   join == other.join;
+        }
 
-        /**
-         * @brief Submits the node's work over one part to the queue of the part's device and returns its event.
-         *
-         * The work depends on the given events and on nothing else, and the call never waits. The
-         * operands are the node's kernel pointers bound on that device, in the order the node
-         * recorded them, each with its buffer's element layout; they stay valid for the call only,
-         * so a kernel copies the ones it reads.
-         */
-        std::function<sycl::event(const SplitPart&, sycl::queue&, span<const sycl::event>, BoundOperands)> slice;
-
-        /** @brief Joins the parts, given in slice order; empty when the parts need no join. */
-        std::function<void(span<const SplitPart>)> combine;
+        /** @brief Returns whether a field differs. */
+        [[nodiscard]] bool operator!=(const NodeSplit& other) const noexcept
+        {
+            return !(*this == other);
+        }
     };
 } // namespace SushiRuntime

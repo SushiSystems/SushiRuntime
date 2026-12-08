@@ -37,10 +37,18 @@
 
 #include <gtest/gtest.h>
 
+#include <SushiRuntime/api/data/buffer.hpp>
+#include <SushiRuntime/api/data/device_index.hpp>
+#include <SushiRuntime/api/data/residency.hpp>
+#include <SushiRuntime/api/graph/dynamic_graph.hpp>
+#include <SushiRuntime/api/graph/node_options.hpp>
+#include <SushiRuntime/api/runtime/runtime.hpp>
+#include <SushiRuntime/api/vocabulary/dependencies.hpp>
+#include <SushiRuntime/core/node_cost.hpp>
 #include <SushiRuntime/placement/run_description.hpp>
 #include <SushiRuntime/placement/run_placement.hpp>
 #include <SushiRuntime/placement/run_placement_policy.hpp>
-#include <SushiRuntime/sushiruntime.hpp>
+#include <SushiRuntime/report/run_report.hpp>
 
 #include "support/host_runtime.hpp"
 

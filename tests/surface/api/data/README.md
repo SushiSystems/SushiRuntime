@@ -20,6 +20,15 @@ death tests of `test_buffer.cpp` keep the wiring: that each predicate, when it f
 | `TheLargestCountWhoseByteSizeFitsFits`, `ACountWhoseByteSizeWrapsDoesNotFit` | `fits_byte_count()` accepts the largest count of 8-byte elements and refuses one past it, the case whose size wraps to 8. |
 | `AnIndexBelowTheCountNamesADevice`, `AnIndexAtOrPastTheCountNamesNoDevice` | `names_a_device()` holds below the count and fails at it. |
 
+## test_device_index.cpp
+
+`DeviceIndex` wraps the integer it is given, compares by it, and does not convert from a bare integer.
+
+| Test | What it proves |
+| --- | --- |
+| `HoldsTheIntegerItWasGiven` | `value()` returns the argument, a default one holds zero, and `==` and `!=` compare the integers. |
+| `ABareIntegerDoesNotConvertToIt` | `int` is not implicitly convertible to it; `std::size_t` constructs it explicitly. |
+
 ## test_residency.cpp
 
 The rule `operator[]` of a Buffer and a State checks, run small and without a stop:

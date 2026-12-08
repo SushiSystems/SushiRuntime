@@ -35,7 +35,7 @@
 
 #include <gtest/gtest.h>
 
-#include <SushiRuntime/sushiruntime.hpp>
+#include <SushiRuntime/api/runtime/runtime.hpp>
 
 #include "profiled_pipelines.hpp"
 #include "support/runtime_environment.hpp"

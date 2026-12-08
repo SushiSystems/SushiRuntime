@@ -113,11 +113,10 @@ namespace
         // The name has every length a dispatch carries, the empty one among them.
         message.name.assign(random() % (K_MAX_DISPATCH_NAME_BYTES + 1), 'n');
 
-        // The count runs from none to all, and the entries past it stay zero.
-        message.parameter_count =
-            static_cast<std::uint8_t>(random() % (K_MAX_DISPATCH_PARAMETERS + 1));
-        for (std::size_t index = 0; index < message.parameter_count; ++index)
-            message.parameters[index] = random();
+        // The count runs from none to all a whole task carries.
+        message.parameters.resize(random() % (K_MAX_DISPATCH_PARAMETERS + 1));
+        for (std::uint64_t& parameter : message.parameters)
+            parameter = random();
 
         message.inputs = random_handles(random, 6);
         message.outputs = random_handles(random, 4);
@@ -182,8 +181,8 @@ namespace
         hello.build_id = "build-1";
         hello.node_name = "worker-a";
         hello.operating_system = OperatingSystem::Linux;
-        hello.devices = {HelloDevice{DeviceKind::GPU, "gpu0", 1u << 30},
-                         HelloDevice{DeviceKind::CPU, "cpu0", 1u << 20}};
+        hello.devices = {HelloDevice{DeviceKind::GPU, "gpu0", 1u << 30, DeviceKey{}, {}},
+                         HelloDevice{DeviceKind::CPU, "cpu0", 1u << 20, DeviceKey{}, {}}};
         hello.labels = {HelloLabel{"role", "trainer"}, HelloLabel{"rack", "r4"}};
 
         ProofMessage proof;
@@ -290,10 +289,7 @@ namespace
         EXPECT_EQ(received.task_id, sent.task_id);
         EXPECT_EQ(received.operation.value, sent.operation.value);
         EXPECT_EQ(received.name, sent.name);
-        EXPECT_EQ(received.parameter_count, sent.parameter_count);
-        for (std::size_t index = 0; index < K_MAX_DISPATCH_PARAMETERS; ++index)
-            EXPECT_EQ(received.parameters[index], sent.parameters[index])
-                << "parameter " << index;
+        EXPECT_EQ(received.parameters, sent.parameters);
         expect_same_handles(received.inputs, sent.inputs);
         expect_same_handles(received.outputs, sent.outputs);
         EXPECT_EQ(received.device_index, sent.device_index);

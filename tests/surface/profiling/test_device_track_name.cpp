@@ -35,7 +35,6 @@
 #include <gtest/gtest.h>
 
 #include <SushiRuntime/profiling/device_track_name.hpp>
-#include <SushiRuntime/sushiruntime.hpp>
 
 #include "support/host_runtime.hpp"
 

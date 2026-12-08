@@ -30,23 +30,40 @@
 
 #pragma once
 
+#include <cstddef>
+
+#include <sycl/sycl.hpp>
+
 #include <SushiRuntime/core/result.hpp>
 
 namespace SushiRuntime
 {
-    namespace Internal::Graph { struct Node; }
+    class PartKernels;
+    namespace Internal::Graph { struct Node; class PartRunner; }
     namespace Internal::Device { class DeviceQueueSet; }
 
     namespace Internal::Scheduler
     {
         /**
-         * @brief Runs node's parts through dispatch_split(), each on its device's queue, and returns once they ended.
-         *
-         * All parts are submitted before join_split() waits on their own events; no queue is waited on.
-         * @param node A node whose placed_split is not null.
-         * @param devices The queue set the parts' device indices name.
-         * @return InvalidArgument for a node with parts and no declared split to run them.
+         * @brief Opens the node's SplitProgress and starts what its placed split names, waiting on nothing.
+         * @param kernels The installed part kernels, or null when none is installed.
+         * @param remote Runs the parts placed on workers' devices; null when none is installed.
+         * @param profiling Whether to keep each part's event and submit time in node.submitted_parts.
+         * @return The event of the node's local share, which the worker polls; InvalidArgument for a node with
+         *         parts and no declared split or no part kernels; or the error of a submit.
          */
-        [[nodiscard]] Result<void> run_split_node(Internal::Graph::Node& node, Internal::Device::DeviceQueueSet& devices);
+        [[nodiscard]] Result<sycl::event> run_split_node(Internal::Graph::Node& node, Internal::Device::DeviceQueueSet& devices,
+                                                         const PartKernels* kernels, Internal::Graph::PartRunner* remote,
+                                                         bool profiling);
+
+        /**
+         * @brief Runs part @p part of node's placed split on the device its parts join on, after the node's
+         *        dependencies, waiting on nothing.
+         * @return The part's event, whose reap ends the share the part held; InvalidArgument when the node has
+         *         no such part, no join device or no part kernels; or the error of the submit.
+         */
+        [[nodiscard]] Result<sycl::event> rerun_split_part(Internal::Graph::Node& node,
+                                                           Internal::Device::DeviceQueueSet& devices,
+                                                           const PartKernels* kernels, std::size_t part);
     } // namespace Internal::Scheduler
 } // namespace SushiRuntime

@@ -1,5 +1,5 @@
 /**************************************************************************/
-/* compile_split_regions.cpp                                              */
+/* compile_windowed_band_map.cpp                                          */
 /**************************************************************************/
 /*                          This file is part of:                         */
 /*                              SushiRuntime                              */
@@ -22,15 +22,10 @@
 /**************************************************************************/
 
 /**
- * @file compile_split_regions.cpp
- * @brief Compiles split_regions.hpp on its own, so the header carries every include it needs.
- * @see tests/foundation/machine/README.md
+ * @file compile_windowed_band_map.cpp
+ * @brief Compiles windowed_band_map.hpp on its own, so the header carries every include it needs.
+ * @see foundation/machine/README.md
  * @author Mustafa Garip
  */
 
-#include <SushiRuntime/machine/split_regions.hpp>
-
-#include <type_traits>
-
-static_assert(std::is_default_constructible_v<SushiRuntime::SplitRegions>,
-              "SplitRegions starts with no region");
+#include <SushiRuntime/machine/windowed_band_map.hpp>

@@ -51,6 +51,7 @@
 #include <SushiRuntime/graph/compiled_graph.hpp>
 #include <SushiRuntime/log/logger.hpp>
 #include <SushiRuntime/observability/transfer_counters.hpp>
+#include <SushiRuntime/partition_session/partition_sessions.hpp>
 #include <SushiRuntime/placement/run_placement.hpp>
 #include <SushiRuntime/placement/run_placement_policy.hpp>
 #include <SushiRuntime/profile/profile.hpp>
@@ -411,10 +412,11 @@ namespace SushiRuntime
 
             engine.write_run_values();
             observe_run(context, engine, plan, report.layer);
-            measure_partitioned_run(target.partition, plan, executed, run_seconds);
+            measure_partitioned_run(context.partitioning().profiles(), target.partition, plan, executed, run_seconds);
             // Every step of the run has ended, so no plan reads the coherence maps now.
             if (context.coherence_horizon().advance(context.handle_ports().history, executed))
-                fold_partition_ledger(context, target.partition);
+                fold_partition_ledger(context.partitioning().profiles(), context.settings().device_profile_file,
+                                      target.partition);
             return {};
         }
 
@@ -478,10 +480,12 @@ namespace SushiRuntime
             report.layer = state.layer;
             engine.write_run_values();
             const double step_seconds = static_cast<double>(engine.clock().now_ns() - state.submitted_ns) * 1e-9;
-            measure_partitioned_run(target.partition, *engine_plan(target.plan), 1, step_seconds);
+            measure_partitioned_run(context.partitioning().profiles(), target.partition, *engine_plan(target.plan), 1,
+                                    step_seconds);
             // The step has ended, so no plan reads the coherence maps now.
             if (context.coherence_horizon().advance(context.handle_ports().history, 1))
-                fold_partition_ledger(context, target.partition);
+                fold_partition_ledger(context.partitioning().profiles(), context.settings().device_profile_file,
+                                      target.partition);
             return {};
         }
 

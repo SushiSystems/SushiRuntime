@@ -36,9 +36,12 @@
 #include <set>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include <SushiRuntime/coherence/coherence_planner.hpp>
 #include <SushiRuntime/core/error.hpp>
+#include <SushiRuntime/machine/node_split.hpp>
+#include <SushiRuntime/machine/operand_map.hpp>
 #include <SushiRuntime/task/kernel_pointers.hpp>
 #include <SushiRuntime/task/node_placement.hpp>
 
@@ -75,7 +78,7 @@ namespace SushiRuntime
                         buffer.bytes = directory_->inspect(handle).size;
                         const std::optional<std::size_t> owner = memory_->owning_device(handle);
                         if (owner && *owner < devices_->size())
-                            buffer.device = (*devices_)[*owner].key;
+                            buffer.device = (*devices_)[*owner].executor;
                         else
                             ++built_->planned_buffers;
                         const std::size_t index = built_->problem.buffers.size();
@@ -109,6 +112,49 @@ namespace SushiRuntime
                     std::map<GlobalHandle, std::size_t> indices_;
             };
 
+            /**
+             * @brief Resolves each operand map of a declared split to the buffer its operand names.
+             * @return The operands, or InvalidArgument naming the node for a map past its kernel pointers.
+             */
+            [[nodiscard]] Result<std::vector<PartitionOperand>>
+            resolve_operands(Graph::Node& node, std::size_t index, const std::vector<OperandMap>& maps)
+            {
+                const Graph::KernelPointers* pointers = node.kernel_pointers();
+                const std::size_t count = pointers == nullptr ? 0 : pointers->size();
+                std::vector<PartitionOperand> operands;
+                operands.reserve(maps.size());
+                for (const OperandMap& mapped : maps)
+                {
+                    if (mapped.operand >= count)
+                        return make_error(Error{ErrorCode::InvalidArgument,
+                                                "node " + std::to_string(index) + " declares a split over operand " +
+                                                    std::to_string(mapped.operand) + ", past its " +
+                                                    std::to_string(count) + " bound operands."});
+                    operands.push_back(PartitionOperand{pointers->handle_of(mapped.operand), mapped.map});
+                }
+                return operands;
+            }
+
+            /** @brief Returns the split the partitioner reads for a node's declared split. */
+            [[nodiscard]] Result<PartitionSplit> partition_split(Graph::Node& node, std::size_t index,
+                                                                 const NodeSplit& declared)
+            {
+                Result<std::vector<PartitionOperand>> reads = resolve_operands(node, index, declared.reads);
+                if (!reads)
+                    return make_error(reads.error());
+                Result<std::vector<PartitionOperand>> writes = resolve_operands(node, index, declared.writes);
+                if (!writes)
+                    return make_error(writes.error());
+                PartitionSplit split;
+                split.axis = declared.axis;
+                split.extent = declared.extent;
+                split.grain = declared.grain;
+                split.reads = std::move(reads.value());
+                split.writes = std::move(writes.value());
+                split.cost = declared.cost;
+                return split;
+            }
+
             /** @brief Returns whether the partitioner may move node; a node of assigned counts as unstated. */
             [[nodiscard]] bool is_movable(const Graph::Node& node, const Graph::PlacementMemory& memory,
                                           const std::set<const Graph::Node*>& assigned)
@@ -138,8 +184,13 @@ namespace SushiRuntime
                 PartitionNode entry;
                 entry.cost = node.metadata.cost.value_or(NodeCost{});
                 if (node.declared_split != nullptr)
-                    entry.split = PartitionSplit{node.declared_split->axis, node.declared_split->extent,
-                                                 node.declared_split->regions};
+                {
+                    Result<PartitionSplit> split = partition_split(node, index, *node.declared_split);
+                    if (!split)
+                        return make_error(split.error());
+                    entry.split = std::move(split.value());
+                    ++built.split_nodes;
+                }
                 for (const BufferRegion& region : node.io_reads_)
                 {
                     const std::optional<std::size_t> buffer = buffers.index_of(region.base);
@@ -169,7 +220,8 @@ namespace SushiRuntime
                                                 "node " + std::to_string(index) + " is placed on device " +
                                                     std::to_string(placed.value()) + ", past the " +
                                                     std::to_string(devices.size()) + " devices of the runtime."});
-                    entry.placed = devices[placed.value()].key;
+                    entry.placed = devices[placed.value()].executor;
+                    entry.consumer_placed = node.stated_placement() && assigned.count(&node) == 0;
                 }
                 built.problem.nodes.push_back(std::move(entry));
                 built.nodes.push_back(&node);

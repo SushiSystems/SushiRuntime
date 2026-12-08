@@ -38,7 +38,6 @@
 
 #include <SushiRuntime/profile/profile_config.hpp>
 #include <SushiRuntime/report/run_observer.hpp>
-#include <SushiRuntime/sushiruntime.hpp>
 #include <SushiRuntime/report/recording_observer.hpp>
 
 #include "profiled_pipelines.hpp"

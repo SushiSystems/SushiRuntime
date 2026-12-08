@@ -37,7 +37,12 @@
 #include <gtest/gtest.h>
 
 #include <SushiRuntime/report/run_observer.hpp>
-#include <SushiRuntime/sushiruntime.hpp>
+#include <SushiRuntime/api/data/buffer.hpp>
+#include <SushiRuntime/api/data/device_index.hpp>
+#include <SushiRuntime/api/data/residency.hpp>
+#include <SushiRuntime/api/runtime/runtime.hpp>
+#include <SushiRuntime/api/vocabulary/dependencies.hpp>
+#include <SushiRuntime/core/span.hpp>
 #include <SushiRuntime/report/recording_observer.hpp>
 
 #include "profiled_pipelines.hpp"

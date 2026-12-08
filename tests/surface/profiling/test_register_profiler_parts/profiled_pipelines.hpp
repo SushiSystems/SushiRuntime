@@ -51,7 +51,6 @@
 
 #include <SushiRuntime/core/seeded_executor.hpp>
 #include <SushiRuntime/profiling/register_profiler_parts.hpp>
-#include <SushiRuntime/sushiruntime.hpp>
 
 #include "support/runtime_environment.hpp"
 #include "support/stepping_tick_source.hpp"

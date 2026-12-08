@@ -39,10 +39,10 @@
 
 #include <sycl/sycl.hpp>
 
-#include <SushiRuntime/sushiruntime.hpp>
 #include <SushiRuntime/api/detail/emit_dynamic.hpp>
 #include <SushiRuntime/api/detail/node_description.hpp>
 #include <SushiRuntime/api/detail/step_machinery.hpp>
+#include <SushiRuntime/api/runtime/runtime.hpp>
 #include <SushiRuntime/api/vocabulary/dynamic.hpp>
 
 namespace SushiRuntime

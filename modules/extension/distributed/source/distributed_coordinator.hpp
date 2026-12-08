@@ -40,6 +40,8 @@
 #include <SushiRuntime/handle/handle_resolver.hpp>
 #include <SushiRuntime/machine/node_facts.hpp>
 #include <SushiRuntime/memory/retire_observer.hpp>
+#include <SushiRuntime/partition_session/linked_executor_source.hpp>
+#include <SushiRuntime/task/remote_part_runner.hpp>
 #include <SushiRuntime/task/offload_coordinator.hpp>
 #include <SushiRuntime/task/task_types.hpp>
 #include <SushiRuntime/distributed/cluster.hpp>
@@ -160,6 +162,12 @@ namespace SushiRuntime
 
                 /** @brief Returns every counter, the two gauges and one entry per worker. */
                 [[nodiscard]] ClusterStatistics cluster_statistics() const;
+
+                /** @brief Returns the devices of the alive workers as executors a plan may cut parts onto. */
+                [[nodiscard]] const Internal::Coherence::LinkedExecutorSource& linked_executors() const noexcept;
+
+                /** @brief Returns the runner that sends a part to a worker's device, for the scheduler to bind. */
+                [[nodiscard]] Internal::Graph::RemotePartRunner& part_runner() noexcept;
 
                 /** @brief Reports whether an alive worker has a kernel for an operation. */
                 [[nodiscard]] bool supports(OperationID op) const;

@@ -49,6 +49,7 @@ namespace SushiRuntime
             DeviceKey device;     /**< Device that ran the dispatch. */
             NodeCost cost;        /**< Cost the node declared for one dispatch. */
             double seconds = 0.0; /**< Seconds from the record's start to its end. */
+            bool is_part = false; /**< Whether the dispatch ran one part of a split node; cost is then the part's. */
         };
 
         /** @brief Names the DeviceKey behind each device index of a run, and the key of the host. */

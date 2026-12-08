@@ -7,7 +7,7 @@ It depends on the C++ standard library and on no other module of the repository.
 
 ## Public entry points
 
-The twenty public headers under `include/SushiRuntime/core/`:
+The twenty-one public headers under `include/SushiRuntime/core/`:
 
 | Header | What it declares |
 | --- | --- |
@@ -34,6 +34,7 @@ The twenty public headers under `include/SushiRuntime/core/`:
 | `sushi_ptr.hpp` | `sushi_ptr` and `make_sushi`, the intrusive smart pointer and its factory, with a `std::hash` specialisation |
 | `thread_pool_executor.hpp` | `ThreadPoolExecutor`, the `Executor` that runs posted jobs on threads it owns, oldest first, with `wait_idle()` |
 | `version.hpp` | The version macros, `Version`, `runtime_version()`, `runtime_version_string()`, `version_matches()` (two forms) and `require_matching_version()` |
+| `work_sharing.hpp` | `WorkSharing`, `Off`, `Time` or `Energy`: whether a runtime cuts nodes across devices and what a cut must lower |
 
 The sections below record why the code is the way it is. Each one is named after a header and the
 symbol or passage it explains, and that header's file block cites this page.

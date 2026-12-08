@@ -17,3 +17,4 @@
 | B-135 | P2 | open | Find why WorkerBufferCache::accept_chunk faults in memmove under load | SushiAI Medium_ClusterRun passes 50 runs in a row under sa test -j 5, and the cause is named in the fix commit |  |  |  | 2026-11-11 |
 | B-196 | P2 | blocked | WorkerBufferCache::accept_chunk faults (0xC0000006) in memmove over InProcessTransport | B-135 is closed and the symptom is gone | B-135 |  |  | 2026-11-11 |
 | B-205 | P3 | open | DisconnectEndsAnOpenInputPull hangs 60 s about one run in five; no HELLO on reconnect | a limitation chosen on purpose; the detail file gives the reason |  | `tests/extension/distributed/test_worker_agent/test_worker_agent.cpp` |  | 2026-11-16 |
+| B-218 | P3 | open | Send a remote part only the input regions it reads | A worker running a part receives only the bytes of its read regions; a transfer test counts them |  | `modules/extension/buffer_exchange` |  | 2026-12-07 |

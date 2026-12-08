@@ -41,6 +41,7 @@
 #include <SushiRuntime/report/run_observer.hpp>
 // CompiledGraph is exported, so Node must be complete here.
 #include <SushiRuntime/task/node.hpp>
+#include <SushiRuntime/task/part_record.hpp>
 #include <SushiRuntime/graph/chain_plan.hpp>
 
 namespace SushiRuntime
@@ -130,6 +131,9 @@ namespace SushiRuntime
              * Cleared and refilled each run, so an observed run allocates nothing once its vectors have grown.
              */
             RunObservation observation;
+
+            /** @brief The record of each part the last profiled run's split nodes submitted; empty otherwise. */
+            std::vector<PartRecord> part_records;
 
             /** @brief Whether and how this plan runs as an in-order chain; set by the fluent Graph at build. */
             ChainPlan chain;

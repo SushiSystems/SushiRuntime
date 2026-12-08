@@ -66,6 +66,11 @@ through `DeviceProfileProbe`: capacity and reserve are the space's, and memory b
 throughput and the same-context path's bandwidth are above zero. A path name no path has is
 `Unsupported`, a kind with no kernel and a key with no device are refused.
 
+## test_default_profile.cpp
+
+`default_profile()` keeps the memory it is given and prices a GPU above a CPU of the same memory,
+with a memory bandwidth above zero.
+
 ## compile_device_profile_log_category.cpp, compile_probe_devices.cpp and compile_profile_probe.cpp
 
 Each file includes one header alone.

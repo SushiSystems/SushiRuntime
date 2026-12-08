@@ -36,7 +36,6 @@
 #include <gtest/gtest.h>
 #include <sycl/sycl.hpp>
 
-#include <SushiRuntime/sushiruntime.hpp>
 #include <SushiRuntime/api/detail/emit_dynamic.hpp>
 #include <SushiRuntime/api/detail/late_window.hpp>
 #include <SushiRuntime/memory/residency_directory.hpp>

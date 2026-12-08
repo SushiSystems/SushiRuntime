@@ -32,8 +32,6 @@
 
 #include <gtest/gtest.h>
 
-#include <SushiRuntime/sushiruntime.hpp>
-
 #include "support/host_runtime.hpp"
 #include "support/runtime_environment.hpp"
 

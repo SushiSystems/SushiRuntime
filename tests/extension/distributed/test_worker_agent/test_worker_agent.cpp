@@ -53,6 +53,9 @@
 #include <SushiRuntime/distributed/kernel_registry.hpp>
 #include <SushiRuntime/distributed/shared_secret.hpp>
 #include <SushiRuntime/distributed/worker_agent.hpp>
+#include <SushiRuntime/handle/bound_operands.hpp>
+#include <SushiRuntime/machine/local_part_kernels.hpp>
+#include <SushiRuntime/machine/split_part.hpp>
 #include <SushiRuntime/in_process_transport/in_process_transport.hpp>
 #include <SushiRuntime/transport/buffer_handle.hpp>
 #include <SushiRuntime/transport/message_type.hpp>
@@ -635,4 +638,155 @@ TEST(Medium_DispatchExecutorTest, DisconnectEndsAnOpenInputPull)
     rig.run(next, dispatch_of(2, op, {}, {}), results + 1);
     EXPECT_EQ(rig.result(results).status, Wire::TaskResultStatus::Succeeded);
     EXPECT_EQ(calls.load(), 1);
+}
+
+namespace
+{
+    /** @brief Holds the elements the part tests write. */
+    constexpr std::uint64_t K_PART_EXTENT = 8;
+
+    /** @brief Returns the value the part kernel writes at @p index, computed here as the oracle. */
+    constexpr std::uint32_t tripled(std::uint64_t index)
+    {
+        return static_cast<std::uint32_t>(index * 3 + 1);
+    }
+
+    /** @brief Returns a part kernel that writes tripled(index) into operand 0 over the part's range. */
+    LocalPartKernels::Kernel tripling_part_kernel()
+    {
+        return [](const SplitPart& part, span<const std::uint64_t>, sycl::queue&, span<const sycl::event>,
+                  BoundOperands operands)
+        {
+            std::uint32_t* const output = static_cast<std::uint32_t*>(operands.untyped(0));
+            for (std::uint64_t index = part.begin; index < part.end; ++index)
+                output[index] = tripled(index);
+            return sycl::event();
+        };
+    }
+
+    /** @brief Returns a dispatch of the part [first, last) of @p op that writes one output of K_PART_EXTENT words. */
+    Wire::TaskDispatchMessage part_dispatch_of(std::uint64_t task_id, OperationID op, std::uint64_t output_id,
+                                               std::uint64_t first, std::uint64_t last)
+    {
+        Wire::TaskDispatchMessage dispatch =
+            dispatch_of(task_id, op, {}, {handle_of(output_id, 1, K_PART_EXTENT * sizeof(std::uint32_t))});
+        dispatch.part_first = first;
+        dispatch.part_last = last;
+        const std::uint64_t bytes = (last - first) * sizeof(std::uint32_t);
+        dispatch.part_outputs = {Wire::PartOutput{0, ByteRuns{first * sizeof(std::uint32_t), bytes, bytes, 1}}};
+        return dispatch;
+    }
+
+    /** @brief Returns the words of the output a task streamed back, placed at their chunk offsets. */
+    std::vector<std::uint32_t> output_words_of(const AgentRig& rig, std::uint64_t task_id)
+    {
+        std::vector<std::uint32_t> words(K_PART_EXTENT, 0);
+        for (const RecordedFrame& frame : rig.master.frames_of(MessageType::BufferChunk))
+        {
+            const Wire::BufferChunkMessage chunk = decode<Wire::BufferChunkMessage>(frame);
+            if (chunk.task_id == task_id)
+                std::memcpy(reinterpret_cast<std::byte*>(words.data()) + chunk.offset, chunk.data.data(),
+                            chunk.data.size());
+        }
+        return words;
+    }
+} // namespace
+
+/** @brief Tests that two parts run on a worker over their sub-ranges give the words of the whole range. */
+TEST(Medium_DispatchExecutorTest, APartOnAWorkerRunsTheRegisteredKernelOverItsRange)
+{
+    AgentRig rig;
+    const OperationID op(21);
+    rig.kernels->register_part_kernel(op, tripling_part_kernel());
+    rig.start();
+    rig.register_master(K_MASTER, 7);
+
+    rig.run(K_MASTER, part_dispatch_of(1, op, 31, 0, 3), 1);
+    rig.run(K_MASTER, part_dispatch_of(2, op, 32, 3, K_PART_EXTENT), 2);
+    rig.run(K_MASTER, part_dispatch_of(3, op, 33, 0, K_PART_EXTENT), 3);
+
+    ASSERT_EQ(rig.result(0).status, Wire::TaskResultStatus::Succeeded);
+    ASSERT_EQ(rig.result(1).status, Wire::TaskResultStatus::Succeeded);
+    ASSERT_EQ(rig.result(2).status, Wire::TaskResultStatus::Succeeded);
+    const std::vector<std::uint32_t> low = output_words_of(rig, 1);
+    const std::vector<std::uint32_t> high = output_words_of(rig, 2);
+    std::vector<std::uint32_t> stitched(low.begin(), low.begin() + 3);
+    stitched.insert(stitched.end(), high.begin() + 3, high.end());
+    const std::vector<std::uint32_t> expected = {tripled(0), tripled(1), tripled(2), tripled(3),
+                                                 tripled(4), tripled(5), tripled(6), tripled(7)};
+    EXPECT_EQ(stitched, expected);
+    EXPECT_EQ(output_words_of(rig, 3), expected);
+}
+
+/** @brief Tests that a part streams back only the bytes of its runs, each chunk at its offset, the last one flagged. */
+TEST(Medium_DispatchExecutorTest, APartSendsOnlyTheBytesOfItsRuns)
+{
+    AgentRig rig;
+    const OperationID op(24);
+    rig.kernels->register_part_kernel(op, tripling_part_kernel());
+    rig.start();
+    rig.register_master(K_MASTER, 7);
+
+    rig.run(K_MASTER, part_dispatch_of(1, op, 35, 2, 5), 1);
+
+    ASSERT_EQ(rig.result(0).status, Wire::TaskResultStatus::Succeeded);
+    std::uint64_t first = K_PART_EXTENT * sizeof(std::uint32_t);
+    std::uint64_t end = 0;
+    std::uint64_t sent = 0;
+    bool last_flagged = false;
+    for (const RecordedFrame& frame : rig.master.frames_of(MessageType::BufferChunk))
+    {
+        const Wire::BufferChunkMessage chunk = decode<Wire::BufferChunkMessage>(frame);
+        first = std::min<std::uint64_t>(first, chunk.offset);
+        end = std::max<std::uint64_t>(end, chunk.offset + chunk.data.size());
+        sent += chunk.data.size();
+        last_flagged = (frame.flags & Wire::K_FRAME_FLAG_LAST_CHUNK) != 0;
+    }
+    EXPECT_EQ(first, 2 * sizeof(std::uint32_t));
+    EXPECT_EQ(end, 5 * sizeof(std::uint32_t));
+    EXPECT_EQ(sent, 3 * sizeof(std::uint32_t));
+    EXPECT_TRUE(last_flagged);
+    const std::vector<std::uint32_t> words = output_words_of(rig, 1);
+    EXPECT_EQ(words[2], tripled(2));
+    EXPECT_EQ(words[4], tripled(4));
+}
+
+/** @brief Tests that a part of an operation the worker has no part kernel for reaches the master as PartUnsupported. */
+TEST(Medium_DispatchExecutorTest, APartOfAnUnregisteredOperationIsRefused)
+{
+    std::atomic<int> calls{0};
+    AgentRig rig;
+    const OperationID op(22);
+    rig.kernels->register_kernel(op, counting_kernel(calls));
+    rig.start();
+    rig.register_master(K_MASTER, 7);
+
+    rig.run(K_MASTER, part_dispatch_of(1, op, 34, 0, 4), 1);
+
+    EXPECT_EQ(rig.result(0).status, Wire::TaskResultStatus::PartUnsupported);
+    EXPECT_EQ(calls.load(), 0);
+}
+
+/** @brief Tests that a dispatch with no range runs the operation's whole kernel, not its part kernel. */
+TEST(Medium_DispatchExecutorTest, AWholeDispatchRunsTheWholeKernel)
+{
+    std::atomic<int> whole_calls{0};
+    std::atomic<int> part_calls{0};
+    AgentRig rig;
+    const OperationID op(23);
+    rig.kernels->register_kernel(op, counting_kernel(whole_calls));
+    rig.kernels->register_part_kernel(op, [&part_calls](const SplitPart&, span<const std::uint64_t>, sycl::queue&,
+                                                         span<const sycl::event>, BoundOperands)
+    {
+        ++part_calls;
+        return sycl::event();
+    });
+    rig.start();
+    rig.register_master(K_MASTER, 7);
+
+    rig.run(K_MASTER, dispatch_of(1, op, {}, {}), 1);
+
+    EXPECT_EQ(rig.result(0).status, Wire::TaskResultStatus::Succeeded);
+    EXPECT_EQ(whole_calls.load(), 1);
+    EXPECT_EQ(part_calls.load(), 0);
 }

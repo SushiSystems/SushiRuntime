@@ -99,8 +99,9 @@ namespace SushiRuntime
         std::optional<FloorPlan> floor_plan(const PartitionModel& model)
         {
             std::vector<std::pair<double, std::size_t>> speed;
-            speed.reserve(model.device_count());
-            for (std::size_t device = 0; device < model.device_count(); ++device)
+            // Only an executor that takes whole nodes joins a subset the fill places movable nodes on.
+            speed.reserve(model.whole_node_devices().size());
+            for (const std::size_t device : model.whole_node_devices())
                 speed.emplace_back(alone_time(model, device), device);
             std::sort(speed.begin(), speed.end());
 

@@ -23,6 +23,8 @@ It depends on `core`, `api`, `task`, `transport`, `wire`, `link_security`, `clus
 | `task_resubmission.hpp` | `resubmit_tasks()`, `order_for_rebuild()`, `reoffer_nodes()` |
 | `handle_ownership.hpp` | `classify_ownership()`, `OwnershipStatus`, `K_MASTER_MACHINE` |
 | `producer_table.hpp` | `ProducerTable`, `ProducerRecord`, `LostInstance` |
+| `worker_part_runner.hpp` | `WorkerPartRunner` |
+| `sink_part_end.hpp` | `SinkPartEnd` |
 
 ## worker_directory.hpp
 
@@ -48,6 +50,35 @@ alive workers by rising id and takes the first whose facts match the target's ma
 device part picks a device (`pick_device()`). With room, its inflight count rises and the answer
 is `Picked` with the worker and the device. When every match is at its `max_jobs` the answer is
 `Busy`; with no match, or a closed directory, `Absent`.
+
+## worker_executor_source.hpp and device_profile_wire.hpp
+
+`WorkerExecutorSource` lists every device of every alive worker that still runs parts as a
+`PartitionDevice` reached through a link. The executor is `WorkerDevice{worker id, device key}`.
+The link is a `MeasuredLink` of half the worker's round trip and its measured output bandwidth,
+or 1 Gbit/s before any transfer measured it. Cluster::attach installs it on the partition
+sessions and clears it on release.
+
+A worker reports each device's static profile in HELLO. `profile_of()` turns it back into a
+`DeviceProfile`. A worker that reports none gets `default_profile()` of the device's kind and
+memory. `WorkerDirectory::refuse_parts()` stops listing a worker's devices for the rest of its
+session, and `runs_parts()` answers whether a worker is registered, alive and not refused.
+
+## worker_part_runner.hpp
+
+`WorkerPartRunner` is the engine's `RemotePartRunner`: the scheduler's `dispatch_split()` hands it
+every part placed on a `WorkerDevice`. `run()` first adds a share to the node's `SplitProgress` and
+takes a node reference. It then builds the part's `TASK_DISPATCH`: the part's range, the split's
+operation and parameters, each operand the split writes as an output with the `ByteRuns`
+`region_of(part)` gives, every other operand as a whole input. It declares the part to
+`BufferExchange` with the node's join device as the landing device, inserts it in `PendingTasks`
+with a `PartReturn` that names its `SinkPartEnd`, and sends it. The answer is always a counted start. A part it cannot send (the
+worker is gone or refused parts, an operand is not shared, the node has no join device, the send or
+the insert failed) is handed back at once through `PartSink::rerun_part()` and runs on this machine.
+`join()` is refused: a fold runs on this machine. `SinkPartEnd` (`sink_part_end.hpp`) is the
+`PartEnd` of `pending_tasks` over the bound `PartSink`: `complete()` calls `complete_part()`,
+`rerun()` calls `rerun_part()`. `Cluster::attach` installs the coordinator's
+runner with `RuntimeContext::install_remote_parts()` and removes it on release.
 
 ## offload_dispatcher.hpp
 
@@ -113,9 +144,9 @@ The steps run in this order, and no lock is held across two of them.
    the answer is true.
 
 A `TaskDispatchMessage` declares what it sends and embeds no type of the engine: the task id,
-the operation, a name of at most `K_MAX_DISPATCH_NAME_BYTES` bytes for the worker's log, a
-parameter count and at most `K_MAX_DISPATCH_PARAMETERS` parameters, then the input and the
-output handles. Both limits are constants of `wire_messages.hpp`, and encode() returns `TooLong`
+the operation, a name of at most `K_MAX_DISPATCH_NAME_BYTES` bytes for the worker's log, the
+parameters, at most `K_MAX_DISPATCH_PARAMETERS` for a whole node and
+`K_MAX_PART_DISPATCH_PARAMETERS` for a part, then the input and the output handles. The three limits are constants of `wire_messages.hpp`, and encode() returns `TooLong`
 for a message that breaks one. The dispatcher fills the message from the node: it cuts the name
 to the limit and sends the parameters up to the last one that is not zero. The worker builds the
 `NodeOptions` its kernel is handed from the same fields.
@@ -211,7 +242,9 @@ a wait.
 `resubmit_tasks()` is the one sequence that returns tasks `PendingTasks` handed out to the
 scheduler: per task it bumps the outputs' versions in the `SharedBuffers`, forgets the task's
 transfer progress in `BufferExchange`, lowers its worker's inflight count in the
-`WorkerDirectory` and passes the node to `OffloadSink::resubmit()`. `reoffer_nodes()` passes the
+`WorkerDirectory` and passes the node to `OffloadSink::resubmit()`. A task that runs a part bumps
+nothing and goes to its `PartReturn`'s `PartEnd::rerun()` instead, which `SinkPartEnd` passes to
+`PartSink::rerun_part()`. `reoffer_nodes()` passes the
 nodes `HeldNodes` handed out to the same sink. Both catch what the sink throws, log it under the
 module's category and release the node; `reoffer_nodes()` first makes `HeldNodes` forget the node's
 first offer, so a plan rearmed later that reuses the address starts a new wait. The cluster monitor,

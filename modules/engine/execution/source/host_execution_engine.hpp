@@ -87,6 +87,9 @@ namespace SushiRuntime
                 /** @brief Returns true: submit() posts the roots and complete() drains the executor. */
                 bool supports_asynchronous_run() const override { return true; }
 
+                /** @brief Returns false: every node runs on the host, through its host form. */
+                [[nodiscard]] bool runs_queue_bodies() const noexcept override { return false; }
+
                 /**
                  * @brief Posts the graph's roots to the executor and runs nothing yet.
                  * @return InvalidState after shutdown() or during another run, InvalidGraph for a

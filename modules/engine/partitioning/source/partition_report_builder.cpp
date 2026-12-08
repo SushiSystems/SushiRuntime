@@ -45,7 +45,7 @@ namespace SushiRuntime
     {
         namespace
         {
-            using Rows = std::map<DeviceKey, PartitionDeviceRow>;
+            using Rows = std::map<PlannedExecutor, PartitionDeviceRow>;
 
             /** @brief Returns one zeroed row per device of problem, the first row of a repeated key winning. */
             [[nodiscard]] Rows empty_rows(const PartitionProblem& problem)
@@ -54,9 +54,9 @@ namespace SushiRuntime
                 for (const PartitionDevice& device : problem.devices)
                 {
                     PartitionDeviceRow row;
-                    row.device = device.key;
+                    row.device = device_of(device.executor);
                     row.pool = device.pool;
-                    rows.emplace(device.key, row);
+                    rows.emplace(device.executor, row);
                 }
                 return rows;
             }
@@ -72,7 +72,9 @@ namespace SushiRuntime
                     if (row == rows.end())
                         continue;
                     ++row->second.nodes;
-                    const std::optional<double> seconds = model.node_time(row->first, problem.nodes[node].cost);
+                    const LocalDevice* local = row->first.local();
+                    const std::optional<double> seconds =
+                        local != nullptr ? model.node_time(local->device, problem.nodes[node].cost) : std::nullopt;
                     if (seconds.has_value())
                         row->second.modelled_seconds += *seconds;
                 }
@@ -83,7 +85,7 @@ namespace SushiRuntime
             {
                 for (const PartitionBuffer& buffer : problem.buffers)
                 {
-                    const std::optional<DeviceKey> home =
+                    const std::optional<PlannedExecutor> home =
                         buffer.device.has_value() ? buffer.device : assignment.home_of(buffer.handle);
                     if (!home.has_value())
                         continue;
@@ -108,12 +110,16 @@ namespace SushiRuntime
             /** @brief Gives each row the device time and the copies measured gives its device. */
             void add_measurement(Rows& rows, const PartitionMeasurement& measured)
             {
+                // A measurement times this machine's devices alone.
                 for (auto& entry : rows)
                 {
-                    const auto seconds = measured.device_seconds.find(entry.first);
+                    const LocalDevice* local = entry.first.local();
+                    if (local == nullptr)
+                        continue;
+                    const auto seconds = measured.device_seconds.find(local->device);
                     if (seconds != measured.device_seconds.end())
                         entry.second.measured_seconds = seconds->second;
-                    const auto copies = measured.copies.find(entry.first);
+                    const auto copies = measured.copies.find(local->device);
                     if (copies != measured.copies.end())
                         entry.second.copies = copies->second;
                 }
@@ -130,7 +136,7 @@ namespace SushiRuntime
                     return;
                 report.floor_step_seconds = floor->step_time;
                 for (const std::size_t device : floor->devices)
-                    report.floor_devices.push_back(built.value().device_key(device));
+                    report.floor_devices.push_back(device_of(built.value().executor(device)));
             }
         } // namespace
 

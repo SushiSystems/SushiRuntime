@@ -33,7 +33,8 @@
 #include <cstddef>
 #include <cstdint>
 
-#include <SushiRuntime/sushiruntime.hpp>
+#include <SushiRuntime/api/data/buffer.hpp>
+#include <SushiRuntime/api/runtime/runtime.hpp>
 
 namespace RecorderSupport
 {

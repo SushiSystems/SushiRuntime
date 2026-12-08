@@ -8,7 +8,13 @@ sushiruntime_add_module_tests(
     SOURCES
         compile_late_bindings.cpp
         compile_node_profiling.cpp
+        compile_part_record.cpp
+        compile_part_runner.cpp
+        compile_part_sink.cpp
+        compile_queue_part_runner.cpp
         compile_ready_sink.cpp
+        compile_remote_part_runner.cpp
+        compile_split_stage.cpp
         compile_task_work.cpp
         compile_usm_placement_memory.cpp
         test_dispatch_events.cpp
@@ -16,6 +22,7 @@ sushiruntime_add_module_tests(
         test_in_memory_offload_coordinator.cpp
         test_in_memory_offload_sink.cpp
         test_in_memory_placement_memory.cpp
+        test_join_device.cpp
         test_kernel_pointers.cpp
         test_node.cpp
         test_node_placement.cpp
@@ -27,10 +34,12 @@ sushiruntime_add_module_tests(
         test_recording_task.cpp
         test_refusing_offload_sink.cpp
         test_region_link.cpp
+        test_routed_part_runner.cpp
         test_small_event_vector.cpp
         test_submit_form.cpp
         test_placed_split.cpp
         test_split_dispatch.cpp
+        test_split_progress.cpp
         test_task.cpp
         test_task_submission.cpp
         test_task_types.cpp

@@ -132,6 +132,7 @@ The file tests PlanCache through Graph: a plan is compiled once and again only w
 | Test | What it proves |
 | --- | --- |
 | `CompilesOnlyWhenTheGraphChanges` | Runs reuse the plan, and a new node compiles it again. That an observer compiles nothing is held for both graph types by `AnObserverRebuildsNothing` in `test_step_driver.cpp`. |
+| `AClearedGraphsKeptPlanHoldsNoLabelPointer` | After `Graph::clear()` no node of the kept plan holds a name or origin pointer into the labels the recorder freed; read through `PlanLabelsTestAccess`. |
 | `ARuleChangeDuringACompileRecompilesOnTheNextRun` | A `Testing::HookedCopyTask` sets an empty rule set while `PlanCache::build()` copies it, after the build read the placement record. The next run compiles once more and the run after it does not. |
 | `Regression_TheCoordinatorSeesTheRulesTheCompileRead` | A rule change made while the compile copies the task does not reach that compile's `prepare()`: the next compile, which reads the newer set, prepares with other rules than the first. |
 | `Regression_ADynamicGraphPreparesTheNodesOfEveryRebuiltRegion` | A region rebuilt after a new node is prepared again. |
@@ -155,6 +156,33 @@ first run and of a replayed run both equal a host reference.
 the planned buffer makes the next run call the planner once more, and the result holds the written
 values plus one, so the node read the bytes written after the steady plan.
 
+## test_plan_cache/test_plan_reuse.cpp
+
+`Small_PlanReuse` holds the reuse of a plan for a recording of equal shape, phase R17 of
+`docs/design/LAYERED_EXECUTION/PLAN_REUSE.md`, on a host runtime. Each test records, runs, calls
+`recorder().clear()` or `Graph::clear()`, records again and runs.
+
+| Test | What it proves |
+| --- | --- |
+| `AnEqualRecordingRunsTheNewWorkWithoutACompile` | A launch recorded again with a closure that writes 2 leaves 2 in the buffer; compile_count() stays 1 and reuse_count() becomes 1. |
+| `AnEqualHostRecordingRunsTheNewBody` | The same for an `add_host` body. |
+| `EachPartOfTheShapeThatDiffersForcesACompile` | One row per part a caller can change: node count, rule name, kind, the handle, offset and length of an access, the reads, and the stamp's name, origin, operation, determinism, placement key, width and parameters. Each row compiles twice, reuses nothing and runs the new work. |
+| `AnEqualRecordingAfterGraphClearRunsTheNewWorkWithoutACompile` | `Graph::clear()` keeps the plan: a launch recorded again with a closure that writes 3 leaves 3, with one compile and one reuse. |
+| `AnEqualLateBoundRecordingRunsTheNewLateValue` | An `add_dynamic` node recorded again with a live count of 2 and a kernel that writes 2 fills both elements with 2, with no compile. |
+| `LateBindingsThatDifferForceACompile` | A late-bound rule followed by a plain launch of the same buffer compiles. |
+| `ALateBoundReuseKeepsNothingOfTheOldRecording` | After the reuse, a `weak_ptr` to what the old `sized()` provider captured has expired. |
+| `AnEqualStateRecordingRunsTheNewRule` | A State rule recorded again after two steps, adding 100 in place of 1, leaves 202, with no compile. |
+| `StateRegionsThatDifferForceACompile` | A rule over another State compiles. |
+| `AStateReuseKeepsNothingOfTheOldRecording` | A recording with a State rule and a host body; after the reuse the body's capture has expired. |
+| `AnEqualSplitReusesAndASplitThatDiffersInAnyOneFieldCompiles` | Row by row: a launch that declares a split equal to the last reuses the plan, and one whose split differs in one field (axis, extent, reads, writes, operation, parameters, grain, cost, join) compiles. The split carries `K_MAX_SPLIT_PARAMETERS` words, and one row changes word 20 alone. |
+| `AReuseUnderACoordinatorPreparesTheNodesAgain` | With an in-memory coordinator installed (`Medium_PlanReuseOffload`), a reuse runs the new body and calls `prepare()` a second time. |
+| `AReuseUnderACoordinatorKeepsNothingOfTheOldRecording` | The same, with a `weak_ptr` to the old body's capture expired after the reuse. |
+| `APlacementChangeForcesACompile` | `set_placement_rules()` between the two recordings compiles again. |
+| `ARestartedGraphIssuesTheIndicesOfTheFirstBuild` | After `Graph::clear()` two rules whose first is renamed, so the plan is built again, take the registration indices of the first build: `TaskGraph::restart()` returned the counter to zero. |
+
+No test covers a node that waits on an explicit `sycl::event`: no recording verb can name one, so
+`NodeDescription` has no field for it.
+
 ## test_region_composer/test_copy_plan_replay.cpp
 
 `Medium_CopyPlanReplay` records the same two nodes into region 0 of a `DynamicGraph` and skips on a
@@ -168,14 +196,15 @@ planned buffer: the scheduler's abort ran the Leave, so no hold is left.
 
 ## test_region_composer/test_graph_partition.cpp
 
-`Medium_GraphPartition` creates a runtime with a profile file in a directory of its own and skips,
+`Medium_GraphPartition` creates a runtime with a profile file in a directory of its own, turns work
+sharing on with `WorkSharing::Time`, and skips,
 naming what is missing, without a CPU and a second device. A two-region graph over planned buffers
 is partitioned as one problem: the report counts both nodes, has a measured step, the bytes equal a
 host computation, and after two horizons the profile file holds a throughput line for the nodes'
 kind. The cost model has no launch latency, so a measured profile models these small kernels faster
 than they run and a horizon would replan and clear the measurement; `slow_compute()` divides each
 throughput and keeps the memory bandwidth, so no horizon replans and a fold still reads compute time. The split test also needs a device with memory of its own; it rewrites each capacity so no
-pool holds the node whole, and the node then runs as parts, at least two slices, with the bytes of
+pool holds the node whole, installs a `LocalPartKernels` with `AdvancedControls::install_part_kernels()`, and the node then runs as parts, at least two calls of the registered kernel, with the bytes of
 the host computation. A dynamic graph and a static graph on one runtime each report their own nodes, each
 graph's runs are measured in its report or, when a horizon put a new plan in force, in its journal,
 the runtime reports the static graph, which partitioned last, and the profile file's folder
@@ -184,7 +213,7 @@ holds one journal per graph, `journals_of()` finding them by name.
 ## test_region_composer/test_partition_hardware.cpp
 
 Large, on the first machine: a CUDA GPU (the 3080 Ti), a HIP GPU (the integrated GPU) and a CPU in one runtime
-made with a profile file. Each test skips, naming what is missing, on a machine without all three. The tests
+made with a profile file and work sharing set to `WorkSharing::Time`. Each test skips, naming what is missing, on a machine without all three. The tests
 measure the three graphs of the H9 acceptance with the engine's clock, over `world.run(steps)`: the best of seven
 timed runs of 32 steps for the independent and the layered graph, the best of three runs of 6 steps for the
 chain, after untimed warm-up steps. Every number is printed as `[h9] name value unit` and is meant to be pasted

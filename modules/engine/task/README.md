@@ -49,9 +49,13 @@ fields it stores behind `OffloadState::payload`.
 | `dispatch_events.hpp` | `Internal::DispatchEvents::DispatchEventScope`, the thread-local scope that collects the events a task body hands over |
 | `node_placement.hpp` | `Internal::Graph::K_DEFAULT_PLACEMENT`, `Internal::Graph::placement_of`, `Internal::Graph::anchor_of` and `Internal::Graph::anchor_device` (defined in `modules/engine/task/source/node_placement.cpp`): the one anchor rule, the handle a node is anchored to and its owning device, and the device a node runs on |
 | `handle_location.hpp` | The memory space of each device (host 0, device i at i + 1), `locate()`, the lowest device instance of a handle, and `resolve_on_device()`, the pointer a node dispatched on a device works on; both read a `HandleResolver` only |
-| `placed_split.hpp` | `Internal::Graph::PlacedSplit` and `Internal::Graph::PlacedSplitAccess`: the parts a partitioner cut a node into, each part's device index, axis range and bytes |
-| `split_dispatch.hpp` | `Internal::Graph::SplitDispatchPart`, `Internal::Graph::dispatch_split` and `Internal::Graph::join_split` (defined in `modules/engine/task/source/split_dispatch.cpp`): submit a split node's parts, each with its device's queue and the node's pointers bound there, then wait on their events and combine |
-| `kernel_pointers.hpp` | `Internal::Graph::KernelAddressing`, `Internal::Graph::KernelPointerSlot`, `Internal::Graph::home_is_host_visible`, `Internal::Graph::make_kernel_pointer_slot`, `Internal::Graph::KernelPointers` and `Internal::Graph::KernelPointerScope` (defined in `modules/engine/task/source/kernel_pointers.cpp`): whether a node may leave its home device, and the pointers a node's kernel receives, bound on the node's device at each dispatch. The header names `handle` types only: a slot is made from a `HandleHomeReader`, and the bound table is read through `BoundOperands` |
+| `placed_split.hpp` | `Internal::Graph::PlacedSplit` and `Internal::Graph::PlacedSplitAccess`: the parts a partitioner cut a node into, each part's `PartExecutor`, axis range and bytes |
+| `split_stage.hpp` | `Internal::Graph::SplitStage`: which commands of a split node one dispatch submits, its parts, its fold or both |
+| `part_record.hpp` | `Internal::Graph::PartRecord`: the device, operation kind, operations and submit, start and end times of one part, the record a profiled run keeps per part |
+| `split_dispatch.hpp` | `Internal::Graph::SplitDispatchPart`, `Internal::Graph::SubmittedPart`, `Internal::Graph::PartSubmissions` and `Internal::Graph::dispatch_split` (defined in `modules/engine/task/source/split_dispatch.cpp`): hand a split node's parts, then its join, to a `PartRunner` and return the node's one event; a part on an executor the runner does not reach is refused before any part is submitted |
+| `part_runner.hpp` | `Internal::Graph::PartOrder` and `Internal::Graph::PartRunner`, the port that runs one command of a split node (a part, the fold or the join) on its `PartExecutor`; `dispatch_split()` reaches an executor only through it |
+| `queue_part_runner.hpp` | `Internal::Graph::QueuePartRunner` (defined in `modules/engine/task/source/queue_part_runner.cpp`), the `PartRunner` of this machine: it submits through a `PartKernels` on the `LocalQueue`'s queue with the node's pointers bound there, and refuses a `WorkerDevice` with `InvalidArgument` |
+| `kernel_pointers.hpp` | `Internal::Graph::KernelAddressing`, `Internal::Graph::KernelPointerSlot`, `Internal::Graph::home_is_host_visible`, `Internal::Graph::make_kernel_pointer_slot`, `Internal::Graph::KernelPointers` and `Internal::Graph::KernelPointerScope` (defined in `modules/engine/task/source/kernel_pointers.cpp`): whether a node may leave its home device, and the pointers a node's kernel receives, bound on the node's device at each dispatch; `KernelPointers::size()` and `handle_of()` name the buffer at each operand position, which a split's `OperandMap` counts. The header names `handle` types only: a slot is made from a `HandleHomeReader`, and the bound table is read through `BoundOperands` |
 | `placement_memory.hpp` | `Internal::Graph::PlacementMemory`, the memory facts `placement_of()` and the chain classifier read: the device of a handle's buffer, the device count, the shared contexts and whether a handle's home is host visible |
 | `usm_placement_memory.hpp` | `Internal::Graph::USMPlacementMemory` (defined in `modules/engine/task/source/usm_placement_memory.cpp`), the port answered from a `HandleHomeReader` and a `DeviceContexts` |
 | `in_memory_placement_memory.hpp` | `Internal::Graph::InMemoryPlacementMemory`, a test double of the port that answers from handles a test records |
@@ -92,7 +96,7 @@ node on another device, the kernel must read the instance there. `Node::kernel_p
 `Node::execute()` calls `KernelPointers::bind()` with the node's device, `cached_queue_index_`, and
 opens a `KernelPointerScope` around the work; the capture launch's command group reads the table
 from the scope while it is built. `Node::execute_host()` does the same around a task's queue body,
-which reads the table through `bound_operands()` for every kernel it submits. The scope hands out the node's table as one `BoundOperands` view (`KernelPointers::operands()`): the pointers of the last bind with the element layout of each slot's buffer. The API's `bound_operands()`, a capture launch, a split slice and the consumer libraries read that view and no other copy of the table. Both go through `Node::bound_pointers()`, which binds to the cached device, or, for a node with no cached device, calls `KernelPointers::bind_home()`, so the body still reads its operands at their homes; `run_on_host()` binds home too, since a host run has no device. A node with no table runs its work as before.
+which reads the table through `bound_operands()` for every kernel it submits. The scope hands out the node's table as one `BoundOperands` view (`KernelPointers::operands()`): the pointers of the last bind with the element layout of each slot's buffer. The API's `bound_operands()`, a capture launch, a part kernel and the consumer libraries read that view and no other copy of the table. Both go through `Node::bound_pointers()`, which binds to the cached device, or, for a node with no cached device, calls `KernelPointers::bind_home()`, so the body still reads its operands at their homes; `run_on_host()` binds home too, since a host run has no device. A node with no table runs its work as before.
 
 A host node whose body can fail sets `Node::checked_host_work`, a `CheckedHostWork` that returns
 `Result<sycl::event>`. `Task::execute_host_checked()` is the one entry the submission calls for a
@@ -128,15 +132,49 @@ so on another device they keep their home address legitimately.
 
 ### The parts of a split node
 
-`dispatch_split()` submits every part of a `NodeSplit` in slice order and waits on nothing. For each
-part it calls `KernelPointers::bind()` with the part's device and hands the slice the part, that
-device's queue, the node's input events and the bound operands as a `BoundOperands`; it returns the
-event each slice returned. The next bind overwrites the table, so the view is valid during the call
-only and a kernel copies the pointers it reads. A node with no table gives an empty view. All parts
-are in flight before any is joined. `join_split()` then waits on those part events only, never on
-a whole queue, so other work on a part's queue does not hold the node; that wait also drives a lazy
-event model such as AdaptiveCpp's. The combine, when the split has one, then receives the parts in
-slice order. The queue of a device comes from the caller, so neither function reads a device set.
+`dispatch_split()` submits every part of a `NodeSplit` in slice order, then the node's join, and
+waits on nothing. It first refuses with `InvalidArgument` a part that does not start on the split's
+`grain` or end on it or at `extent`, then the first part whose executor `PartRunner::reaches()`
+refuses. Each part becomes one `PartOrder` handed to `PartRunner::run()`. `QueuePartRunner` calls
+`KernelPointers::bind()` with the part's device and calls `PartKernels::submit()` with the split's
+operation and parameters, the part, that device's queue, the node's input events and the bound operands as a `BoundOperands`. The next bind
+overwrites the table, so the view is valid during the call only and a kernel copies the pointers it
+reads. A node with no table gives an empty view. When a submit fails, `dispatch_split()` waits on the
+parts already submitted and returns the error; that is the only wait it makes, and it is kept: the
+scheduler reports the failed node at once, and a reported node's buffers may be freed while a part
+still writes them. A failed submit, of a part or of the fold, fails the node.
+
+`PlacedSplit::stage`, a `SplitStage`, says what the dispatch submits. `PartsAndJoin`, the default,
+submits the parts and then the join below; it is the form of a node no coherence plan touched, whose
+parts share one memory space. `Parts` submits the parts alone and joins their events. `Join` submits
+the fold alone over `[0, extent)` on the one entry's device, after the node's input events. A
+`PartSubmissions` passed in receives each part's device, range, event and a reading of its
+`steady_now` taken before the submit; the fold is never in it.
+
+It returns the node's one completion event:
+
+- `JoinKind::None` has no join: the event is the one part's event, or, for several parts, a no-op
+  host step on the first part's queue that depends on every part's event. Successors wait on it, so
+  they wait on every part and on nothing else on those queues.
+- `JoinKind::Fold` submits the fold operation once, on the first part's device, after every part's
+  event, with the part `[0, extent)` (index 0, count 1), the split's parameters and the node's operands
+  bound on that device. Its event is the node's event.
+
+The first part is the one with the lowest range, so the fold runs on that part's device.
+`dispatch_split()` hands every part, the fold and the join to the `PartRunner` it is given and
+learns nothing about machines. The scheduler gives it a `QueuePartRunner`, so a part placed on a
+worker's device is refused today; no runner for a worker's device exists yet.
+
+#### How the partials reach the fold
+
+A fold reads buffers, not host values. A split with `JoinKind::Fold` names an operand that holds the
+partials, and its `writes` map gives each part a region of that operand from its range: a band whose
+offset grows with `first`, one partial per grain, so the part `[first, last)` writes the partials
+`first / grain` up to `last / grain`. Parts are cut on `grain` and write disjoint bytes, so the
+partials sit in the operand in ascending range order whatever the cuts were. The fold kernel is
+called with the range `[0, extent)` and reads the partials operand from its start, `extent / grain`
+partials rounded up, in that order, and writes the result where the split's other operands say. The
+runtime guarantees the cut alignment and the order; the arithmetic is the consumer's.
 
 Every part gets the node's input events, not only those of the producers of the regions it reads.
 That costs nothing: the scheduler dispatches a cut node only after every predecessor, planned copies
@@ -144,10 +182,15 @@ included, has completed, so no producer event is still pending when the parts ar
 node's input events are the manual `sycl_deps`, which name no region.
 
 `Node::placed_split` holds the parts `apply_partition()` gave a node, null for a node that runs
-whole. `PlacedSplit::parts` is contiguous so the step driver hands it to `dispatch_split()` as is, with
+whole. When the coherence planner runs with parts, a split with `JoinKind::Fold` becomes two nodes:
+the cut node with stage `Parts`, and a fold node after it with stage `Join`, which reads the partials
+on its own device after the planned copies brought them there (`modules/engine/coherence/README.md`,
+"Fold nodes"). `Node::hand_successors_to()` moves the cut node's successors to the fold node.
+`Node::submitted_parts` holds what a profiled dispatch's `PartSubmissions` collected until the poller
+reaps the node. `PlacedSplit::parts` is contiguous so the step driver hands it to `dispatch_split()` as is, with
 `Node::kernel_pointers()`, the narrow accessor of the node's table. `PlacedSplit::access` holds the
-bytes each part reads and writes, exactly the regions the consumer's `NodeSplit::regions` returned
-for that part, which the coherence planner plans part by part.
+bytes each part reads and writes, one range per run the split's `OperandMap`s give that part, which
+the coherence planner plans part by part.
 
 ### Which nodes may leave their home device
 

@@ -48,6 +48,7 @@
 #include <SushiRuntime/distributed/distributed_log_category.hpp>
 #include <SushiRuntime/task/node.hpp>
 #include <SushiRuntime/task/offload_sink.hpp>
+#include <SushiRuntime/pending_tasks/part_end.hpp>
 #include <SushiRuntime/cluster_load/offload_policy.hpp>
 #include <SushiRuntime/transport/buffer_handle.hpp>
 #include <SushiRuntime/transport/message_type.hpp>
@@ -65,6 +66,8 @@
 #include <SushiRuntime/offload_coordination/producer_table.hpp>
 #include <SushiRuntime/offload_coordination/task_resubmission.hpp>
 #include <SushiRuntime/offload_coordination/worker_directory.hpp>
+#include <SushiRuntime/offload_coordination/worker_executor_source.hpp>
+#include <SushiRuntime/offload_coordination/worker_part_runner.hpp>
 
 #include <SushiRuntime/cluster_monitor/cluster_monitor.hpp>
 
@@ -92,6 +95,7 @@ namespace SushiRuntime
                 "unknown status",   "succeeded",         "the kernel failed",
                 "an output could not be allocated",      "an input did not arrive",
                 "no kernel for the operation",           "the worker is shutting down",
+                "the worker cannot run a part",
             };
 
             /** @brief Names the endpoint of a transport whose start() reported none. */
@@ -384,6 +388,11 @@ namespace SushiRuntime
                 std::optional<PendingTask> task = pending.take(result.task_id, peer);
                 if (!task.has_value())
                     return;
+                if (task->part.has_value())
+                {
+                    settle_part(peer, result, *task);
+                    return;
+                }
 
                 const bool is_whole =
                     result.status == Wire::TaskResultStatus::Succeeded &&
@@ -416,6 +425,33 @@ namespace SushiRuntime
                              resubmitted);
             }
 
+            /**
+             * @brief Ends a part a worker answered: one share of its node when every run arrived, else the part
+             *        runs on this machine; a worker that runs no part is refused parts first.
+             */
+            void settle_part(PeerID peer, const Wire::TaskResultMessage& result, PendingTask& task)
+            {
+                const bool is_whole =
+                    result.status == Wire::TaskResultStatus::Succeeded &&
+                    exchange.finish_task(task.task_id, SushiRuntime::span<const BufferHandle>(
+                                                           task.outputs.data(), task.outputs.size()));
+                if (!is_whole)
+                {
+                    if (result.status == Wire::TaskResultStatus::PartUnsupported)
+                        directory.refuse_parts(peer);
+                    SR_LOG_DEBUG(K_DISTRIBUTED_LOG_CATEGORY, "part task {} came back from worker {} without a whole "
+                                 "result ({}); the part runs on this machine",
+                                 result.task_id, peer.value,
+                                 words_for(K_RESULT_STATUS_WORDS, static_cast<std::size_t>(result.status)));
+                    resubmit(SushiRuntime::span<PendingTask>(&task, 1));
+                    return;
+                }
+                completed_remote.fetch_add(1, std::memory_order_relaxed);
+                directory.release_inflight(peer);
+                task.part->end->complete(*task.node);
+                reoffer_held();
+            }
+
             /** @brief Hands the peer's writer a stream of the requested buffer version. */
             void on_buffer_request(PeerID peer, std::uint8_t /*flags*/,
                                    const Wire::BufferRequestMessage& request)
@@ -441,8 +477,10 @@ namespace SushiRuntime
                     return;
                 }
 
-                pending.note_chunk(peer, std::chrono::steady_clock::now());
+                const auto now = std::chrono::steady_clock::now();
+                pending.note_chunk(peer, now);
                 const bool is_last = (flags & Wire::K_FRAME_FLAG_LAST_CHUNK) != 0;
+                directory.note_output_chunk(peer, chunk.data.size(), is_last, now);
                 if (exchange.apply_output_chunk(peer, chunk, is_last) == ChunkStatus::Malformed)
                     drop_malformed(peer,
                                    "sent a BUFFER_CHUNK whose purpose, size or offset is wrong");
@@ -628,6 +666,9 @@ namespace SushiRuntime
             /// @brief Sessions, handshake state and the load of each worker.
             WorkerDirectory directory;
 
+            /// @brief Lists the devices of the alive workers as executors a plan may cut parts onto.
+            WorkerExecutorSource executors{directory};
+
             /// @brief The tasks out on a worker and the nodes they own.
             PendingTasks pending;
 
@@ -648,6 +689,9 @@ namespace SushiRuntime
 
             /// @brief The thread for pings, liveness and deadlines.
             ClusterMonitor monitor;
+
+            /// @brief Sends the parts a plan cut onto a worker's device.
+            WorkerPartRunner part_runner{buffers, exchange, directory, pending, *transport};
 
             /// @brief The handler of each message type a master takes.
             Router router;
@@ -932,6 +976,16 @@ namespace SushiRuntime
             snapshot.held_nodes = impl.held.size();
             impl.directory.snapshot(std::chrono::steady_clock::now(), snapshot.workers);
             return snapshot;
+        }
+
+        const Internal::Coherence::LinkedExecutorSource& DistributedCoordinator::linked_executors() const noexcept
+        {
+            return impl_->executors;
+        }
+
+        Internal::Graph::RemotePartRunner& DistributedCoordinator::part_runner() noexcept
+        {
+            return impl_->part_runner;
         }
 
         bool DistributedCoordinator::supports(OperationID op) const

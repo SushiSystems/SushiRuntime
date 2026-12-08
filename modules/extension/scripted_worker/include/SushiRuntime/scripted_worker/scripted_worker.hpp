@@ -206,7 +206,7 @@ namespace SushiRuntime
                         hello.labels.push_back(Wire::HelloLabel{label.key, label.value});
                     for (const DeviceFacts& device : facts_.devices)
                         hello.devices.push_back(
-                            Wire::HelloDevice{device.kind, device.name, device.memory_bytes});
+                            Wire::HelloDevice{device.kind, device.name, device.memory_bytes, device.key, {}});
                     send(peer, hello);
                 }
 

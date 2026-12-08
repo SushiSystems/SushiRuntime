@@ -33,6 +33,7 @@
 #include <functional>
 #include <memory>
 
+#include <SushiRuntime/core/work_sharing.hpp>
 #include <SushiRuntime/device_profile/cost_model.hpp>
 #include <SushiRuntime/partition_session/placement_journal.hpp>
 #include <SushiRuntime/partitioning/partitioner.hpp>
@@ -41,8 +42,9 @@ namespace SushiRuntime
 {
     namespace Internal::Coherence
     {
-        /** @brief Builds a partitioner priced by a cost model. */
-        using PartitionerFactory = std::function<std::unique_ptr<Partitioner>(std::shared_ptr<const CostModel>)>;
+        /** @brief Builds a partitioner priced by a cost model that judges a split under a sharing. */
+        using PartitionerFactory =
+            std::function<std::unique_ptr<Partitioner>(std::shared_ptr<const CostModel>, WorkSharing)>;
 
         /** @brief Holds how to build the scheduler and the floor-only partitioner over any profiles. */
         struct PartitionerFactories

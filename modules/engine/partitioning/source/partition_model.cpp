@@ -53,8 +53,8 @@ namespace SushiRuntime
             }
 
             /** @brief Returns the index of key among devices, or nothing. */
-            [[nodiscard]] std::optional<std::size_t> index_of(const std::vector<DeviceKey>& devices,
-                                                              const DeviceKey& key)
+            [[nodiscard]] std::optional<std::size_t> index_of(const std::vector<PlannedExecutor>& devices,
+                                                              const PlannedExecutor& key)
             {
                 const auto found = std::lower_bound(devices.begin(), devices.end(), key);
                 if (found == devices.end() || *found != key)
@@ -68,18 +68,26 @@ namespace SushiRuntime
         {
             PartitionModel model(problem, costs);
 
-            std::map<DeviceKey, const PartitionDevice*> listed;
+            std::map<PlannedExecutor, const PartitionDevice*> listed;
             for (const PartitionDevice& device : problem.devices)
-                listed.emplace(device.key, &device);
+                listed.emplace(device.executor, &device);
 
             std::map<std::uint32_t, std::size_t> pool_index;
             for (const auto& entry : listed)
             {
-                const DeviceProfile* profile = costs.profile(entry.first);
+                // The cost model holds this machine's profiles; a worker's device is priced by the one it reported.
+                const LocalDevice* local = entry.first.local();
+                const DeviceProfile* profile =
+                    entry.second->profile != nullptr ? entry.second->profile.get()
+                                                     : (local != nullptr ? costs.profile(local->device) : nullptr);
                 if (profile == nullptr)
                     continue;
+                if (entry.second->link == nullptr)
+                    model.whole_node_devices_.push_back(model.devices_.size());
                 model.devices_.push_back(entry.first);
+                model.profiles_.push_back(profile);
                 model.copy_paths_.push_back(entry.second->copy_path);
+                model.links_.push_back(entry.second->link);
                 const std::uint64_t usable = profile->capacity_bytes -
                                            std::min(profile->reserve_bytes, profile->capacity_bytes);
                 const auto inserted = pool_index.emplace(entry.second->pool, model.pool_ids_.size());
@@ -101,7 +109,7 @@ namespace SushiRuntime
             if (!problem.nodes.empty() && model.devices_.empty())
                 return make_error(refusal(ErrorCode::InvalidState, "no device has a profile; measure one first"));
 
-            const auto resolve = [&](const DeviceKey& key) -> Result<std::size_t, PartitionRefusal>
+            const auto resolve = [&](const PlannedExecutor& key) -> Result<std::size_t, PartitionRefusal>
             {
                 if (listed.find(key) == listed.end())
                     return make_error(refusal(ErrorCode::InvalidArgument, "a node or buffer names a device the problem does not list"));
@@ -120,6 +128,8 @@ namespace SushiRuntime
                 Result<std::size_t, PartitionRefusal> device = resolve(*problem.buffers[buffer].device);
                 if (!device)
                     return make_error(device.error());
+                if (!model.takes_whole_nodes(device.value()))
+                    return make_error(refusal(ErrorCode::InvalidArgument, "a buffer is stated on an executor reached through a link"));
                 buffer_device[buffer] = device.value();
                 model.buffer_pool_[buffer] = model.device_pool_[device.value()];
             }
@@ -220,21 +230,36 @@ namespace SushiRuntime
                 for (std::size_t device = 0; device < model.devices_.size(); ++device)
                 {
                     model.node_times_[node * model.devices_.size() + device] =
-                        costs.node_time(model.devices_[device], problem.nodes[node].cost).value_or(
-                            std::numeric_limits<double>::infinity());
+                        CostModel::node_time_on(*model.profiles_[device], problem.nodes[node].cost);
                 }
             }
             return model;
+        }
+
+        double PartitionModel::link_time(std::size_t device, std::uint64_t bytes) const
+        {
+            const std::shared_ptr<const ExecutorLink>& link = links_[device];
+            return link != nullptr ? link->transfer_seconds(bytes) : 0.0;
+        }
+
+        double PartitionModel::crossing_time(std::size_t source_device, std::size_t target_device,
+                                             std::uint64_t bytes) const
+        {
+            const double links = link_time(source_device, bytes) + link_time(target_device, bytes);
+            // A path profile prices a copy between two devices of this machine; a link carries the rest.
+            if (links_[source_device] != nullptr || links_[target_device] != nullptr)
+                return links;
+            const std::optional<double> seconds =
+                costs_->transfer_time(devices_[source_device].local()->device, devices_[target_device].local()->device,
+                                      copy_paths_[source_device], static_cast<std::size_t>(bytes));
+            return seconds.value_or(std::numeric_limits<double>::infinity());
         }
 
         double PartitionModel::edge_time(std::size_t edge, std::size_t source_device, std::size_t target_device) const
         {
             if (device_pool_[source_device] == device_pool_[target_device])
                 return 0.0;
-            const std::optional<double> seconds =
-                costs_->transfer_time(devices_[source_device], devices_[target_device], copy_paths_[source_device],
-                                      static_cast<std::size_t>(problem_->edges[edge].bytes));
-            return seconds.value_or(std::numeric_limits<double>::infinity());
+            return crossing_time(source_device, target_device, problem_->edges[edge].bytes);
         }
 
         double PartitionModel::copy_time(std::size_t source_device, std::size_t target_device,
@@ -242,10 +267,7 @@ namespace SushiRuntime
         {
             if (device_pool_[source_device] == device_pool_[target_device] || bytes == 0)
                 return 0.0;
-            const std::optional<double> seconds =
-                costs_->transfer_time(devices_[source_device], devices_[target_device], copy_paths_[source_device],
-                                      static_cast<std::size_t>(bytes));
-            return seconds.value_or(std::numeric_limits<double>::infinity());
+            return crossing_time(source_device, target_device, bytes);
         }
 
         double PartitionModel::step_time(const std::vector<std::size_t>& placement,

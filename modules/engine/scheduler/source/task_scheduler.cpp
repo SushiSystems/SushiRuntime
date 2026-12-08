@@ -91,6 +91,7 @@ namespace SushiRuntime
             : parts_(std::make_unique<Parts>(pool, topology, devices, memory, handles, collector))
         {
             parts_->run.poller.set_inflight_tracker(&parts_->run.quiescence);
+            parts_->run.poller.set_part_ledger(&parts_->run.part_records);
 
             if (parts_->pinning == PinPolicy::Pin)
             {
@@ -315,6 +316,24 @@ namespace SushiRuntime
                 offload->bind(*this);
             parts_->run.offload_gate.install(offload);
             parts_->run.poller.set_offload_coordinator(offload);
+            parts_->run.offload = offload;
+        }
+
+        void TaskScheduler::set_remote_part_runner(Internal::Graph::RemotePartRunner* runner)
+        {
+            if (runner != nullptr)
+                runner->bind(*this);
+            parts_->run.remote_parts = runner;
+        }
+
+        void TaskScheduler::set_part_kernels(const PartKernels* kernels) noexcept
+        {
+            parts_->run.part_kernels = kernels;
+        }
+
+        std::vector<Internal::Graph::PartRecord> TaskScheduler::take_part_records()
+        {
+            return parts_->run.part_records.take();
         }
 
         std::uint64_t TaskScheduler::offloaded_task_count() const noexcept

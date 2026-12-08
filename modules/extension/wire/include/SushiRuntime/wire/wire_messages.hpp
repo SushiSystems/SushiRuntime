@@ -23,7 +23,7 @@
 
 /**
  * @file wire_messages.hpp
- * @brief Declares the sixteen messages of protocol version 5, each with encode and decode.
+ * @brief Declares the sixteen messages of protocol version 6, each with encode and decode.
  * @author Mustafa Garip
  * @see modules/extension/wire/README.md
  */
@@ -33,6 +33,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -41,9 +42,11 @@
 #include <SushiRuntime/core/span.hpp>
 #include <SushiRuntime/core/operation_id.hpp>
 
+#include <SushiRuntime/machine/byte_runs.hpp>
 #include <SushiRuntime/machine/device_kind.hpp>
 #include <SushiRuntime/machine/operating_system.hpp>
 
+#include <SushiRuntime/handle/device_key.hpp>
 #include <SushiRuntime/handle/global_handle.hpp>
 #include <SushiRuntime/transport/buffer_handle.hpp>
 #include <SushiRuntime/transport/message_type.hpp>
@@ -93,6 +96,7 @@ namespace SushiRuntime::Distributed::Wire
         InputUnavailable,       /**< An input buffer did not arrive. */
         UnknownOperation,       /**< The worker has no kernel for the operation. */
         ShuttingDown,           /**< The worker stopped before the task ran. */
+        PartUnsupported,        /**< The worker cannot run a part: no device queue, or no part kernel for it. */
     };
 
     /**
@@ -113,6 +117,43 @@ namespace SushiRuntime::Distributed::Wire
         Gone,      /**< The buffer is not shared any more. */
     };
 
+    /** @brief Holds one measured throughput of a worker's device: a kind of work and its rate. */
+    struct HelloThroughput
+    {
+        std::uint32_t kind = 0;            /**< OperationKind::value of the work. */
+        double operations_per_second = 0.0; /**< Rate of that kind; finite and not negative. */
+
+        /** @brief Returns whether both fields are equal. */
+        [[nodiscard]] bool operator==(const HelloThroughput& other) const noexcept
+        {
+            return kind == other.kind && operations_per_second == other.operations_per_second;
+        }
+    };
+
+    /**
+     * @brief Holds the static profile of one worker's device: the fields of the device profile file the
+     *        cost model reads, less the copy paths, which name the worker's own memory.
+     *
+     * Every number is finite and not negative. A profile whose numbers are all zero and that holds no
+     * throughput states nothing; the master then prices the device by the static default of its kind.
+     */
+    struct HelloDeviceProfile
+    {
+        std::uint64_t capacity_bytes = 0;            /**< Bytes the device's memory pool holds. */
+        std::uint64_t reserve_bytes = 0;             /**< Bytes of the pool the runtime leaves free. */
+        double memory_bandwidth = 0.0;               /**< Bytes per second in the device's own memory. */
+        double base_throughput = 0.0;                /**< Operations per second of a kind with no entry. */
+        std::vector<HelloThroughput> throughputs;    /**< Operations per second per kind; a repeated kind keeps its last rate. */
+        std::optional<double> power_watts;           /**< Watts the device draws while busy; nothing when unstated. */
+
+        /** @brief Returns whether the profile states nothing: every number zero, no throughput, no power. */
+        [[nodiscard]] bool is_empty() const noexcept
+        {
+            return capacity_bytes == 0 && reserve_bytes == 0 && memory_bandwidth == 0.0 &&
+                   base_throughput == 0.0 && throughputs.empty() && !power_watts;
+        }
+    };
+
     /**
      * @brief Describes one device of the worker inside a HELLO.
      *
@@ -123,6 +164,8 @@ namespace SushiRuntime::Distributed::Wire
         DeviceKind kind = DeviceKind::Other; /**< Class of the device. */
         std::string_view name;               /**< Name the device reports, at most 255 bytes. */
         std::uint64_t memory_bytes = 0;      /**< Global memory of the device. */
+        DeviceKey key;                       /**< The device as the worker's runtime names it. */
+        HelloDeviceProfile profile;          /**< The device's static profile; empty when the worker has none. */
     };
 
     /**
@@ -307,11 +350,41 @@ namespace SushiRuntime::Distributed::Wire
         std::string_view text;
     };
 
-    /** @brief Holds the most scalar parameters one dispatch carries. */
+    /** @brief Holds the most scalar parameters a dispatch of a whole node carries; decode() refuses more. */
     inline constexpr std::size_t K_MAX_DISPATCH_PARAMETERS = 8;
+
+    /** @brief Holds the most scalar parameters a dispatch of one part carries; decode() refuses more. */
+    inline constexpr std::size_t K_MAX_PART_DISPATCH_PARAMETERS = 32;
 
     /** @brief Holds the longest task name one dispatch carries, in bytes. */
     inline constexpr std::size_t K_MAX_DISPATCH_NAME_BYTES = 63;
+
+    /** @brief Holds the most runs one part may declare for one output; decode() refuses more. */
+    inline constexpr std::uint64_t K_MAX_PART_RUNS = std::uint64_t{1} << 20;
+
+    /** @brief Holds the encoded size of one PartOutput. */
+    inline constexpr std::size_t K_PART_OUTPUT_BYTES = 36;
+
+    /**
+     * @brief Names what one part of a split node writes into one output: the output's place among the kernel's
+     *        operands and the bytes the part writes, which are the only bytes it sends back.
+     */
+    struct PartOutput
+    {
+        std::uint32_t position = 0; /**< The output's position among the operands the part kernel receives. */
+        ByteRuns runs;              /**< The bytes of the output the part writes. */
+
+        /** @brief Returns whether both fields are equal. */
+        [[nodiscard]] constexpr bool operator==(const PartOutput& other) const noexcept
+        {
+            return position == other.position && runs == other.runs;
+        }
+    };
+
+    /**
+     * @brief Returns whether @p runs lie inside @p size_bytes, do not overlap, and number at most K_MAX_PART_RUNS.
+     */
+    [[nodiscard]] SUSHIRUNTIME_API bool runs_fit(const ByteRuns& runs, std::uint64_t size_bytes) noexcept;
 
     /**
      * @brief Tells a worker to run one kernel on the named buffers.
@@ -340,11 +413,11 @@ namespace SushiRuntime::Distributed::Wire
          */
         std::string name;
 
-        /** @brief Counts the entries of parameters that are sent; at most its size. */
-        std::uint8_t parameter_count = 0;
-
-        /** @brief Holds the scalars the kernel is handed; the entries past the count are zero. */
-        std::array<std::uint64_t, K_MAX_DISPATCH_PARAMETERS> parameters{};
+        /**
+         * @brief Holds the scalars the kernel is handed, in order; encode() refuses more than
+         *        K_MAX_DISPATCH_PARAMETERS for a whole task and K_MAX_PART_DISPATCH_PARAMETERS for a part.
+         */
+        std::vector<std::uint64_t> parameters;
 
         /** @brief Holds the buffers the kernel reads. */
         std::vector<BufferHandle> inputs;
@@ -354,6 +427,31 @@ namespace SushiRuntime::Distributed::Wire
 
         /** @brief Holds the index of the worker's device that runs the kernel. */
         std::uint32_t device_index = 0;
+
+        /** @brief Holds the first index of the part's range; with part_last 0 too, the task runs whole. */
+        std::uint64_t part_first = 0;
+
+        /** @brief Holds one past the last index of the part's range. */
+        std::uint64_t part_last = 0;
+
+        /**
+         * @brief Holds, for a part, one entry per output in outputs order; empty for a task that runs whole.
+         *
+         * The inputs take the operand positions no output names, in order.
+         */
+        std::vector<PartOutput> part_outputs;
+
+        /** @brief Returns whether the task runs whole, through its Kernel, rather than as a part. */
+        [[nodiscard]] constexpr bool runs_whole() const noexcept
+        {
+            return part_first == 0 && part_last == 0;
+        }
+
+        /** @brief Returns the most parameters this dispatch may carry: a whole task's cap or a part's. */
+        [[nodiscard]] constexpr std::size_t parameter_limit() const noexcept
+        {
+            return runs_whole() ? K_MAX_DISPATCH_PARAMETERS : K_MAX_PART_DISPATCH_PARAMETERS;
+        }
     };
 
     /**

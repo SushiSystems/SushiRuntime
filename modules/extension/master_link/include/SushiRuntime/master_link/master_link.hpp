@@ -77,6 +77,9 @@ namespace SushiRuntime
             /** @brief Holds the devices sent in HELLO; each name holds at most 255 bytes. */
             std::vector<DeviceFacts> devices;
 
+            /** @brief Holds the static profile of devices[i] at index i; a device past its end reports none. */
+            std::vector<Wire::HelloDeviceProfile> device_profiles;
+
             /** @brief Holds the labels sent in HELLO; keys and values of at most 255 bytes. */
             std::vector<NodeLabel> labels;
 

@@ -34,8 +34,8 @@
 
 #include <gtest/gtest.h>
 
-#include <SushiRuntime/sushiruntime.hpp>
 #include <SushiRuntime/api/detail/emit_launch.hpp>
+#include <SushiRuntime/api/runtime/runtime.hpp>
 
 #include "support/host_runtime.hpp"
 

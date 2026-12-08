@@ -31,6 +31,10 @@ copies it. The facts belong to the worker's name, not to its `worker_id`: a work
 under the same name gets a new `worker_id` and its newest facts. `machine` is a dependency of
 this module for that type.
 
+`WorkerLoad::bytes_per_second` is the bandwidth of the output transfers the worker sent,
+weighted by `weighted_bandwidth()` of `machine`, and 0 before one; `WorkerDirectory` measures it
+from the first to the last chunk of each transfer. `LeastLoadedOffloadPolicy` does not read it.
+
 `WorkerSnapshot::facts` holds a copy of the same `NodeFacts`, so `ClusterStatistics::workers` shows
 the facts a policy was offered, and the newest ones after a worker reconnects.
 

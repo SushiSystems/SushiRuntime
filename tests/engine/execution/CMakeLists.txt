@@ -9,6 +9,8 @@ sushiruntime_add_module_tests(
         compile_execution_log_category.cpp
         compile_host_reachable_memory.cpp
         compile_offload_host.cpp
+        compile_part_kernel_host.cpp
+        compile_remote_part_host.cpp
         test_chain_plan.cpp
         test_chain_replay.cpp
         test_chain_run.cpp

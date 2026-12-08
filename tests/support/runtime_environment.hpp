@@ -39,7 +39,8 @@
 #include <gtest/gtest.h>
 #include <sycl/sycl.hpp>
 
-#include <SushiRuntime/sushiruntime.hpp>
+#include <SushiRuntime/api/runtime/runtime.hpp>
+#include <SushiRuntime/api/runtime/runtime_config.hpp>
 #include "support/sycl_platform_environment.hpp"
 
 /**

@@ -117,7 +117,7 @@ namespace SushiRuntime
                 if (!chosen)
                 {
                     double chosen_finish = 0.0;
-                    for (std::size_t device = 0; device < model.device_count(); ++device)
+                    for (const std::size_t device : model.whole_node_devices())
                     {
                         const std::size_t pool = model.pool_of(device);
                         if (occupancy.used(pool) + occupancy.added_bytes(node, pool) > model.usable_bytes(pool))

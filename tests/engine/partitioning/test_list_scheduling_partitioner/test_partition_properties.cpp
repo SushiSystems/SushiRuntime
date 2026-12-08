@@ -130,7 +130,7 @@ namespace
         const Result<PartitionAssignment, PartitionRefusal> result = partitioner.partition(made.problem);
 
         ASSERT_TRUE(result.has_value());
-        const std::vector<DeviceKey>& devices = result.value().node_devices;
+        const std::vector<PlannedExecutor>& devices = result.value().node_devices;
         EXPECT_EQ(std::count(devices.begin(), devices.end(), slow), 0);
     }
 

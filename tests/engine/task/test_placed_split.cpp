@@ -47,14 +47,14 @@ namespace
         EXPECT_EQ(node.kernel_pointers(), nullptr);
 
         auto placed = std::make_shared<PlacedSplit>();
-        placed->parts.push_back(SplitDispatchPart{1, SplitPart{0, 0, 3, 0, 2}});
-        placed->parts.push_back(SplitDispatchPart{0, SplitPart{0, 3, 8, 1, 2}});
+        placed->parts.push_back(SplitDispatchPart{PartExecutor(LocalQueue{1}), SplitPart{0, 0, 3, 0, 2}});
+        placed->parts.push_back(SplitDispatchPart{PartExecutor(LocalQueue{0}), SplitPart{0, 3, 8, 1, 2}});
         placed->access.resize(2);
         placed->access[1].writes.emplace_back(GlobalHandle::from_words(1, 1), 12, 20);
         node.placed_split = placed;
 
         ASSERT_NE(node.placed_split, nullptr);
-        EXPECT_EQ(node.placed_split->parts[0].device, 1u);
+        EXPECT_EQ(node.placed_split->parts[0].executor, PartExecutor(LocalQueue{1}));
         EXPECT_EQ(node.placed_split->parts[1].part.begin, 3u);
         EXPECT_EQ(node.placed_split->access[1].writes[0].offset, 12u);
     }

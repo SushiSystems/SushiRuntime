@@ -45,13 +45,18 @@ namespace SushiRuntime
     {
         namespace
         {
-            /** @brief Returns the index of key among devices, or nothing when it is not there. */
+            /**
+             * @brief Returns the queue index of @p executor among devices: the runtime's devices come first, device i
+             *        at index i; nothing for a worker's device or one the problem does not hold.
+             */
             [[nodiscard]] std::optional<std::size_t> index_of(const std::vector<PartitionDevice>& devices,
-                                                              const DeviceKey& key)
+                                                              const PlannedExecutor& executor)
             {
+                if (executor.local() == nullptr)
+                    return std::nullopt;
                 for (std::size_t index = 0; index < devices.size(); ++index)
                 {
-                    if (devices[index].key == key)
+                    if (devices[index].executor == executor)
                         return index;
                 }
                 return std::nullopt;
@@ -69,8 +74,25 @@ namespace SushiRuntime
             }
 
             /**
-             * @brief Returns the placed form of split, each part's device named by its index among devices.
-             * @return InvalidArgument when a part runs on a device the problem does not hold.
+             * @brief Returns where @p part runs at dispatch: its device's index among @p devices, or its worker's device.
+             * @return InvalidArgument when a part runs on a device of this machine the problem does not hold.
+             */
+            [[nodiscard]] Result<PartExecutor> executor_of(const PlannedSplit& split, const PlannedSplitPart& part,
+                                                           const std::vector<PartitionDevice>& devices)
+            {
+                if (const WorkerDevice* remote = part.executor.worker())
+                    return PartExecutor(*remote);
+                const std::optional<std::size_t> device = index_of(devices, part.executor);
+                if (!device)
+                    return make_error(Error{ErrorCode::InvalidArgument,
+                                            "the assignment runs a part of node " + std::to_string(split.node) +
+                                                " on " + to_text(part.executor) + ", which is not a device of the problem."});
+                return PartExecutor(LocalQueue{*device});
+            }
+
+            /**
+             * @brief Returns the placed form of split, each part on a queue of this machine or a device of a worker.
+             * @return InvalidArgument when a part runs on a device of this machine the problem does not hold.
              */
             [[nodiscard]] Result<std::shared_ptr<const Graph::PlacedSplit>>
             place_split(const PlannedSplit& split, const std::vector<PartitionDevice>& devices)
@@ -78,13 +100,10 @@ namespace SushiRuntime
                 auto placed = std::make_shared<Graph::PlacedSplit>();
                 for (const PlannedSplitPart& part : split.parts)
                 {
-                    const std::optional<std::size_t> device = index_of(devices, part.device);
-                    if (!device)
-                        return make_error(Error{ErrorCode::InvalidArgument,
-                                                "the assignment runs a part of node " + std::to_string(split.node) +
-                                                    " on " + to_text(part.device) +
-                                                    ", which is not a device of the problem."});
-                    placed->parts.push_back(Graph::SplitDispatchPart{*device, part.part});
+                    const Result<PartExecutor> executor = executor_of(split, part, devices);
+                    if (!executor)
+                        return make_error(executor.error());
+                    placed->parts.push_back(Graph::SplitDispatchPart{executor.value(), part.part});
                     placed->access.push_back(Graph::PlacedSplitAccess{regions_of(part.reads), regions_of(part.writes)});
                 }
                 return std::shared_ptr<const Graph::PlacedSplit>(std::move(placed));
@@ -111,7 +130,7 @@ namespace SushiRuntime
                     return make_error(Error{ErrorCode::InvalidArgument,
                                             "the assignment puts node " + std::to_string(node) +
                                                 " on " + to_text(assignment.node_devices[node]) +
-                                                ", which is not a device of the problem."});
+                                                ", which is not a device of this machine the problem holds."});
             }
             std::vector<std::shared_ptr<const Graph::PlacedSplit>> splits(problem.nodes.size());
             for (const PlannedSplit& split : assignment.splits)

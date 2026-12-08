@@ -30,7 +30,10 @@
 #include <gtest/gtest.h>
 
 #include <SushiRuntime/partitioning/assignment_hash.hpp>
+#include <SushiRuntime/partitioning/executor_link.hpp>
 #include <SushiRuntime/partitioning/fill_plan.hpp>
+#include <SushiRuntime/partitioning/floor_partitioner.hpp>
+#include <SushiRuntime/partitioning/partition_model.hpp>
 #include <SushiRuntime/partitioning/list_scheduling_partitioner.hpp>
 
 #include "support/partition_problem_builder.hpp"
@@ -128,7 +131,7 @@ namespace
         ASSERT_TRUE(result.has_value());
         for (std::size_t buffer = 0; buffer < problem.buffers.size(); ++buffer)
         {
-            const std::optional<DeviceKey> home = result.value().home_of(problem.buffers[buffer].handle);
+            const std::optional<PlannedExecutor> home = result.value().home_of(problem.buffers[buffer].handle);
             ASSERT_TRUE(home.has_value());
             EXPECT_EQ(*home, result.value().node_devices[buffer]);
         }
@@ -153,13 +156,55 @@ namespace
     TEST(Small_ListSchedulingPartitioner, ADeviceWithNoProfileReceivesNoNode)
     {
         PartitionProblem problem = chain(4, 100, 2);
-        problem.devices.push_back(PartitionDevice{host_key(9), 9, TransferPathID::named("pcie")});
+        problem.devices.push_back(PartitionDevice{host_key(9), 9, TransferPathID::named("pcie"), nullptr, nullptr});
         const ListSchedulingPartitioner partitioner(speed_model({1.0, 2.0}));
 
         const Result<PartitionAssignment, PartitionRefusal> result = partitioner.partition(problem);
 
         ASSERT_TRUE(result.has_value());
-        for (const DeviceKey& device : result.value().node_devices)
+        for (const PlannedExecutor& device : result.value().node_devices)
             EXPECT_NE(device, host_key(9));
+    }
+
+    /** @brief Returns chain(4, 100, 2) with a device of worker 7 that is a thousand times faster, under host_key(1). */
+    PartitionProblem chain_with_a_fast_worker()
+    {
+        PartitionProblem problem = chain(4, 100, 2);
+        problem.devices.push_back(PartitionDevice{PlannedExecutor(WorkerDevice{7, host_key(1)}), 70,
+                                                  TransferPathID::named("pcie"),
+                                                  std::make_shared<const MeasuredLink>(0.0, 1.0e12),
+                                                  std::make_shared<const DeviceProfile>(round_profile(1000.0))});
+        return problem;
+    }
+
+    TEST(Small_ListSchedulingPartitioner, AWorkerDeviceIsNeverChosenForAWholeNodeOrAHomeWhateverItsSpeed)
+    {
+        const PartitionProblem problem = chain_with_a_fast_worker();
+        const auto costs = speed_model({1.0, 2.0});
+        const PlannedExecutor worker(WorkerDevice{7, host_key(1)});
+
+        for (const Result<PartitionAssignment, PartitionRefusal>& result :
+             {ListSchedulingPartitioner(costs).partition(problem), FloorPartitioner(costs).partition(problem)})
+        {
+            ASSERT_TRUE(result.has_value());
+            for (const PlannedExecutor& device : result.value().node_devices)
+                EXPECT_NE(device, worker);
+            for (const auto& home : result.value().homes)
+                EXPECT_NE(home.second, worker);
+        }
+    }
+
+    TEST(Small_PartitionModel, AWorkerDeviceWithTheKeyOfALocalOneIsAnExecutorOfItsOwn)
+    {
+        const PartitionProblem problem = chain_with_a_fast_worker();
+        const auto costs = speed_model({1.0, 2.0});
+
+        const Result<PartitionModel, PartitionRefusal> model = PartitionModel::build(problem, *costs);
+
+        ASSERT_TRUE(model.has_value());
+        ASSERT_EQ(model.value().device_count(), 3u);
+        EXPECT_EQ(model.value().whole_node_devices(), (std::vector<std::size_t>{0, 1}));
+        EXPECT_FALSE(model.value().takes_whole_nodes(2));
+        EXPECT_EQ(model.value().executor(2), PlannedExecutor(WorkerDevice{7, host_key(1)}));
     }
 } // namespace

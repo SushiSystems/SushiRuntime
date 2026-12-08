@@ -42,7 +42,19 @@
 
 #include <gtest/gtest.h>
 
-#include <SushiRuntime/sushiruntime.hpp>
+#include <SushiRuntime/api/data/buffer.hpp>
+#include <SushiRuntime/api/data/device_index.hpp>
+#include <SushiRuntime/api/data/residency.hpp>
+#include <SushiRuntime/api/data/state.hpp>
+#include <SushiRuntime/api/graph/dynamic_graph.hpp>
+#include <SushiRuntime/api/graph/graph.hpp>
+#include <SushiRuntime/api/graph/run_handle.hpp>
+#include <SushiRuntime/api/runtime/runtime.hpp>
+#include <SushiRuntime/api/vocabulary/dependencies.hpp>
+#include <SushiRuntime/api/vocabulary/dynamic.hpp>
+#include <SushiRuntime/core/error.hpp>
+#include <SushiRuntime/core/result.hpp>
+#include <SushiRuntime/report/run_report.hpp>
 #include <SushiRuntime/sycl/sycl_compat.hpp>
 
 #include "refusing_fill.hpp"

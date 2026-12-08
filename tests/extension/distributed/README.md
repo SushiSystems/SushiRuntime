@@ -67,7 +67,7 @@ Float buffers hold whole numbers below 2^24, which float addition keeps exact, s
 
 | Test | What it proves |
 | --- | --- |
-| `USMFloats`, `LocalWorker`, `BackgroundRun` | `USMFloats` owns one shared USM allocation and frees it. `LocalWorker` owns a worker's `Runtime` and its `WorkerAgent`. `BackgroundRun` calls `Graph::run()` on its own thread; a test waits for it at most `K_WAIT` (10 s), so a run that never returns fails that test and the suite goes on. A run that did not return is detached, not joined. |
+| `USMFloats`, `LocalWorker`, `BackgroundRun` | `USMFloats` owns one shared USM allocation and frees it. `LocalWorker` owns a worker's `Runtime` and its `WorkerAgent`. `BackgroundRun` (`tests/support/background_run.hpp`) calls `run()` on its own thread and keeps whether it succeeded; a test waits for it at most `K_WAIT` (10 s), so a run that never returns fails that test and the suite goes on. A run that did not return is detached, not joined. |
 | `vec_add_kernel`, `add_vec_add` | The kernel takes `span<const BufferView>` and reads the element count from the output's `size_bytes`. Each registry counts its kernel's runs in an atomic the test owns, which is how a test tells a remote run from the local fallback. `add_vec_add` adds the op-tagged task with a fallback lambda that computes the same sum. |
 
 | Test | What it proves |
@@ -313,6 +313,34 @@ task is resubmitted and the local fallback writes the output.
 | `ManyChunkBufferCrossesIntact` | Finding DIST-12. 1 MiB goes to the worker and 1 MiB comes back at `chunk_bytes` 4 KiB: 256 chunks each way, no abort and no stale writeback. |
 | `DispatchReturnsWhilePeerStalled` | Finding DIST-14. While the proxy holds every byte, a graph with one offloadable node and one native node is started. The native node runs, `offloaded` reaches 1 and the task stays pending; the run ends on the worker once the bytes pass. |
 
+## test_worker_agent/test_work_sharing.cpp
+
+The file runs a split node over a `Cluster` on the in-process fabric, with parts here and on workers.
+No hook places a part: the test seeds each runtime's profile store through
+`ContextAccess::context(rt).partitioning().profiles().seed()` before sharing is on, and
+`size_split()` sizes the parts from those profiles. Each master is a runtime of its own, because a
+store takes one seed. A master with one device still partitions, because `graph_partition.cpp`
+counts a linked worker's devices among the executors. The first device of each runtime runs
+10^10 operations a second and every other device none; a node costs 4 * 10^10 operations over 1024
+units, so a part costs seconds and microseconds of link latency cannot move a cut. A real worker is a
+`WorkerAgent` on `Runtime::create()`, seeded before its agent is built, since HELLO carries its
+store's profiles. A worker built with an empty `KernelRegistry` has no part kernel. A `ScriptedWorker` reports one CPU, which the master prices by `default_profile()`
+at the same 10^10. Part kernels run on the host and count their runs. Expected words are computed
+by hand: the band node writes `8 * i + 3` from an input of `7 * i + 3`, and the fold leaves 3669504
+in word 0.
+
+| Test | What it proves |
+| --- | --- |
+| `Small_WorkSharingClusterPremise.EqualSpeedsAndAnUnmeasuredLinkCutTheAxisInHalves` | The premise of the mixed tests: a local executor and a worker behind `K_UNMEASURED_LINK_BYTES_PER_SECOND`, both at 10^10, cut at 512. |
+| `Small_WorkSharingClusterPremise.AMuchSlowerMasterLeavesEveryPartToTheWorkers` | The premise of the all-remote test: a master at 10^6 gets no unit and two workers take 512 each. |
+| `Medium_WorkSharingCluster.ALocalAndARemotePartWriteTheBytesOfTheWholeRun` | One local and one worker part ran, once each, and the output holds the whole run's words. |
+| `Medium_WorkSharingCluster.AMasterWithOneLocalDeviceAndAWorkerPartitions` | A master built over one CPU device and one worker cut the node between them: one part ran on each and the output is whole. It skips where the filter does not leave exactly one device. |
+| `Medium_WorkSharingCluster.PartsOnlyOnWorkersWriteTheBytesOfTheWholeRun` | With a slow master and two workers, both parts ran on workers, none here, and the output is whole. |
+| `Medium_WorkSharingCluster.AFoldReadsTheRemotePartialAndLeavesTheWholeSum` | The fold read the worker's partial at word 512 (2752256) and the local one at word 0, and left the whole sum. |
+| `Medium_WorkSharingCluster.APartAWorkerHasNoKernelForRerunsHereAndTheWorkerGetsNoMoreParts` | A real worker with no part kernel answers its part with `PartUnsupported`, counted once in its statistics and never as `UnknownOperation`; the part reruns here and the output is whole. A second run leaves it whole and the worker's count stays at one. |
+| `Medium_WorkSharingCluster.APartOfALostWorkerRerunsHereAndTheBytesAreWhole` | A scripted worker holding a part is killed; the part runs here, two local runs in all, and the output is whole. |
+| `Medium_WorkSharingCluster.ASuccessorOfAMixedNodeReadsEveryShare` | A copy node after the mixed node reads the whole output, so it started after both shares landed. |
+
 ## compile_distributed_log_category.cpp
 
 The file includes `distributed_log_category.hpp` alone, so the header carries every include it needs.
@@ -402,6 +430,10 @@ the helpers of `tests/support/worker_wire.hpp`. Every wait is on a condition, bo
 | `DispatchOnADeviceOutsideTheCacheContextFailsTheTask` | A dispatch for a device that does not share device 0's SYCL context ends in `KernelFailed` and its kernel never runs. Skipped when every device shares one context. |
 | `DispatchesOverDisjointBuffersAreInFlightTogether` | Two dispatches with disjoint outputs, on devices 0 and 1 when the worker has two and both on device 0 otherwise, have both kernels inside the rendezvous at once; with two devices they ran on two. |
 | `DisconnectEndsAnOpenInputPull` | With no pull idle timeout a task asks for its input and the master's connection is lost before any chunk arrives. The task ends as `InputUnavailable`, its kernel never runs and the cache holds no byte of the abandoned pull. A task of the next connection runs on the same exec thread. |
+| `APartSendsOnlyTheBytesOfItsRuns` | A part `[2, 5)` streams back exactly bytes 8 to 20 of its output, the last chunk flagged, with the tripled words at their offsets. |
+| `APartOnAWorkerRunsTheRegisteredKernelOverItsRange` | Parts `[0, 3)` and `[3, 8)` dispatched with a part range run the registered part kernel over their own ranges; the words they stream back, stitched by range, equal the words of the part `[0, 8)` and the values computed in the test. |
+| `APartOfAnUnregisteredOperationIsRefused` | A part of an operation with only a whole kernel reaches the master as `PartUnsupported`, so the master sends that worker no more parts, and no kernel runs. |
+| `AWholeDispatchRunsTheWholeKernel` | A dispatch with no range runs the whole kernel and not the part kernel registered for the same operation. |
 
 `deliver_as_one_batch` makes two dispatches share one run: the first asks for an input, the second
 is delivered and accepted while that pull is open, and then the input's one chunk arrives.

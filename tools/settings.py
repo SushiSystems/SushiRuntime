@@ -27,6 +27,49 @@ K_CONSOLE_PATHS: tuple[str, ...] = (
     "modules/extension/distributed/source/worker_main.cpp",
 )
 K_DESIGN_TOPICS = True
+K_UMBRELLA_HEADERS: tuple[str, ...] = (
+    "modules/surface/api/include/SushiRuntime/sushiruntime.hpp",
+    "modules/surface/api/include/SushiRuntime/sushiruntime_testing.hpp",
+    "modules/surface/api/include/SushiRuntime/api/fluent.hpp",
+)
+K_UMBRELLA_INCLUDE_NAMES: tuple[str, ...] = (
+    "SushiRuntime/sushiruntime.hpp",
+    "SushiRuntime/sushiruntime_testing.hpp",
+    "SushiRuntime/api/fluent.hpp",
+    "SushiLog/SushiLog.hpp",
+    "SushiProfiler/SushiProfiler.hpp",
+)
+K_UMBRELLA_USERS: tuple[str, ...] = (
+    "applications/examples/**",
+    "tests/surface/api/compile_sushiruntime.cpp",
+    "tests/surface/api/compile_sushiruntime_testing.cpp",
+    "tests/package/**",
+)
+K_UMBRELLA_PUBLIC: tuple[str, ...] = (
+    "modules/surface/api/include/**/*.hpp",
+    "modules/foundation/core/include/**/*.hpp",
+)
+K_UMBRELLA_EXCLUDED: tuple[str, ...] = (
+    # The node emitters, callable traits, fault record and step machinery behind the fluent templates.
+    "modules/surface/api/include/SushiRuntime/api/detail/**",
+    # The storage classes a Buffer keeps its memory behind; a consumer holds a Buffer, never a storage.
+    "modules/surface/api/include/SushiRuntime/api/data/*_storage.hpp",
+    # The predicates that check a buffer or State request before it is made.
+    "modules/surface/api/include/SushiRuntime/api/data/request_checks.hpp",
+    # The classes a graph and a region are built from; a consumer calls them through Graph and Region.
+    "modules/surface/api/include/SushiRuntime/api/graph/plumbing/**",
+    # The log category of the api module, which only its own sources log through.
+    "modules/surface/api/include/SushiRuntime/api/api_log_category.hpp",
+    # Detail-namespace helpers of the core headers: the allocation owner and the exception translator.
+    "modules/foundation/core/include/SushiRuntime/core/allocation.hpp",
+    "modules/foundation/core/include/SushiRuntime/core/error_translation.hpp",
+    # Plumbing the runtime is built from: bit queries, size constants, the inline callable, the symbol macros and the id typedef.
+    "modules/foundation/core/include/SushiRuntime/core/bit.hpp",
+    "modules/foundation/core/include/SushiRuntime/core/common.hpp",
+    "modules/foundation/core/include/SushiRuntime/core/delegate.hpp",
+    "modules/foundation/core/include/SushiRuntime/core/export.hpp",
+    "modules/foundation/core/include/SushiRuntime/core/strong_id.hpp",
+)
 K_FOLDER_CEILING = 60
 K_CLOSED_GRACE_DAYS = 0
 K_ARCHIVE_UNTRACKED = True

@@ -81,3 +81,29 @@ in progress: that needs a way to stop a thread inside `read()`, which `SharedBuf
 | `AHandleSharedAgainAfterUnshareStartsAtVersionOne` | A handle shared again after `unshare` starts at version 1. |
 | `TheNullHandleIsNeverShared` | Sharing the null handle gives a buffer handle with the null id and a lookup finds nothing. |
 | `ABufferWhoseInstanceIsGoneIsGoneToAReader` | A buffer whose handle was retired reads as `Gone` and copies nothing. |
+
+### Part transfers in test_buffer_exchange.cpp
+
+`Small_PartTransfers`: `BufferExchange` with parts registered through `declare_landing()` as a `PartOutputLanding`, over a 64-byte host buffer on device 0
+and chunks of 16 bytes.
+
+| Test | What it proves |
+| --- | --- |
+| `ARemotePartsOutputLeavesTheLocalPartsBandsUntouched` | A part declared over two 8-byte runs 32 apart completes with its two chunks, and every byte outside the runs keeps the local parts' value. |
+| `TwoRemotePartsOnOneOutputBothLand` | Two parts on the two halves of one output, their chunks interleaved, both complete and both halves hold their bytes. |
+| `AChunkOutsideTheDeclaredRunsIsRefusedAndWritesNothing` | A chunk that starts in a run and runs past its end is `Malformed`, writes nothing and counts no chunk. |
+| `AChunkInsideTheRunsButOutOfOrderIsAGap` | The second run's chunk sent first is `Gap` and writes nothing. |
+| `AForgottenPartIsAWholeTransferAgain` | After `forget_task()` a chunk of the task is judged as a whole transfer's. |
+
+## test_part_output_landing.cpp
+
+`PartOutputLanding` built directly, with a `SharedBufferRig` lent through a `LandingContext`.
+
+| Test | What it proves |
+| --- | --- |
+| `Small_PartOutputLanding.ItNamesItsDeviceForItsInputVersionAlone` | The landing names device 1 for its input at version 3, and nothing for version 4 or another buffer. |
+| `Small_PartOutputLanding.APartWithARunMissingDoesNotFinishWhole` | With its one 32-byte run never sent, `finish()` answers false and no chunk is counted. |
+
+## compile_output_landing.cpp
+
+The file includes `output_landing.hpp` alone, so the header carries every include it needs.

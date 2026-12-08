@@ -28,6 +28,9 @@ source is null or holds fewer than `count` elements; a longer source is accepted
 that stop nothing: `is_valid_alignment()`, `fits_byte_count()` and `names_a_device()`. `buffer()` and
 `state()` stop the process when one of them fails, and a small test reads them without that stop.
 
+`device_index.hpp` holds `DeviceIndex`, the strong id of the device queue an allocation is pinned to. It
+is in `sushiruntime.hpp`; `buffer_storage.hpp` includes it.
+
 `residency.hpp` holds `Residency` and `Detail::is_host_addressable()`, the rule `operator[]` checks: a
 Device-resident handle is not host-addressable. `operator[]` stops the process when it fails.
 

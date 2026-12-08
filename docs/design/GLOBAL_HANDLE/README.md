@@ -327,6 +327,12 @@ deterministic.
 | H8 | Cross-vendor numeric reproducibility: the same kernel gives the same bytes on every device | planned |
 | H9 | The runtime places the whole nodes of any graph by declared node costs and measured device profiles so a step takes the least time within capacity, never above the floor plan's modelled time, and reports each device's share | planned |
 | H10 | The partitioner splits declared-splittable nodes, rebalances at horizons through the placement journal, and returns to the floor plan when a measured step is slower than it | planned |
+| H11 | A split is data (WORK_SHARING.md): range maps, a registered operation, a grain, a part cost and a join kind. Done when: two equal splits compare equal and a split node is reused by PlanCache. | planned |
+| H12 | Sharing is switched by Runtime::set_work_sharing and needs no profile file. Done when: a split node is shared between two devices with no file set, and runs whole with sharing off. | planned |
+| H13 | Speed by size, learned while running, and the break-even grain. Done when: a test feeds part times and the next plan's shares follow them, and a share below its launch cost is dropped. | planned |
+| H14 | The join is a node. Done when: a fold split runs its fold on the executor that holds the result and dispatch waits on nothing. | planned |
+| H15 | Executors: a worker's devices take parts. Done when: over the in-process transport a part runs on a worker through the kernel registry and the result equals the whole run. | planned |
+| H16 | The energy objective. Done when: with stated powers the Energy objective refuses a split that Time accepts and that raises the modelled energy. | planned |
 
 ## Open questions
 

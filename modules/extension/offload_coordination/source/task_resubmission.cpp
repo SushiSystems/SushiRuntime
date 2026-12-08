@@ -38,6 +38,7 @@
 #include <SushiRuntime/log/logger.hpp>
 #include <SushiRuntime/task/node.hpp>
 #include <SushiRuntime/task/offload_sink.hpp>
+#include <SushiRuntime/pending_tasks/part_end.hpp>
 #include <SushiRuntime/transport/buffer_handle.hpp>
 
 #include <SushiRuntime/offload_coordination/offload_coordination_log_category.hpp>
@@ -99,6 +100,34 @@ namespace SushiRuntime
                                  "a released node kept its first offer: unknown exception");
                 }
             }
+
+            /**
+             * @brief Returns a part to its PartEnd to run on this machine. Its outputs keep their version, which the
+             *        node's other parts write; the abandoned task's chunks fail the fence on its task id instead.
+             */
+            void rerun_part_here(PendingTask& task, BufferExchange& exchange, WorkerDirectory& directory) noexcept
+            {
+                exchange.forget_task(task.task_id);
+                directory.release_inflight(task.worker);
+                if (task.node == nullptr || task.part->end == nullptr)
+                    return;
+                try
+                {
+                    task.part->end->rerun(*task.node, task.part->index);
+                }
+                catch (const std::exception& error)
+                {
+                    SR_LOG_ERROR(K_OFFLOAD_COORDINATION_LOG_CATEGORY,
+                                 "part {} of task {} did not return to the scheduler: {}", task.part->index,
+                                 task.task_id, error.what());
+                }
+                catch (...)
+                {
+                    SR_LOG_ERROR(K_OFFLOAD_COORDINATION_LOG_CATEGORY,
+                                 "part {} of task {} did not return to the scheduler: unknown exception",
+                                 task.part->index, task.task_id);
+                }
+            }
         } // namespace
 
         std::size_t resubmit_tasks(SushiRuntime::span<PendingTask> tasks,
@@ -107,6 +136,11 @@ namespace SushiRuntime
         {
             for (PendingTask& task : tasks)
             {
+                if (task.part.has_value())
+                {
+                    rerun_part_here(task, exchange, directory);
+                    continue;
+                }
                 // Chunks of the task still in flight meet the bumped version and are refused.
                 buffers.bump(
                     SushiRuntime::span<BufferHandle>(task.outputs.data(), task.outputs.size()));

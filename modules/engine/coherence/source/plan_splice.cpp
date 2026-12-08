@@ -34,12 +34,17 @@
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <optional>
 #include <set>
+#include <string>
 #include <unordered_map>
 #include <utility>
 #include <vector>
 
+#include <SushiRuntime/task/join_device.hpp>
 #include <SushiRuntime/task/placed_split.hpp>
+
+#include <SushiRuntime/coherence/fold_node.hpp>
 
 namespace SushiRuntime
 {
@@ -109,14 +114,35 @@ namespace SushiRuntime
                 edges.link_all(order.records, to);
             }
 
-            /** @brief Returns the parts of split as the planner reads them, each on its device's space. */
-            std::vector<NodeAccessPart> parts_of(const Graph::PlacedSplit& split, const SpaceOfDevice& space_of_device)
+            /** @brief Returns the text that names where @p executor runs, for an error. */
+            std::string executor_text(const PartExecutor& executor)
             {
+                if (const LocalQueue* local = executor.local())
+                    return "queue " + std::to_string(local->index);
+                return "device " + to_text(executor.worker()->device) + " of worker " +
+                       std::to_string(executor.worker()->worker);
+            }
+
+            /**
+             * @brief Returns the parts of split as the planner reads them, each on its executor's space.
+             * @return InvalidArgument naming the first part no space of this machine receives.
+             */
+            Result<std::vector<NodeAccessPart>> parts_of(const Node& node, const SpaceOfDevice& space_of_device)
+            {
+                const Graph::PlacedSplit& split = *node.placed_split;
                 std::vector<NodeAccessPart> parts;
                 parts.reserve(split.parts.size());
                 for (std::size_t part = 0; part < split.parts.size() && part < split.access.size(); ++part)
-                    parts.push_back(NodeAccessPart{space_of_device(split.parts[part].device), split.access[part].reads,
-                                                   split.access[part].writes});
+                {
+                    const std::optional<MemorySpaceID> space = space_of_device(node, split.parts[part].executor);
+                    if (!space)
+                        return make_error(Error{ErrorCode::InvalidArgument,
+                                                "no memory space of this machine receives the writes of part " +
+                                                    std::to_string(part) + " on " +
+                                                    executor_text(split.parts[part].executor) +
+                                                    "; place the part where a space receives its writes."});
+                    parts.push_back(NodeAccessPart{*space, split.access[part].reads, split.access[part].writes});
+                }
                 return parts;
             }
         } // namespace
@@ -125,17 +151,75 @@ namespace SushiRuntime
                                  CoherencePlanner& planner, PlannedNodeFactory& factory,
                                  const SpaceOfDevice& space_of_device)
         {
-            std::vector<NodeAccess> accesses(nodes.size());
-            for (std::size_t index = 0; index < nodes.size(); ++index)
+            // Every part is given a space before a fold is refreshed, so a refused part leaves the graph whole.
+            for (const sushi_ptr<Node>& node : nodes)
             {
-                const std::optional<MemorySpaceID> space = space_of(*nodes[index]);
-                if (!space)
+                if (!space_of_device || !node->placed_split || is_fold_node(*node))
                     continue;
-                accesses[index] = NodeAccess{true, *space, nodes[index]->io_reads_, nodes[index]->io_writes_, {}};
-                const std::shared_ptr<const Graph::PlacedSplit>& split = nodes[index]->placed_split;
-                if (split && space_of_device)
-                    accesses[index].parts = parts_of(*split, space_of_device);
+                const Result<std::vector<NodeAccessPart>> parts = parts_of(*node, space_of_device);
+                if (!parts)
+                    return make_error(parts.error());
+                if (needs_fold_node(*node) && !Graph::join_device_of(*node))
+                    return make_error(Error{ErrorCode::InvalidArgument,
+                                            std::string("node ") + node->name() +
+                                                " folds its parts, but no device of this machine joins them; place "
+                                                "the node on a device or one part on a local queue."});
             }
+            // The planner reads the nodes in this order: each in recording order, a fold node right after its parts.
+            std::vector<Node*> order;
+            std::vector<NodeAccess> accesses;
+            order.reserve(nodes.size());
+            accesses.reserve(nodes.size());
+            const auto add_access = [&order, &accesses, &space_of, &space_of_device](Node& node) -> Result<void>
+            {
+                NodeAccess access;
+                const std::optional<MemorySpaceID> space = space_of(node);
+                if (space)
+                {
+                    access = NodeAccess{true, *space, node.io_reads_, node.io_writes_, {}};
+                    if (node.placed_split && space_of_device)
+                    {
+                        Result<std::vector<NodeAccessPart>> parts = parts_of(node, space_of_device);
+                        if (!parts)
+                            return make_error(std::move(parts.error()));
+                        access.parts = std::move(parts.value());
+                    }
+                }
+                order.push_back(&node);
+                accesses.push_back(std::move(access));
+                return {};
+            };
+            // A fold reads the partials on its own device after the parts wrote them on theirs, so it is a node of its own.
+            std::vector<sushi_ptr<Node>> new_folds;
+            std::vector<std::pair<Node*, Node*>> unlinked_folds;
+            for (const sushi_ptr<Node>& node : nodes)
+            {
+                if (space_of_device && is_fold_node(*node))
+                    continue;
+                const Result<void> added = add_access(*node);
+                if (!added)
+                    return make_error(added.error());
+                if (!space_of_device || !needs_fold_node(*node))
+                    continue;
+                Node* fold = linked_fold_node(*node);
+                if (fold != nullptr)
+                    refresh_fold_node(*node, *fold);
+                else
+                {
+                    new_folds.push_back(make_fold_node(*node));
+                    fold = new_folds.back().get();
+                    unlinked_folds.emplace_back(node.get(), fold);
+                }
+                const Result<void> fold_added = add_access(*fold);
+                if (!fold_added)
+                    return make_error(fold_added.error());
+            }
+            const auto link_folds = [&nodes, &new_folds, &unlinked_folds]()
+            {
+                for (const std::pair<Node*, Node*>& pair : unlinked_folds)
+                    link_fold_node(*pair.first, *pair.second);
+                nodes.insert(nodes.end(), new_folds.begin(), new_folds.end());
+            };
 
             Result<CopyPlan> planned = planner.plan(accesses);
             if (!planned)
@@ -143,7 +227,10 @@ namespace SushiRuntime
             const std::vector<PlannedStep>& steps = planned.value().steps;
             const std::vector<PlannedEffect>& effects = planned.value().effects;
             if (steps.empty() && effects.empty())
+            {
+                link_folds();
                 return std::move(planned.value());
+            }
 
             // Every node is built before the graph changes, so a refused step leaves it whole.
             std::vector<sushi_ptr<Node>> made;
@@ -175,6 +262,7 @@ namespace SushiRuntime
                     return make_error(std::move(node.error()));
                 made_records[step] = std::move(node.value());
             }
+            link_folds();
 
             std::unordered_map<const Node*, std::vector<Node*>> predecessors;
             for (const sushi_ptr<Node>& node : nodes)
@@ -246,9 +334,9 @@ namespace SushiRuntime
                 touching[written].records.push_back(record);
             };
             std::size_t next = 0;
-            for (std::size_t index = 0; index < nodes.size(); ++index)
+            for (std::size_t index = 0; index < order.size(); ++index)
             {
-                Node* const target = nodes[index].get();
+                Node* const target = order[index];
                 for (; next < steps.size() && steps[next].node == index; ++next)
                 {
                     Node* const step_node = made[next].get();

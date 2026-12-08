@@ -77,6 +77,18 @@ namespace SushiRuntime
         constexpr bool valid() const noexcept { return !base.is_null(); }
 
         /**
+         * @brief Returns the byte after the region, saturated at the largest size.
+         * @return offset + length, or the largest size for K_WHOLE or a sum that overflows.
+         * @see modules/foundation/region/README.md
+         */
+        constexpr std::size_t end() const noexcept
+        {
+            if (length == K_WHOLE || length > K_WHOLE - offset)
+                return K_WHOLE;
+            return offset + length;
+        }
+
+        /**
          * @brief Reports whether two regions of the same allocation intersect.
          * @return True if both regions are valid and share a base and any byte.
          * @see modules/foundation/region/README.md
@@ -86,14 +98,8 @@ namespace SushiRuntime
             if (base != o.base || !valid())
                 return false;
 
-            const bool a_whole = (length == K_WHOLE);
-            const bool b_whole = (o.length == K_WHOLE);
-
-            // [a0, a1) and [b0, b1) intersect iff a0 < b1 && b0 < a1; a K_WHOLE end is unbounded.
-            if (a_whole && b_whole) return true;
-            if (a_whole)            return offset < o.offset + o.length;
-            if (b_whole)            return o.offset < offset + length;
-            return offset < o.offset + o.length && o.offset < offset + length;
+            // [a0, a1) and [b0, b1) intersect iff a0 < b1 && b0 < a1.
+            return offset < o.end() && o.offset < end();
         }
 
         /**
@@ -105,9 +111,9 @@ namespace SushiRuntime
         {
             if (base != r.base || !valid()) return false;
             if (offset > r.offset) return false;
-            if (length == K_WHOLE)   return true;          // [offset, +inf)
-            if (r.length == K_WHOLE) return false;         // finite cannot cover infinite
-            return r.offset + r.length <= offset + length;
+            if (length == K_WHOLE)   return true;
+            if (r.length == K_WHOLE) return false;
+            return r.end() <= end();
         }
     };
 } // namespace SushiRuntime

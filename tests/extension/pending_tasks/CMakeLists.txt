@@ -6,4 +6,5 @@
 sushiruntime_add_module_tests(
     MODULE pending_tasks
     SOURCES
+        compile_part_end.cpp
         test_pending_tasks.cpp)

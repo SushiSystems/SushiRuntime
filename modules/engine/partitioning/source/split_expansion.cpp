@@ -35,7 +35,7 @@
 #include <map>
 #include <utility>
 
-#include <SushiRuntime/region/buffer_region.hpp>
+#include <SushiRuntime/machine/byte_runs.hpp>
 
 namespace SushiRuntime
 {
@@ -88,47 +88,44 @@ namespace SushiRuntime
                 return parts.back().part.end;
             }
 
-            /** @brief Holds the byte ranges one part reads and writes, in the order its regions gave them. */
+            /** @brief Holds the byte ranges one part reads and writes, in the order its operand maps give them. */
             struct PartRanges
             {
                 std::vector<BufferRange> reads;   /**< Ranges the part reads. */
                 std::vector<BufferRange> writes;  /**< Ranges the part writes. */
             };
 
-            /** @brief Returns the declared size of every buffer of problem, by handle. */
-            [[nodiscard]] std::map<GlobalHandle, std::uint64_t> sizes_of(const PartitionProblem& problem)
+            /** @brief Appends one range per run of the bytes each operand's map gives part, in operand order. */
+            void append_ranges(const std::vector<PartitionOperand>& operands, const SplitPart& part,
+                               std::vector<BufferRange>& ranges)
             {
-                std::map<GlobalHandle, std::uint64_t> sizes;
-                for (const PartitionBuffer& buffer : problem.buffers)
-                    sizes.emplace(buffer.handle, buffer.bytes);
-                return sizes;
+                for (const PartitionOperand& operand : operands)
+                {
+                    const ByteRuns runs = operand.map.region_of(part);
+                    for (std::uint64_t run = 0; run < runs.run_count; ++run)
+                    {
+                        const std::uint64_t begin = runs.run_start(run);
+                        ranges.push_back(BufferRange{operand.handle, begin, begin + runs.run_length});
+                    }
+                }
             }
 
-            /** @brief Returns region as a range; a BufferRegion::K_WHOLE length ends at the buffer's declared size. */
-            [[nodiscard]] BufferRange range_of(const BufferRegion& region,
-                                               const std::map<GlobalHandle, std::uint64_t>& sizes)
+            /** @brief Returns the ranges the split's operand maps give part. */
+            [[nodiscard]] PartRanges ranges_of(const PartitionSplit& split, const SplitPart& part)
             {
-                const std::uint64_t begin = region.offset;
-                if (region.length != BufferRegion::K_WHOLE)
-                    return BufferRange{region.base, begin, begin + region.length};
-                const auto found = sizes.find(region.base);
-                const std::uint64_t bytes = found == sizes.end() ? begin : found->second;
-                return BufferRange{region.base, begin, std::max(begin, bytes)};
-            }
-
-            /** @brief Returns the ranges the consumer's regions give part, unchanged but for K_WHOLE lengths. */
-            [[nodiscard]] PartRanges ranges_of(const PartitionSplit& split, const SplitPart& part,
-                                               const std::map<GlobalHandle, std::uint64_t>& sizes)
-            {
-                const SplitRegions regions = split.regions(part);
                 PartRanges ranges;
-                ranges.reads.reserve(regions.reads.size());
-                for (const BufferRegion& region : regions.reads)
-                    ranges.reads.push_back(range_of(region, sizes));
-                ranges.writes.reserve(regions.writes.size());
-                for (const BufferRegion& region : regions.writes)
-                    ranges.writes.push_back(range_of(region, sizes));
+                append_ranges(split.reads, part, ranges.reads);
+                append_ranges(split.writes, part, ranges.writes);
                 return ranges;
+            }
+
+            /** @brief Returns the operations of part: its split's PartCost when stated, else its share of the node's. */
+            [[nodiscard]] std::uint64_t part_operations(const PartitionNode& entry, const SplitPart& part,
+                                                        std::uint64_t extent)
+            {
+                if (entry.split->cost.is_stated())
+                    return entry.split->cost.operations_of(part);
+                return share_of(entry.cost.operations, part, extent);
             }
 
             /** @brief Returns each of buffers of problem as one range over its declared size. */
@@ -174,7 +171,7 @@ namespace SushiRuntime
 
         SplitExpansion expand_splits(const PartitionProblem& problem,
                                      const std::vector<std::vector<SizedPart>>& parts,
-                                     const std::vector<DeviceKey>& devices)
+                                     const std::vector<PlannedExecutor>& devices)
         {
             SplitExpansion expansion;
             PartitionProblem& expanded = expansion.problem;
@@ -182,7 +179,6 @@ namespace SushiRuntime
             expanded.devices = problem.devices;
 
             std::vector<std::size_t> first(problem.nodes.size(), 0);
-            const std::map<GlobalHandle, std::uint64_t> sizes = sizes_of(problem);
             std::vector<std::vector<PartRanges>> part_ranges(problem.nodes.size());
             // The slices each cut node wrote last into a buffer; a later reader reads them in its place.
             std::map<std::size_t, std::vector<std::size_t>> slices_of;
@@ -222,11 +218,11 @@ namespace SushiRuntime
                 std::map<std::size_t, std::vector<std::size_t>> written;
                 for (const SizedPart& sized : parts[node])
                 {
-                    part_ranges[node].push_back(ranges_of(*entry.split, sized.part, sizes));
+                    part_ranges[node].push_back(ranges_of(*entry.split, sized.part));
                     const PartRanges& ranges = part_ranges[node].back();
                     PartitionNode part_node;
                     part_node.cost = entry.cost;
-                    part_node.cost.operations = share_of(entry.cost.operations, sized.part, extent);
+                    part_node.cost.operations = part_operations(entry, sized.part, extent);
                     part_node.cost.read_bytes = total(ranges.reads);
                     part_node.cost.written_bytes = total(ranges.writes);
                     part_node.placed = devices[sized.device];
@@ -237,6 +233,11 @@ namespace SushiRuntime
                     {
                         PartitionBuffer slice = problem.buffers[buffer];
                         slice.bytes = total_on(ranges.writes, slice.handle);
+                        // A slice lives on its local part's device; past a link the planner homes it.
+                        if (slice.device)
+                            slice.device = problem.devices[sized.device].link == nullptr
+                                               ? std::optional<PlannedExecutor>(devices[sized.device])
+                                               : std::nullopt;
                         written[buffer].push_back(expanded.buffers.size());
                         part_node.writes.push_back(expanded.buffers.size());
                         expanded.buffers.push_back(slice);
@@ -267,10 +268,9 @@ namespace SushiRuntime
 
         std::vector<PlannedSplit> planned_splits(const PartitionProblem& problem,
                                                  const std::vector<std::vector<SizedPart>>& parts,
-                                                 const std::vector<DeviceKey>& devices)
+                                                 const std::vector<PlannedExecutor>& devices)
         {
             std::vector<PlannedSplit> splits;
-            const std::map<GlobalHandle, std::uint64_t> sizes = sizes_of(problem);
             for (std::size_t node = 0; node < problem.nodes.size(); ++node)
             {
                 if (!is_split(parts, node))
@@ -281,9 +281,9 @@ namespace SushiRuntime
                 for (const SizedPart& sized : parts[node])
                 {
                     PlannedSplitPart planned;
-                    planned.device = devices[sized.device];
+                    planned.executor = devices[sized.device];
                     planned.part = sized.part;
-                    PartRanges ranges = ranges_of(*entry.split, sized.part, sizes);
+                    PartRanges ranges = ranges_of(*entry.split, sized.part);
                     planned.reads = std::move(ranges.reads);
                     planned.writes = std::move(ranges.writes);
                     split.parts.push_back(std::move(planned));

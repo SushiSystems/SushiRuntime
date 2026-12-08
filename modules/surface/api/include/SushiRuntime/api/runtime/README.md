@@ -28,7 +28,8 @@ the chain, and the submit funnel (`submit_funnel`, off by default: the
 scheduler's kernel nodes are then submitted by one thread per device, on top of the workers; see
 `docs/design/GRAPH_REPLAY/SUBMIT_FUNNEL.md`). `node_name` and `labels` describe the machine to
 `topology()`. `device_profile_file` names the device profile file the runtime reads once at create
-and prices its planned copies by (`modules/engine/device_profile/README.md`); empty prices them by their
+and prices its planned copies by (`modules/engine/device_profile/README.md`); it seeds the profiles
+the partitioner reads once `set_work_sharing()` turns sharing on, and turns nothing on itself; empty prices them by their
 bytes; a path with no file makes create measure every device and write the file, which the next start
 reads; a file that cannot be read refuses the create. A runtime inside a game shares the machine with a render
 thread, an audio callback and asset I/O, so every default is chosen for a tenant and not for an
@@ -86,6 +87,14 @@ outside every graph: no rule is ordered against it, so the caller waits for it, 
 while any handle of the runtime lives. A device the runtime does not have stops the process, as
 `DeviceQueueSet::require_index()` checks the index with `SR_VERIFY`.
 
+### device_of
+
+`device_of(queue)` returns the device a queue belongs to. The queue can be any queue the runtime
+built for that device: the plain one, the in-order one a chain runs on, or a profiling one. A
+task body receives one of these queues, and a library that keeps memory per device uses this
+call to find the device. Comparing the queue with `queue(device)` matches only the plain queue.
+It returns nothing for a queue the runtime did not build, and it builds no queue itself.
+
 ### live_allocation_count
 
 live_allocation_count() is the number of handles the runtime's residency directory has minted
@@ -115,6 +124,14 @@ their nodes to, and null removes it. A runtime starts with none. A test installs
 coordinator of `task` through it to see what a run offers. Installing or removing
 one makes every compiled plan stale, so each graph compiles again on its next run. The call is not
 refused while a run is in flight; the caller makes sure none is.
+
+### install_part_kernels
+
+`install_part_kernels()` hands the runtime the `PartKernels` that run the parts of a split node,
+and null removes them. A runtime starts with none, and a node the partitioner cut then fails its run
+with `InvalidArgument`. A `LocalPartKernels` (`machine`) needs no network; the distributed
+extension's `KernelRegistry` is one too, so a local part and a worker run one registered kernel.
+The call is made between runs; the caller makes sure none is in flight.
 
 ### install_transfer_observer
 
@@ -339,10 +356,22 @@ by path and, for a refused job, the bytes its pool lacked; for the plan the mode
 floor's modelled step and devices; and `to_text()` for a log. Each graph keeps its own plan, so
 `Graph::partition_report()` and `DynamicGraph::partition_report()` report that graph's plan and runs;
 `Runtime::partition_report()` reports the graph that partitioned last, and has no rows once that graph is
-gone. A runtime with a device profile file and two devices or more partitions a graph that touches a
+gone. A runtime with work sharing on and two devices or more partitions a graph that touches a
 `Residency::Planned` buffer. Before that the report has no rows. A job no plan fits is refused at compile
 with `AllocationFailed` and each pool's shortfall. The rows come from `PartitionSession::report()` of the
 `partition_session` module.
+
+### set_work_sharing and work_sharing
+
+`Runtime::set_work_sharing()` takes a `WorkSharing` (`SushiRuntime/core/work_sharing.hpp`): `Off`,
+`Time` or `Energy`. `Off` is the default and every node runs whole, with or without a device profile file.
+`Time` or `Energy` turns the partitioner on; no file is needed. A runtime with a file prices by it; one
+without measures its devices with the runtime's probe kernels at the first call that turns sharing on,
+which gives each device its pool, memory bandwidth, base throughput and host links and no stated power
+(`modules/engine/execution/README.md`). Call it before the first run of a graph: a graph opens its
+partition session at its first partition and keeps it. `work_sharing()` returns the value set last.
+`Energy` makes the partitioner take a cut only when it lowers the modelled energy
+(`modules/engine/partitioning/README.md`, `EnergyObjective`).
 
 ### set_rebalancer_enabled
 

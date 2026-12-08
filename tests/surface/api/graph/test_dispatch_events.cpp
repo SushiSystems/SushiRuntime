@@ -40,7 +40,9 @@
 
 #include <SushiRuntime/api/graph/dispatch_events.hpp>
 #include <SushiRuntime/report/run_observer.hpp>
-#include <SushiRuntime/sushiruntime.hpp>
+#include <SushiRuntime/api/graph/node_options.hpp>
+#include <SushiRuntime/api/runtime/runtime.hpp>
+#include <SushiRuntime/api/vocabulary/dependencies.hpp>
 #include <SushiRuntime/report/recording_observer.hpp>
 
 #include "support/kernel_math.hpp"

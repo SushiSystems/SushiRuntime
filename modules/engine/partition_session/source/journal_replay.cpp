@@ -53,7 +53,7 @@ namespace SushiRuntime
                 return make_error(Error{ErrorCode::InvalidArgument,
                                         "replay_placement(): no factory builds the partitioner the entry names"});
             const std::unique_ptr<Partitioner> partitioner =
-                factory(std::make_shared<const CostModel>(entry.profiles));
+                factory(std::make_shared<const CostModel>(entry.profiles), WorkSharing::Time);
             Result<PartitionAssignment, PartitionRefusal> answer = partitioner->partition(problem);
             if (!answer)
                 return make_error(answer.error().to_error());

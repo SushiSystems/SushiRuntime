@@ -39,6 +39,7 @@
 #include <gtest/gtest.h>
 
 #include <SushiRuntime/core/span.hpp>
+#include <SushiRuntime/machine/byte_runs.hpp>
 #include <SushiRuntime/transport/buffer_handle.hpp>
 #include <SushiRuntime/transport/message_type.hpp>
 #include <SushiRuntime/transport/transport.hpp>
@@ -46,6 +47,7 @@
 #include <SushiRuntime/wire/wire_messages.hpp>
 
 #include <SushiRuntime/buffer_exchange/buffer_exchange.hpp>
+#include <SushiRuntime/buffer_exchange/part_output_landing.hpp>
 #include <SushiRuntime/buffer_exchange/shared_buffers.hpp>
 
 #include "support/made_up_handle.hpp"
@@ -620,3 +622,141 @@ namespace BufferExchangeTests
                   ChunkStatus::Gap);
     }
 } // namespace BufferExchangeTests
+
+/** @brief Tests the part transfers of BufferExchange over a host buffer on device 0. */
+namespace PartTransferTests
+{
+    using namespace SushiRuntime::Distributed;
+
+    namespace
+    {
+        /** @brief Names a run of bytes. */
+        using Bytes = std::vector<std::byte>;
+
+        /** @brief Holds the data bytes per chunk the exchange serves. */
+        constexpr std::uint32_t K_CHUNK_BYTES = 16;
+
+        /** @brief Holds the size of the output every test writes. */
+        constexpr std::size_t K_SIZE = 64;
+
+        /** @brief Holds the connection the chunks arrive on. */
+        constexpr PeerID K_WORKER{3};
+
+        /** @brief Holds the byte the local parts left in the buffer. */
+        constexpr std::byte K_LOCAL{0x11};
+
+        /** @brief Holds the byte a worker sends. */
+        constexpr std::byte K_REMOTE{0x77};
+
+        /** @brief Returns the chunk of task @p task_id that carries @p length bytes of @p fill at @p offset. */
+        Wire::BufferChunkMessage chunk_of(std::uint64_t task_id, const BufferHandle& handle, std::uint64_t offset,
+                                          const Bytes& fill)
+        {
+            Wire::BufferChunkMessage chunk;
+            chunk.purpose = Wire::ChunkPurpose::TaskOutput;
+            chunk.task_id = task_id;
+            chunk.handle = handle;
+            chunk.offset = offset;
+            chunk.data = {fill.data(), fill.size()};
+            return chunk;
+        }
+
+        /** @brief Declares task @p task_id a part on device 0 that writes @p runs of @p handle. */
+        void declare(BufferExchange& exchange, std::uint64_t task_id, const BufferHandle& handle, ByteRuns runs)
+        {
+            exchange.declare_landing(task_id, std::make_unique<PartOutputLanding>(task_id, 0, span<const BufferHandle>{},
+                                                                                span<const BufferHandle>{&handle, 1},
+                                                                                span<const ByteRuns>{&runs, 1}));
+        }
+    } // namespace
+
+    TEST(Small_PartTransfers, ARemotePartsOutputLeavesTheLocalPartsBandsUntouched)
+    {
+        Bytes buffer(K_SIZE, K_LOCAL);
+        TestSupport::SharedBufferRig rig;
+        BufferExchange exchange(rig.buffers(), K_CHUNK_BYTES);
+        const BufferHandle handle = rig.share(buffer.data(), K_SIZE);
+        // Two bands of 8 bytes, 32 apart: rows 1 and 3 of a 4 by 16 matrix cut by rows.
+        declare(exchange, 5, handle, ByteRuns{8, 8, 32, 2});
+        const Bytes band(8, K_REMOTE);
+
+        EXPECT_EQ(exchange.apply_output_chunk(K_WORKER, chunk_of(5, handle, 8, band), false), ChunkStatus::Applied);
+        EXPECT_EQ(exchange.apply_output_chunk(K_WORKER, chunk_of(5, handle, 40, band), true), ChunkStatus::Completed);
+
+        EXPECT_TRUE(exchange.finish_task(5, {&handle, 1}));
+        for (std::size_t index = 0; index < K_SIZE; ++index)
+        {
+            const bool remote = (index >= 8 && index < 16) || (index >= 40 && index < 48);
+            EXPECT_EQ(buffer[index], remote ? K_REMOTE : K_LOCAL) << "byte " << index;
+        }
+    }
+
+    TEST(Small_PartTransfers, TwoRemotePartsOnOneOutputBothLand)
+    {
+        Bytes buffer(K_SIZE, K_LOCAL);
+        TestSupport::SharedBufferRig rig;
+        BufferExchange exchange(rig.buffers(), K_CHUNK_BYTES);
+        const BufferHandle handle = rig.share(buffer.data(), K_SIZE);
+        declare(exchange, 5, handle, ByteRuns{0, 32, 32, 1});
+        declare(exchange, 6, handle, ByteRuns{32, 32, 32, 1});
+        const Bytes low(K_CHUNK_BYTES, std::byte{0x21});
+        const Bytes high(K_CHUNK_BYTES, std::byte{0x42});
+
+        // The two parts' chunks interleave, as two workers' streams do.
+        EXPECT_EQ(exchange.apply_output_chunk(K_WORKER, chunk_of(6, handle, 32, high), false), ChunkStatus::Applied);
+        EXPECT_EQ(exchange.apply_output_chunk(K_WORKER, chunk_of(5, handle, 0, low), false), ChunkStatus::Applied);
+        EXPECT_EQ(exchange.apply_output_chunk(K_WORKER, chunk_of(6, handle, 48, high), true), ChunkStatus::Completed);
+        EXPECT_EQ(exchange.apply_output_chunk(K_WORKER, chunk_of(5, handle, 16, low), true), ChunkStatus::Completed);
+
+        EXPECT_TRUE(exchange.finish_task(5, {&handle, 1}));
+        EXPECT_TRUE(exchange.finish_task(6, {&handle, 1}));
+        EXPECT_TRUE(std::all_of(buffer.begin(), buffer.begin() + 32, [](std::byte b) { return b == std::byte{0x21}; }));
+        EXPECT_TRUE(std::all_of(buffer.begin() + 32, buffer.end(), [](std::byte b) { return b == std::byte{0x42}; }));
+    }
+
+    TEST(Small_PartTransfers, AChunkOutsideTheDeclaredRunsIsRefusedAndWritesNothing)
+    {
+        Bytes buffer(K_SIZE, K_LOCAL);
+        TestSupport::SharedBufferRig rig;
+        BufferExchange exchange(rig.buffers(), K_CHUNK_BYTES);
+        const BufferHandle handle = rig.share(buffer.data(), K_SIZE);
+        declare(exchange, 5, handle, ByteRuns{8, 8, 32, 2});
+        const Bytes across(K_CHUNK_BYTES, K_REMOTE);
+
+        // Starts in the first run and runs past its end, into a local part's band.
+        EXPECT_EQ(exchange.apply_output_chunk(K_WORKER, chunk_of(5, handle, 8, across), false), ChunkStatus::Malformed);
+
+        EXPECT_TRUE(std::all_of(buffer.begin(), buffer.end(), [](std::byte b) { return b == K_LOCAL; }));
+        EXPECT_FALSE(exchange.finish_task(5, {&handle, 1}));
+        EXPECT_EQ(exchange.statistics().chunks_received, 0u);
+    }
+
+    TEST(Small_PartTransfers, AChunkInsideTheRunsButOutOfOrderIsAGap)
+    {
+        Bytes buffer(K_SIZE, K_LOCAL);
+        TestSupport::SharedBufferRig rig;
+        BufferExchange exchange(rig.buffers(), K_CHUNK_BYTES);
+        const BufferHandle handle = rig.share(buffer.data(), K_SIZE);
+        declare(exchange, 5, handle, ByteRuns{8, 8, 32, 2});
+        const Bytes band(8, K_REMOTE);
+
+        EXPECT_EQ(exchange.apply_output_chunk(K_WORKER, chunk_of(5, handle, 40, band), true), ChunkStatus::Gap);
+
+        EXPECT_TRUE(std::all_of(buffer.begin(), buffer.end(), [](std::byte b) { return b == K_LOCAL; }));
+        EXPECT_FALSE(exchange.finish_task(5, {&handle, 1}));
+    }
+
+    TEST(Small_PartTransfers, AForgottenPartIsAWholeTransferAgain)
+    {
+        Bytes buffer(K_SIZE, K_LOCAL);
+        TestSupport::SharedBufferRig rig;
+        BufferExchange exchange(rig.buffers(), K_CHUNK_BYTES);
+        const BufferHandle handle = rig.share(buffer.data(), K_SIZE);
+        declare(exchange, 5, handle, ByteRuns{8, 8, 32, 2});
+        exchange.forget_task(5);
+        const Bytes band(8, K_REMOTE);
+
+        // With no part declared, a chunk at offset 8 is a whole transfer that did not start at 0.
+        EXPECT_EQ(exchange.apply_output_chunk(K_WORKER, chunk_of(5, handle, 8, band), false), ChunkStatus::Gap);
+    }
+} // namespace PartTransferTests

@@ -51,7 +51,9 @@ namespace SushiRuntime
              * @brief Produces the output chunks of one finished task, then its TASK_RESULT.
              *
              * It sends the copy of each output its task took when its kernel ended, so a later
-             * task that writes the same buffer cannot change what this one sends.
+             * task that writes the same buffer cannot change what this one sends. Of each output it
+             * sends the bytes of its runs, in run order: the whole buffer for a whole task, the
+             * bytes the part wrote for a part.
              */
             class OutputStream final : public FrameSource
             {
@@ -59,14 +61,16 @@ namespace SushiRuntime
                     /**
                      * @brief Builds the stream of a task whose kernel succeeded.
                      * @param outputs One copy per handle, of its size_bytes.
+                     * @param runs One per handle: the bytes of it to send, inside its size.
                      */
                     OutputStream(std::shared_ptr<HeldTasks> held, std::uint64_t task_id,
                                  std::uint64_t generation, std::uint32_t chunk_bytes,
                                  std::vector<BufferHandle> handles,
-                                 std::vector<std::vector<std::byte>> outputs) noexcept
+                                 std::vector<std::vector<std::byte>> outputs,
+                                 std::vector<ByteRuns> runs) noexcept
                         : held_(std::move(held)), task_id_(task_id), generation_(generation),
                           chunk_bytes_(chunk_bytes), handles_(std::move(handles)),
-                          outputs_(std::move(outputs))
+                          outputs_(std::move(outputs)), runs_(std::move(runs))
                     {
 
                     }
@@ -92,6 +96,7 @@ namespace SushiRuntime
                         try
                         {
                             frame.payload.clear();
+                            skip_outputs_without_runs();
                             const Wire::CodecStatus status = output_ < handles_.size()
                                                                  ? write_chunk(frame)
                                                                  : write_result(frame);
@@ -119,31 +124,45 @@ namespace SushiRuntime
                     }
 
                 private:
-                    /** @brief Writes the next chunk of the current output and moves past it. */
+                    /** @brief Moves past every output that has no byte to send: a part that wrote none of it. */
+                    void skip_outputs_without_runs() noexcept
+                    {
+                        while (output_ < handles_.size() && runs_[output_].run_count == 0)
+                            ++output_;
+                    }
+
+                    /** @brief Writes the next chunk of the current run and moves past it. */
                     [[nodiscard]] Wire::CodecStatus write_chunk(OutboundFrame& frame)
                     {
                         const BufferHandle& handle = handles_[output_];
+                        const ByteRuns& runs = runs_[output_];
+                        const std::uint64_t offset = runs.run_start(run_) + in_run_;
                         const std::uint64_t length =
-                            std::min<std::uint64_t>(handle.size_bytes - offset_, chunk_bytes_);
+                            std::min<std::uint64_t>(runs.run_length - in_run_, chunk_bytes_);
 
                         Wire::BufferChunkMessage chunk;
                         chunk.purpose = Wire::ChunkPurpose::TaskOutput;
                         chunk.task_id = task_id_;
                         chunk.handle = handle;
-                        chunk.offset = offset_;
+                        chunk.offset = offset;
                         if (length > 0)
                             chunk.data = SushiRuntime::span<const std::byte>(
-                                outputs_[output_].data() + offset_,
+                                outputs_[output_].data() + offset,
                                 static_cast<std::size_t>(length));
 
                         frame.type = MessageType::BufferChunk;
                         frame.flags = 0;
-                        offset_ += length;
-                        if (offset_ == handle.size_bytes)
+                        in_run_ += length;
+                        if (in_run_ == runs.run_length)
+                        {
+                            in_run_ = 0;
+                            ++run_;
+                        }
+                        if (run_ == runs.run_count)
                         {
                             frame.flags = Wire::K_FRAME_FLAG_LAST_CHUNK;
                             ++output_;
-                            offset_ = 0;
+                            run_ = 0;
                         }
                         return chunk.encode(frame.payload);
                     }
@@ -186,11 +205,17 @@ namespace SushiRuntime
                     /// @brief The bytes of each output, copied when its kernel ended.
                     std::vector<std::vector<std::byte>> outputs_;
 
+                    /// @brief The bytes of each output to send.
+                    std::vector<ByteRuns> runs_;
+
                     /// @brief The output being sent.
                     std::size_t output_ = 0;
 
-                    /// @brief The next byte of that output.
-                    std::uint64_t offset_ = 0;
+                    /// @brief The run of that output being sent.
+                    std::uint64_t run_ = 0;
+
+                    /// @brief The next byte of that run, from its start.
+                    std::uint64_t in_run_ = 0;
 
                     /// @brief Whether next() has nothing more to give.
                     bool finished_ = false;
@@ -198,6 +223,24 @@ namespace SushiRuntime
                     /// @brief Whether TASK_RESULT was written into a frame.
                     bool result_written_ = false;
             };
+
+            /** @brief Returns the bytes of each output to send: its whole size, or the runs its part wrote. */
+            [[nodiscard]] std::vector<ByteRuns> runs_to_send(const Wire::TaskDispatchMessage& dispatch)
+            {
+                std::vector<ByteRuns> runs;
+                runs.reserve(dispatch.outputs.size());
+                for (std::size_t index = 0; index < dispatch.outputs.size(); ++index)
+                {
+                    if (dispatch.runs_whole())
+                    {
+                        const std::uint64_t size = dispatch.outputs[index].size_bytes;
+                        runs.push_back(ByteRuns{0, size, size, 1});
+                    }
+                    else
+                        runs.push_back(dispatch.part_outputs[index].runs);
+                }
+                return runs;
+            }
         } // namespace
 
         DispatchSettler::DispatchSettler(WorkerBufferCache& cache, Transport& transport,
@@ -228,13 +271,19 @@ namespace SushiRuntime
                 return;
             }
 
+            // A part wrote only its runs, so its copy is not a version of the buffer the cache may serve.
             for (const BufferHandle& handle : dispatch.outputs)
-                cache_.commit_output(handle);
+            {
+                if (dispatch.runs_whole())
+                    cache_.commit_output(handle);
+                else
+                    cache_.release(handle.id);
+            }
             tasks_run_.fetch_add(1, std::memory_order_relaxed);
 
             std::unique_ptr<FrameSource> stream = std::make_unique<OutputStream>(
                 held_, task_id, entry.job.generation, entry.job.chunk_bytes, dispatch.outputs,
-                std::move(entry.copies));
+                std::move(entry.copies), runs_to_send(dispatch));
 
             const SendStatus sent = transport_.send_stream(entry.job.from, std::move(stream));
             if (sent != SendStatus::Queued)
@@ -256,6 +305,8 @@ namespace SushiRuntime
                 failed_unknown_operation_.load(std::memory_order_relaxed);
             statistics.tasks_failed_shutting_down =
                 failed_shutting_down_.load(std::memory_order_relaxed);
+            statistics.tasks_failed_part_unsupported =
+                failed_part_unsupported_.load(std::memory_order_relaxed);
             return statistics;
         }
 
@@ -279,6 +330,9 @@ namespace SushiRuntime
                     break;
                 case Wire::TaskResultStatus::ShuttingDown:
                     failed_shutting_down_.fetch_add(1, std::memory_order_relaxed);
+                    break;
+                case Wire::TaskResultStatus::PartUnsupported:
+                    failed_part_unsupported_.fetch_add(1, std::memory_order_relaxed);
                     break;
             }
         }

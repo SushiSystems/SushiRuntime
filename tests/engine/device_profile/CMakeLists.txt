@@ -10,6 +10,7 @@ sushiruntime_add_module_tests(
         compile_probe_devices.cpp
         compile_profile_probe.cpp
         test_cost_model.cpp
+        test_default_profile.cpp
         test_device_profile.cpp
         test_device_profile_file.cpp
         test_device_profile_probe.cpp

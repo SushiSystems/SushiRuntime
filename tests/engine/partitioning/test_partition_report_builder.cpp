@@ -183,7 +183,7 @@ namespace
         for (const PartitionDeviceRow& row : report.rows)
         {
             std::size_t expected = 0;
-            for (const DeviceKey& device : answer.value().node_devices)
+            for (const PlannedExecutor& device : answer.value().node_devices)
                 expected += device == row.device ? 1 : 0;
             EXPECT_EQ(row.nodes, expected);
         }

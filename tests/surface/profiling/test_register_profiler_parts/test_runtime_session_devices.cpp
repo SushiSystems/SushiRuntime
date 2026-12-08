@@ -41,7 +41,6 @@
 #include <SushiProfiler/record/run_record.hpp>
 
 #include <SushiRuntime/profiling/device_track_name.hpp>
-#include <SushiRuntime/sushiruntime.hpp>
 
 #include "support/runtime_environment.hpp"
 #include "support/shared_memory_devices.hpp"

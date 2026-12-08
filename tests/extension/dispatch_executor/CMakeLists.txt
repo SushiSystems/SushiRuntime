@@ -9,6 +9,7 @@ sushiruntime_add_module_tests(
         compile_dispatch_executor.cpp
         compile_dispatch_executor_log_category.cpp
         compile_dispatch_job.cpp
+        compile_dispatch_run.cpp
         compile_dispatch_recorder.cpp
         compile_dispatch_settler.cpp
         compile_held_tasks.cpp

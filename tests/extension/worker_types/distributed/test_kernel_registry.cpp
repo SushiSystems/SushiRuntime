@@ -23,10 +23,12 @@
 
 /**
  * @file test_kernel_registry.cpp
- * @brief Tests KernelRegistry: sealing and the refusal of an empty kernel.
+ * @brief Tests KernelRegistry: sealing, the refusal of an empty kernel and its part kernels.
  * @see tests/extension/worker_types/README.md
  * @author Mustafa Garip
  */
+
+#include <cstdint>
 
 #include <gtest/gtest.h>
 #include <sycl/sycl.hpp>
@@ -37,6 +39,8 @@
 #include <SushiRuntime/core/sushi_ptr.hpp>
 #include <SushiRuntime/distributed/buffer_view.hpp>
 #include <SushiRuntime/distributed/kernel_registry.hpp>
+#include <SushiRuntime/handle/bound_operands.hpp>
+#include <SushiRuntime/machine/split_part.hpp>
 
 using namespace SushiRuntime;
 using namespace SushiRuntime::Distributed;
@@ -92,4 +96,21 @@ TEST(Medium_KernelRegistryDeathTest, EmptyKernelStopsTheRegistration)
     kernels->seal();
     EXPECT_DEATH(kernels->register_kernel(operation, KernelRegistry::Kernel()),
                  "the kernel of operation 23 is empty");
+}
+
+/** @brief Tests that a part kernel is held apart from the whole kernels and a sealed registry stops one. */
+TEST(Medium_KernelRegistryDeathTest, SealedRegistryStopsAPartKernelRegistration)
+{
+    const OperationID part(31);
+    const sushi_ptr<KernelRegistry> kernels = make_sushi<KernelRegistry>();
+    kernels->register_part_kernel(part, [](const SplitPart&, span<const std::uint64_t>, sycl::queue&,
+                                           span<const sycl::event>, BoundOperands) { return sycl::event{}; });
+
+    EXPECT_TRUE(kernels->has_part_kernel(part));
+    EXPECT_FALSE(kernels->has_part_kernel(OperationID(32)));
+    kernels->seal();
+    EXPECT_DEATH(kernels->register_part_kernel(OperationID(32), [](const SplitPart&, span<const std::uint64_t>,
+                                                                   sycl::queue&, span<const sycl::event>,
+                                                                   BoundOperands) { return sycl::event{}; }),
+                 "the registry is sealed");
 }

@@ -30,7 +30,9 @@
 
 #include <SushiRuntime/partition_session/live_plan_source.hpp>
 
+#include <optional>
 #include <utility>
+#include <vector>
 
 #include <SushiRuntime/core/assert.hpp>
 #include <SushiRuntime/partitioning/problem_hash.hpp>
@@ -40,8 +42,8 @@ namespace SushiRuntime
     namespace Internal::Coherence
     {
         LivePlanSource::LivePlanSource(std::shared_ptr<ProfileStore> profiles, PartitionerFactories partitioners,
-                                       double margin)
-            : profiles_(std::move(profiles)), partitioners_(std::move(partitioners)), margin_(margin)
+                                       double margin, WorkSharing sharing)
+            : profiles_(std::move(profiles)), partitioners_(std::move(partitioners)), margin_(margin), sharing_(sharing)
         {
             SR_VERIFY(profiles_ != nullptr && profiles_->model() != nullptr,
                       "LivePlanSource: pass a profile store that holds a model.");
@@ -54,7 +56,7 @@ namespace SushiRuntime
             if (model == model_ && scheduler_ != nullptr)
                 return;
             model_ = std::move(model);
-            scheduler_ = partitioners_.scheduler(model_);
+            scheduler_ = partitioners_.scheduler(model_, sharing_);
         }
 
         Result<PartitionPlan> LivePlanSource::first(PartitionProblem problem)
@@ -71,8 +73,17 @@ namespace SushiRuntime
         HorizonOutcome LivePlanSource::horizon(const PartitionPlan& in_force, const PartitionReport& judged,
                                                const std::vector<DispatchObservation>& observed, std::uint64_t)
         {
+            std::vector<PartTiming> parts;
+            for (const DispatchObservation& observation : observed)
+            {
+                if (!observation.is_part)
+                    continue;
+                const std::optional<double> modelled = profiles_->dispatch_seconds(observation.device, observation.cost);
+                if (modelled)
+                    parts.push_back(PartTiming{*modelled, observation.seconds});
+            }
             refresh(profiles_->fold(observed));
-            const RebalanceAction action = decide_rebalance(judged, margin_, state_);
+            const RebalanceAction action = decide_rebalance(judged, margin_, state_, parts);
             switch (action)
             {
                 case RebalanceAction::Keep:
@@ -92,7 +103,7 @@ namespace SushiRuntime
                     if (!partitioners_.floor)
                         return HorizonOutcome{};
                     Result<PartitionAssignment, PartitionRefusal> floor =
-                        partitioners_.floor(model_)->partition(in_force.problem);
+                        partitioners_.floor(model_, sharing_)->partition(in_force.problem);
                     if (!floor)
                         return HorizonOutcome{};
                     replaced_ = in_force;

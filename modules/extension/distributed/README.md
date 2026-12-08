@@ -120,7 +120,7 @@ new master, binds it to `RuntimeContext::offload_sink()` and calls
 DistributedCoordinator::start(). Only when that returns `TransportStatus::Ok` does it stop and remove the
 coordinator the runtime held before, set the retire observer and install the new coordinator.
 start() starts the transport, then the monitor, and logs
-`distributed master listening on 127.0.0.1:7000, protocol v5, authentication off`. The endpoint is
+`distributed master listening on 127.0.0.1:7000, protocol v6, authentication off`. The endpoint is
 the message of the `TransportResult` the transport's `start()` returned: the bound `address:port`
 for TCP, so a bind to port 0 shows the port the OS chose, and `in-process` for a fabric.
 
@@ -341,7 +341,7 @@ decodes the payload and calls a member; a payload that does not decode closes th
 | `HELLO` | draws a nonce, `accept_hello()`, sends `CHALLENGE` with the session id; from a worker that is already registered it sends `WELCOME` again and changes nothing else |
 | `PROOF` | `accept_proof()`; sends `WELCOME`, logs the registration with what `WorkerDirectory::identity()` returns (name, endpoint, the build id of `HELLO`) and offers every held node again (`HeldNodes::take_all()`, `reoffer_nodes()`), or sends `REJECT`, counts `handshake_rejected_auth` and closes the peer |
 | `TASK_ACCEPTED` | `PendingTasks::acknowledge()` |
-| `TASK_RESULT` | `PendingTasks::take()`; nothing more when the task is not pending. Otherwise `sink.complete_remote()` when the status is `Succeeded` and `BufferExchange::finish_task()` says every output arrived whole, `resubmit_tasks()` when not; then every held node is offered again |
+| `TASK_RESULT` | `PendingTasks::take()`; nothing more when the task is not pending. Otherwise `sink.complete_remote()` when the status is `Succeeded` and `BufferExchange::finish_task()` says every output arrived whole, `resubmit_tasks()` when not; then every held node is offered again. A part's task ends through its `PartEnd`: `complete()` on a whole result; otherwise `resubmit_tasks()` reruns it here, after `WorkerDirectory::refuse_parts()` when the status is `PartUnsupported` |
 | `BUFFER_REQUEST` | `send_stream()` with the source `BufferExchange::serve_pull()` makes |
 | `BUFFER_CHUNK` | `PendingTasks::expects_output()`, then `BufferExchange::apply_output_chunk()`; a chunk the first check refuses counts as a stale writeback |
 | `BUFFER_ABORT` | forgets the transfer progress of a task that is still pending on that worker |

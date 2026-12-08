@@ -7,8 +7,11 @@ sushiruntime_add_module_tests(
     MODULE api
     SOURCES
         compile_api_log_category.cpp
+        compile_sushiruntime.cpp
+        compile_sushiruntime_testing.cpp
         data/test_buffer.cpp
         data/test_buffer_storage.cpp
+        data/test_device_index.cpp
         data/test_planned_storage.cpp
         data/test_request_checks.cpp
         data/test_residency.cpp
@@ -19,6 +22,7 @@ sushiruntime_add_module_tests(
         detail/compile_node_description.cpp
         detail/compile_node_spec.cpp
         detail/compile_plan.cpp
+        detail/compile_recorded_nodes.cpp
         detail/compile_step_machinery.cpp
         detail/test_assertion_logging.cpp
         detail/test_bound_pointers.cpp
@@ -49,6 +53,7 @@ sushiruntime_add_module_tests(
         graph/plumbing/test_builder_surface.cpp
         graph/plumbing/test_plan_cache/test_plan_cache.cpp
         graph/plumbing/test_plan_cache/test_copy_plan_replay.cpp
+        graph/plumbing/test_plan_cache/test_plan_reuse.cpp
         graph/plumbing/test_region_composer/test_region_composer.cpp
         graph/plumbing/test_region_composer/test_cross_vendor_copy.cpp
         graph/plumbing/test_region_composer/test_copy_plan_replay.cpp
@@ -98,6 +103,7 @@ sushiruntime_add_module_tests(
     BENCHMARK_SOURCES
         graph/benchmark_dynamic_graph.cpp
         graph/benchmark_graph.cpp
+        graph/benchmark_plan_cycle.cpp
     DEVICE_SOURCES
         data/test_buffer.cpp
         data/test_state.cpp
@@ -114,9 +120,11 @@ sushiruntime_add_module_tests(
         detail/test_node_stamp.cpp
         graph/benchmark_dynamic_graph.cpp
         graph/benchmark_graph.cpp
+        graph/benchmark_plan_cycle.cpp
         graph/plumbing/test_builder_surface.cpp
         graph/plumbing/test_plan_cache/test_plan_cache.cpp
         graph/plumbing/test_plan_cache/test_copy_plan_replay.cpp
+        graph/plumbing/test_plan_cache/test_plan_reuse.cpp
         graph/plumbing/test_region_composer/test_cross_vendor_copy.cpp
         graph/plumbing/test_region_composer/test_copy_plan_replay.cpp
         graph/plumbing/test_region_composer/test_graph_partition.cpp

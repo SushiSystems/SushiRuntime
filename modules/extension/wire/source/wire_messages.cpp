@@ -30,6 +30,9 @@
 
 #include <SushiRuntime/wire/wire_messages.hpp>
 
+#include <utility>
+#include <vector>
+
 namespace SushiRuntime::Distributed::Wire
 {
     namespace
@@ -70,8 +73,79 @@ namespace SushiRuntime::Distributed::Wire
             return handle;
         }
 
-        /** @brief Holds the smallest encoded size of one device: kind, empty name, memory. */
-        constexpr std::size_t K_DEVICE_MIN_BYTES = 11;
+        /** @brief Holds the encoded size of a device key: backend, id kind, sixteen id bytes, ordinal. */
+        constexpr std::size_t K_DEVICE_KEY_BYTES = 22;
+
+        /** @brief Holds the smallest encoded size of a device profile: four numbers, an empty list, no power. */
+        constexpr std::size_t K_DEVICE_PROFILE_MIN_BYTES = 37;
+
+        /** @brief Holds the smallest encoded size of one device: kind, empty name, memory, key, profile. */
+        constexpr std::size_t K_DEVICE_MIN_BYTES = 11 + K_DEVICE_KEY_BYTES + K_DEVICE_PROFILE_MIN_BYTES;
+
+        /** @brief Holds the encoded size of one throughput: kind, rate. */
+        constexpr std::size_t K_THROUGHPUT_BYTES = 12;
+
+        /** @brief Appends a device key: backend, id kind, the sixteen id bytes, ordinal. */
+        void put_device_key(FieldWriter& writer, const DeviceKey& key)
+        {
+            writer.put_enum(key.backend);
+            writer.put_enum(key.id_kind);
+            for (const std::uint8_t byte : key.hardware_id)
+                writer.put_u8(byte);
+            writer.put_u32(key.ordinal);
+        }
+
+        /** @brief Reads a device key written by put_device_key(). */
+        DeviceKey read_device_key(FieldReader& reader) noexcept
+        {
+            DeviceKey key;
+            key.backend = reader.read_enum(DeviceBackend::Host, DeviceBackend::OpenCL);
+            key.id_kind = reader.read_enum(HardwareIDKind::None, HardwareIDKind::PCIAddress);
+            for (std::uint8_t& byte : key.hardware_id)
+                byte = reader.read_u8();
+            key.ordinal = reader.read_u32();
+            return key;
+        }
+
+        /** @brief Appends a device profile: the four numbers, the throughputs behind their count, the power. */
+        void put_device_profile(FieldWriter& writer, const HelloDeviceProfile& profile)
+        {
+            writer.put_u64(profile.capacity_bytes);
+            writer.put_u64(profile.reserve_bytes);
+            writer.put_f64(profile.memory_bandwidth);
+            writer.put_f64(profile.base_throughput);
+            writer.put_count(profile.throughputs.size());
+            for (const HelloThroughput& throughput : profile.throughputs)
+            {
+                writer.put_u32(throughput.kind);
+                writer.put_f64(throughput.operations_per_second);
+            }
+            writer.put_bool(profile.power_watts.has_value());
+            if (profile.power_watts)
+                writer.put_f64(*profile.power_watts);
+        }
+
+        /** @brief Reads a device profile; a number that is not finite or is negative fails with OutOfRange. */
+        HelloDeviceProfile read_device_profile(FieldReader& reader)
+        {
+            HelloDeviceProfile profile;
+            profile.capacity_bytes = reader.read_u64();
+            profile.reserve_bytes = reader.read_u64();
+            profile.memory_bandwidth = reader.read_f64_at_least_zero();
+            profile.base_throughput = reader.read_f64_at_least_zero();
+            const std::uint32_t count = reader.read_count(K_THROUGHPUT_BYTES);
+            profile.throughputs.reserve(count);
+            for (std::uint32_t index = 0; index < count; ++index)
+            {
+                HelloThroughput throughput;
+                throughput.kind = reader.read_u32();
+                throughput.operations_per_second = reader.read_f64_at_least_zero();
+                profile.throughputs.push_back(throughput);
+            }
+            if (reader.read_bool())
+                profile.power_watts = reader.read_f64_at_least_zero();
+            return profile;
+        }
 
         /** @brief Holds the smallest encoded size of one label: two empty strings. */
         constexpr std::size_t K_LABEL_MIN_BYTES = 4;
@@ -85,6 +159,8 @@ namespace SushiRuntime::Distributed::Wire
                 writer.put_enum(device.kind);
                 writer.put_string(device.name);
                 writer.put_u64(device.memory_bytes);
+                put_device_key(writer, device.key);
+                put_device_profile(writer, device.profile);
             }
         }
 
@@ -100,7 +176,9 @@ namespace SushiRuntime::Distributed::Wire
                 device.kind = reader.read_enum(DeviceKind::CPU, DeviceKind::Other);
                 device.name = reader.read_string();
                 device.memory_bytes = reader.read_u64();
-                out.push_back(device);
+                device.key = read_device_key(reader);
+                device.profile = read_device_profile(reader);
+                out.push_back(std::move(device));
             }
         }
 
@@ -148,7 +226,78 @@ namespace SushiRuntime::Distributed::Wire
                 out.push_back(read_handle(reader));
         }
 
+        /** @brief Appends the part outputs: a count, then each position and its runs. */
+        void put_part_outputs(FieldWriter& writer, const std::vector<PartOutput>& outputs)
+        {
+            writer.put_count(outputs.size());
+            for (const PartOutput& output : outputs)
+            {
+                writer.put_u32(output.position);
+                writer.put_u64(output.runs.start);
+                writer.put_u64(output.runs.run_length);
+                writer.put_u64(output.runs.run_stride);
+                writer.put_u64(output.runs.run_count);
+            }
+        }
+
+        /** @brief Reads the part outputs put_part_outputs() wrote. */
+        void read_part_outputs(FieldReader& reader, std::vector<PartOutput>& out)
+        {
+            const std::uint32_t count = reader.read_count(K_PART_OUTPUT_BYTES);
+            out.clear();
+            out.reserve(count);
+            for (std::uint32_t index = 0; index < count; ++index)
+            {
+                PartOutput output;
+                output.position = reader.read_u32();
+                output.runs.start = reader.read_u64();
+                output.runs.run_length = reader.read_u64();
+                output.runs.run_stride = reader.read_u64();
+                output.runs.run_count = reader.read_u64();
+                out.push_back(output);
+            }
+        }
+
+        /**
+         * @brief Returns whether the part outputs of @p message agree with its outputs: none for a whole task, one
+         *        per output for a part, each at a distinct operand position, each run set inside its output.
+         */
+        [[nodiscard]] bool part_outputs_fit(const TaskDispatchMessage& message)
+        {
+            if (message.runs_whole())
+                return message.part_outputs.empty();
+            if (message.part_outputs.size() != message.outputs.size())
+                return false;
+            const std::size_t operands = message.inputs.size() + message.outputs.size();
+            std::vector<bool> taken(operands, false);
+            for (std::size_t index = 0; index < message.part_outputs.size(); ++index)
+            {
+                const PartOutput& output = message.part_outputs[index];
+                if (output.position >= operands || taken[output.position] ||
+                    !runs_fit(output.runs, message.outputs[index].size_bytes))
+                    return false;
+                taken[output.position] = true;
+            }
+            return true;
+        }
     } // namespace
+
+    bool runs_fit(const ByteRuns& runs, std::uint64_t size_bytes) noexcept
+    {
+        if (runs.run_count == 0)
+            return true;
+        if (runs.run_count > K_MAX_PART_RUNS || runs.run_length == 0 || runs.run_length > size_bytes ||
+            runs.start > size_bytes)
+            return false;
+        if (runs.run_count > 1 && runs.run_stride < runs.run_length)
+            return false;
+        // The last run's start is checked against the size before it is added to, so nothing overflows.
+        const std::uint64_t steps = runs.run_count - 1;
+        if (steps != 0 && runs.run_stride > (size_bytes - runs.start) / steps)
+            return false;
+        const std::uint64_t last_start = runs.start + steps * runs.run_stride;
+        return last_start <= size_bytes - runs.run_length;
+    }
 
     CodecStatus HelloMessage::encode(std::vector<std::byte>& out) const
     {
@@ -283,19 +432,22 @@ namespace SushiRuntime::Distributed::Wire
 
     CodecStatus TaskDispatchMessage::encode(std::vector<std::byte>& out) const
     {
-        if (name.size() > K_MAX_DISPATCH_NAME_BYTES || parameter_count > parameters.size())
+        if (name.size() > K_MAX_DISPATCH_NAME_BYTES || parameters.size() > parameter_limit())
             return CodecStatus::TooLong;
 
         FieldWriter writer(out);
         writer.put_u64(task_id);
         writer.put_u32(operation.value);
         writer.put_string(name);
-        writer.put_u8(parameter_count);
-        for (std::size_t index = 0; index < parameter_count; ++index)
-            writer.put_u64(parameters[index]);
+        writer.put_u8(static_cast<std::uint8_t>(parameters.size()));
+        for (const std::uint64_t parameter : parameters)
+            writer.put_u64(parameter);
         put_handles(writer, inputs);
         put_handles(writer, outputs);
         writer.put_u32(device_index);
+        writer.put_u64(part_first);
+        writer.put_u64(part_last);
+        put_part_outputs(writer, part_outputs);
         return writer.status();
     }
 
@@ -306,14 +458,23 @@ namespace SushiRuntime::Distributed::Wire
         out.task_id = reader.read_u64();
         out.operation = OperationID(reader.read_u32());
         out.name.assign(reader.read_string());
-        out.parameters.fill(0);
-        out.parameter_count =
-            reader.read_u8_at_most(static_cast<std::uint8_t>(K_MAX_DISPATCH_PARAMETERS));
-        for (std::size_t index = 0; index < out.parameter_count; ++index)
-            out.parameters[index] = reader.read_u64();
+        const std::size_t count_at = payload.size() - reader.remaining();
+        const std::uint8_t count =
+            reader.read_u8_at_most(static_cast<std::uint8_t>(K_MAX_PART_DISPATCH_PARAMETERS));
+        out.parameters.clear();
+        for (std::size_t index = 0; index < count; ++index)
+            out.parameters.push_back(reader.read_u64());
         read_handles(reader, out.inputs);
         read_handles(reader, out.outputs);
         out.device_index = reader.read_u32();
+        out.part_first = reader.read_u64();
+        out.part_last = reader.read_u64();
+        if (reader.ok() && out.parameters.size() > out.parameter_limit())
+            reader.fail(CodecStatus::OutOfRange, count_at);
+        const std::size_t outputs_at = payload.size() - reader.remaining();
+        read_part_outputs(reader, out.part_outputs);
+        if (reader.ok() && !part_outputs_fit(out))
+            reader.fail(CodecStatus::OutOfRange, outputs_at);
         return reader.finish();
     }
 
@@ -347,7 +508,7 @@ namespace SushiRuntime::Distributed::Wire
         FieldReader reader(payload);
         out.task_id = reader.read_u64();
         out.status =
-            reader.read_enum(TaskResultStatus::Succeeded, TaskResultStatus::ShuttingDown);
+            reader.read_enum(TaskResultStatus::Succeeded, TaskResultStatus::PartUnsupported);
         read_handles(reader, out.outputs);
         return reader.finish();
     }

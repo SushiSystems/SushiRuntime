@@ -50,6 +50,8 @@
 #include <SushiRuntime/device/integrated_device.hpp>
 #include <SushiRuntime/execution/execution_log_category.hpp>
 #include <SushiRuntime/execution/offload_host.hpp>
+#include <SushiRuntime/execution/part_kernel_host.hpp>
+#include <SushiRuntime/execution/remote_part_host.hpp>
 #include <SushiRuntime/execution/scheduler_execution_engine.hpp>
 #include <SushiRuntime/log/logger.hpp>
 #include <SushiRuntime/machine/device_description.hpp>
@@ -64,11 +66,17 @@
 #include <SushiRuntime/memory/usm_allocator.hpp>
 #include <SushiRuntime/memory/usm_source.hpp>
 #include <SushiRuntime/observability/transfer_counters.hpp>
+#include <SushiRuntime/device_profile/cost_model.hpp>
+#include <SushiRuntime/device_profile/device_profile_set.hpp>
+#include <SushiRuntime/partition_session/partition_sessions.hpp>
 #include <SushiRuntime/partition_session/transfer_path_tally.hpp>
+#include <SushiRuntime/partitioning/split_objective.hpp>
 #include <SushiRuntime/placement/placement_rules.hpp>
 #include <SushiRuntime/sycl/error_translation.hpp>
 #include <SushiRuntime/task/offload_coordinator.hpp>
+#include <SushiRuntime/machine/part_kernels.hpp>
 #include <SushiRuntime/task/refusing_offload_sink.hpp>
+#include <SushiRuntime/task/remote_part_runner.hpp>
 #include <SushiRuntime/topology/host_topology.hpp>
 #include <SushiRuntime/topology/hw_discovery.hpp>
 #include <SushiRuntime/topology/hwloc_topology_provider.hpp>
@@ -80,6 +88,7 @@
 #include "runtime_coherence_parts.hpp"
 #include "runtime_handle_parts.hpp"
 #include "runtime_memory_spaces.hpp"
+#include "runtime_profile_measurement.hpp"
 #include "runtime_transfer_cost.hpp"
 
 namespace SushiRuntime
@@ -356,6 +365,18 @@ namespace SushiRuntime
             /** @brief The sink a context with no OffloadHost hands out; it refuses every node. */
             Internal::Graph::RefusingOffloadSink refusing_sink;
 
+            /** @brief Installed part kernels, co-owned; null when there are none. */
+            std::shared_ptr<const PartKernels> part_kernels;
+
+            /** @brief The engine as a PartKernelHost, set at create; null for an engine that runs no split node. */
+            PartKernelHost* part_kernel_host = nullptr;
+
+            /** @brief Installed runner of workers' parts, co-owned; null when there is none. */
+            std::shared_ptr<Internal::Graph::RemotePartRunner> remote_parts;
+
+            /** @brief The engine as a RemotePartHost, set at create; null for an engine that runs no split node. */
+            RemotePartHost* remote_part_host = nullptr;
+
             /**
              * @brief Fills a record from the one in force, one generation above it, and
              *        publishes it.
@@ -449,6 +470,8 @@ namespace SushiRuntime
                 // The engine reads the context while it is built, so impl_ is complete first.
                 auto engine = std::make_unique<SchedulerExecutionEngine>(*context);
                 context->impl_->offload_host = engine.get();
+                context->impl_->part_kernel_host = engine.get();
+                context->impl_->remote_part_host = engine.get();
                 context->impl_->engine = std::move(engine);
             });
             if (!built)
@@ -568,6 +591,23 @@ namespace SushiRuntime
             return *impl_->coherence->partitioning;
         }
 
+        void RuntimeContext::set_work_sharing(WorkSharing sharing)
+        {
+            Coherence::PartitionSessions& sessions = partitioning();
+            if (sharing != WorkSharing::Off && sessions.profiles().model() == nullptr)
+            {
+                Result<Coherence::DeviceProfileSet> measured = measure_runtime_profiles(
+                    impl_->devices, impl_->coherence->spaces.views, impl_->coherence->paths.views);
+                if (measured)
+                    sessions.profiles().seed(std::make_shared<const Coherence::CostModel>(std::move(measured.value())));
+                else
+                    SR_LOG_WARN(K_EXECUTION_LOG_CATEGORY,
+                                "Work sharing is on, but measuring the devices failed: {}; every node runs whole.",
+                                measured.error().message);
+            }
+            sessions.set_sharing(sharing);
+        }
+
         void RuntimeContext::install_transfer_observer(std::shared_ptr<SushiRuntime::TransferObserver> observer)
         {
             impl_->coherence->path_tally->set_next(std::move(observer));
@@ -662,9 +702,11 @@ namespace SushiRuntime
 
         bool RuntimeContext::wants_device_timing() const noexcept
         {
-            // A partitioned plan is timed while a profile file takes what its runs measure.
+            // A partitioned plan is timed while a profile file or the live profile store takes what its runs measure.
+            const Coherence::PartitionSessions& sessions = *impl_->coherence->partitioning;
             const bool measures_partition =
-                !impl_->settings.device_profile_file.empty() && impl_->coherence->partitioning->has_partitioned();
+                sessions.has_partitioned() &&
+                (!impl_->settings.device_profile_file.empty() || sessions.sharing() != WorkSharing::Off);
             return measures_partition || impl_->observers.wants_device_timing();
         }
 
@@ -683,6 +725,31 @@ namespace SushiRuntime
             if (impl_->offload_host == nullptr)
                 return impl_->refusing_sink;
             return impl_->offload_host->offload_sink();
+        }
+
+        void RuntimeContext::install_part_kernels(std::shared_ptr<const PartKernels> kernels)
+        {
+            SR_VERIFY(impl_->engine != nullptr,
+                      "ExecutionEngine is not initialized: the context is still being built.");
+            // The engine holds the new address before the replaced kernels are released.
+            if (impl_->part_kernel_host != nullptr)
+                impl_->part_kernel_host->install_part_kernels(kernels.get());
+            impl_->part_kernels = std::move(kernels);
+        }
+
+        void RuntimeContext::install_remote_parts(std::shared_ptr<Internal::Graph::RemotePartRunner> runner)
+        {
+            SR_VERIFY(impl_->engine != nullptr,
+                      "ExecutionEngine is not initialized: the context is still being built.");
+            // The engine holds the new address before the replaced runner is released.
+            if (impl_->remote_part_host != nullptr)
+                impl_->remote_part_host->install_remote_parts(runner.get());
+            impl_->remote_parts = std::move(runner);
+        }
+
+        const PartKernels* RuntimeContext::part_kernels() const noexcept
+        {
+            return impl_->part_kernels.get();
         }
 
         bool RuntimeContext::set_placement_rules(std::shared_ptr<const PlacementRules> rules)

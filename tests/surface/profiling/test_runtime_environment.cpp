@@ -42,7 +42,6 @@
 
 #include <SushiRuntime/profiling/in_memory_profiled_runtime.hpp>
 #include <SushiRuntime/profiling/register_profiler_parts.hpp>
-#include <SushiRuntime/sushiruntime.hpp>
 
 #include "support/host_runtime.hpp"
 

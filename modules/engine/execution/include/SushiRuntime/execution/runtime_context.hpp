@@ -33,6 +33,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 #include <SushiRuntime/coherence/eviction_policy.hpp>
@@ -42,6 +43,7 @@
 #include <SushiRuntime/core/export.hpp>
 #include <SushiRuntime/core/result.hpp>
 #include <SushiRuntime/core/sushi_ptr.hpp>
+#include <SushiRuntime/core/work_sharing.hpp>
 #include <SushiRuntime/device/device_queue_set.hpp>
 #include <SushiRuntime/execution/execution_engine.hpp>
 #include <SushiRuntime/execution/run_observer_registry.hpp>
@@ -68,7 +70,8 @@ namespace SushiRuntime
     class PlacementRules;
     struct NodeFacts;
 
-    namespace Internal::Graph { class OffloadCoordinator; class OffloadSink; }
+    namespace Internal::Graph { class OffloadCoordinator; class OffloadSink; class RemotePartRunner; }
+    class PartKernels;
     namespace Internal::Coherence { class TransferPath; class PartitionSessions; }
 
     namespace Internal::Execution
@@ -202,10 +205,19 @@ namespace SushiRuntime
                 /**
                  * @brief Returns the registry that opens each graph's partition session and holds the profiles they share.
                  *
-                 * It plans live when create() loaded a device profile file.
+                 * It plans live when set_work_sharing() turned sharing on and it holds profiles.
                  * @see modules/engine/partition_session/README.md
                  */
                 [[nodiscard]] Internal::Coherence::PartitionSessions& partitioning() noexcept;
+
+                /**
+                 * @brief Sets what a live partition minimises; Off runs every node whole.
+                 *
+                 * Turning sharing on with no profiles measures the devices with the runtime's probe kernels
+                 * and seeds the profile store; a failed measurement is logged and leaves every node whole.
+                 * @pre No graph of this runtime has recorded a run yet.
+                 */
+                void set_work_sharing(WorkSharing sharing);
 
                 /**
                  * @brief Installs the observer every transfer path reports its copies to; null removes it.
@@ -279,6 +291,26 @@ namespace SushiRuntime
                  * start that fails leaves the installed one in place.
                  */
                 [[nodiscard]] Internal::Graph::OffloadSink& offload_sink();
+
+                /**
+                 * @brief Installs the part kernels the parts of a split node run through, and co-owns them.
+                 * @pre No run is in flight.
+                 * @param kernels Null removes the installed ones; a context starts with none, and a
+                 *        split node then fails its run.
+                 * @see modules/engine/execution/README.md
+                 */
+                void install_part_kernels(std::shared_ptr<const PartKernels> kernels);
+
+                /** @brief Returns the installed part kernels, or nullptr for none. */
+                [[nodiscard]] const PartKernels* part_kernels() const noexcept;
+
+                /**
+                 * @brief Installs the runner of the parts placed on workers' devices, and co-owns it.
+                 * @pre No run is in flight.
+                 * @param runner Null removes the installed one; a part placed on a worker is then refused.
+                 * @see modules/engine/execution/README.md
+                 */
+                void install_remote_parts(std::shared_ptr<Internal::Graph::RemotePartRunner> runner);
 
                 /**
                  * @brief Adds an observer that receives every finished run; a run is timed while one is added.

@@ -40,8 +40,10 @@
 #include <gtest/gtest.h>
 #include <sycl/sycl.hpp>
 
-#include <SushiRuntime/sushiruntime.hpp>
-#include <SushiRuntime/api/fluent.hpp>
+#include <SushiRuntime/api/graph/graph.hpp>
+#include <SushiRuntime/api/runtime/runtime.hpp>
+#include <SushiRuntime/api/runtime/runtime_config.hpp>
+#include <SushiRuntime/report/run_report.hpp>
 #include <SushiRuntime/api/graph/access.hpp>
 #include <SushiRuntime/api/graph/node_options.hpp>
 #include <SushiRuntime/api/graph/recorder.hpp>

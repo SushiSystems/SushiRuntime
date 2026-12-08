@@ -373,6 +373,7 @@ namespace SushiRuntime
         {
             SR_ZONE_FINE(impl_->context.profile_collector(), "run.collect");
             fill_observation(graph, observation);
+            graph.part_records = impl_->scheduler.take_part_records();
         }
 
         /**
@@ -436,6 +437,17 @@ namespace SushiRuntime
         Internal::Graph::OffloadSink& SchedulerExecutionEngine::offload_sink() noexcept
         {
             return impl_->scheduler;
+        }
+
+        void SchedulerExecutionEngine::install_part_kernels(const PartKernels* kernels) noexcept
+        {
+            impl_->scheduler.set_part_kernels(kernels);
+        }
+
+        /** @brief Forwards to the scheduler's set_remote_part_runner(). */
+        void SchedulerExecutionEngine::install_remote_parts(Internal::Graph::RemotePartRunner* runner)
+        {
+            impl_->scheduler.set_remote_part_runner(runner);
         }
 
         /**
@@ -512,6 +524,7 @@ namespace SushiRuntime
                                 fill_observation(*plan, observation);
                             else
                                 clear_observation(*plan, observation);
+                            plan->part_records = sched_ptr->take_part_records();
                             impl->context.notify_run(observation);
                         }
 

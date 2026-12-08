@@ -128,7 +128,7 @@ changed, the placement changed, or the plan was marked for a rebuild.
 ### Friends
 
 Runtime constructs a Graph. StepDriver\<Graph> reads the plan and calls the private members named
-in the step_driver.hpp section. The two test seams read compiled_plan(). Region and DynamicGraph are not
+in the step_driver.hpp section. The three test seams read compiled_plan(); `PlanLabelsTestAccess` checks that a plan kept after clear() holds no label pointer. Region and DynamicGraph are not
 friends: a Region owns its own Recorder, and DynamicGraph reads a region through
 Region::recorder().
 
@@ -214,10 +214,12 @@ again, which the owner guarantees by rebuilding whenever generation() changed.
 clear() may be called with a rule scope open, which is how an extension that extend() handed the
 recorder reaches it. The scope stays open, and the next node recorded inside it starts a new rule.
 
-Graph::clear() calls it and PlanCache::discard(), which frees the compiled plan and forgets the
-registration of every rule, so rule_registration() answers `K_NO_REGISTRATION` until the next
-build. The plan holds a copy of every task body, so the free also releases every operand and
-scratch block a body captured: a graph cleared to drop its recording holds none of it. The
+Graph::clear() calls it and PlanCache::discard(), which frees the work of every node of the
+compiled plan and forgets the registration of every rule, so rule_registration() answers
+`K_NO_REGISTRATION` until the next build. Each node held a copy of its task body, so the free
+releases every operand and scratch block a body captured: a graph cleared to drop its recording
+holds none of it. The emptied plan stays as a candidate: the next run compares the new recording
+with its shape and, when they are equal, gives its nodes the new work instead of compiling. The
 precondition is the recorder's: no step is pending. The compile count, the
 hooks and the recorder's generation stay. Region::clear() calls it through recorder(), which lists
 the region as written to; the region's part of the composed plan is freed by the next run's
@@ -314,9 +316,11 @@ static graph and a region are replayed by the same code. The visitor reports eac
 position of its rule, once it is added; PlanCache uses it to read back the registration index of
 each rule, and the composer to remember a node of each rule.
 
-RecorderReplay is the Recorder's one friend. It is the one place that reads the recorded
-descriptions and names the engine's TaskGraph, and it is not installed: every recorded node is one
-the public members recorded, and each adds exactly one node to the backing graph.
+RecorderReplay and RecorderShape (`source/recorder_shape.hpp`) are not friends of the Recorder.
+Both read the recorded descriptions, the rule names and the runtime through recorded_nodes(), a
+read-only `Detail::RecordedNodes` view valid until the recorder is cleared or moved. RecorderReplay
+is the one place that names the engine's TaskGraph, and neither is installed: every recorded node
+is one the public members recorded, and each adds exactly one node to the backing graph.
 
 ### record
 
@@ -403,7 +407,7 @@ nothing.
 | `operation` | The `operation` of the node's row in the `NodeTable`, and the engine's metadata of the node | No operation |
 | `origin` | The `origin` of the node's row in the `NodeTable` and `PlanNode::origin`; the device source writes it as the span attribute `origin` | Empty: the spans carry no `origin` |
 | `cost` | An `std::optional<NodeCost>` in the node's metadata, `PlanNode::cost` and the node's row in the `NodeTable`; the device source writes it as the span attributes `flops` (the operations), `bytes` (read and written together), `read_bytes`, `written_bytes`, `operation_kind` and `dtype` | Absent: the spans carry none of them. A stated zero is written as zero |
-| `split` | A `std::shared_ptr<const NodeSplit>` the node shares with the caller: the axis, its extent, the regions each part reads and writes, the slice kernel each part runs and the optional combine; a split without regions is refused with `InvalidArgument`. `PlanNode::splittable` reports it. The runtime decides how many parts and where each runs | Null: the node runs whole and carries one null pointer |
+| `split` | A `std::shared_ptr<const NodeSplit>` the node shares with the caller, all data: the axis, its extent, an `OperandMap` per operand read and written, the registered operation that runs a part and its parameters, the grain, the `PartCost` and the `SplitJoin`; a split with no operation or no written operand is refused with `InvalidArgument`. An equal split keeps a plan. `PlanNode::splittable` reports it. The runtime decides how many parts and where each runs | Null: the node runs whole and carries one null pointer |
 | `parameters` | The engine's metadata of the node | No parameter |
 | `placement_class` | The engine's metadata of the node, and `PlanNode::placement_class` | No class |
 | `placement_key` | The engine's metadata of the node, and `PlanNode::placement_key` | No key; 0 is a key |
@@ -448,8 +452,9 @@ pointer table the node being dispatched on this thread bound on its device: one 
 given to task(access, handles, body), in that order. `at<T>(position)` hands out one as a `T*` when
 the element type fits the buffer's layout and says why when it does not, so a body asking for a
 `double*` over a buffer of `float` is refused here and not at a kernel. The view is valid only during
-the body, and empty outside one. It is the one view of the table: the capture launches and the split
-slices read the same thread-local scope (`modules/engine/task/README.md`).
+the body, and empty outside one. It is the one view of the table: the capture launches read the
+thread-local scope (`modules/engine/task/README.md`), and a part kernel of a split receives the same
+view as its `BoundOperands` argument.
 
 ## dynamic_graph.hpp
 

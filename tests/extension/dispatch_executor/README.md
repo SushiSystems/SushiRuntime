@@ -14,7 +14,7 @@ contexts are the boundary checks of `Medium_DispatchExecutorTest` in
 ## compile_*.cpp
 
 Each `compile_<header>.cpp` compiles one header of the module on its own, so the header carries every
-include it needs: `dispatch_executor`, `dispatch_executor_log_category`, `dispatch_job`,
+include it needs: `dispatch_executor`, `dispatch_executor_log_category`, `dispatch_job`, `dispatch_run`,
 `dispatch_recorder`, `dispatch_settler`, `held_tasks` and `worker_buffer_cache`. The runtime promises of
 these bricks are held by `test_dispatch_executor.cpp` and `test_worker_buffer_cache.cpp`.
 
@@ -31,7 +31,12 @@ abort, `clear()` and a second reader of a pulled buffer.
 replies at the master end of a `TestSupport::ExecutorFabric`: an output the cache cannot hold, buffer
 sizes and chunks, the stream ending with its result, a released output streaming its own copy, a
 missing device, a generic lambda kernel, a kernel that throws, two writers of one buffer in order and a
-reader of a queued output in the next batch.
+reader of a queued output in the next batch. `Small_DispatchExecutorWithoutQueues` sets
+`has_device_queues` false, as a host runtime's worker does, and a part sent to it ends as
+`PartUnsupported` with its kernel never called and no output chunk sent. A part of an operation with
+no part kernel ends as `PartUnsupported` too, and a whole task of that operation as
+`UnknownOperation` (`PartWithoutPartKernelIsPartUnsupportedNotUnknownOperation`). The engine of a host runtime
+answers `runs_queue_bodies()` false, the fact the worker agent sets that option from.
 
 ## test_dispatch_plan.cpp
 

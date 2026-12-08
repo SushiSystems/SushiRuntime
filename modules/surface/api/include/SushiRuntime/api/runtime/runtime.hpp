@@ -58,6 +58,7 @@
 #include <SushiRuntime/api/runtime/host_runtime_config.hpp>
 #include <SushiRuntime/api/runtime/placement_scope.hpp>
 #include <SushiRuntime/api/runtime/runtime_config.hpp>
+#include <SushiRuntime/core/work_sharing.hpp>
 
 namespace SushiRuntime
 {
@@ -318,6 +319,19 @@ namespace SushiRuntime
              * @see modules/surface/api/include/SushiRuntime/api/runtime/README.md
              */
             [[nodiscard]] SUSHIRUNTIME_API PartitionReport partition_report() const;
+
+            /**
+             * @brief Sets whether the runtime shares work among its devices; Off, the default, runs every node whole.
+             *
+             * Time or Energy turns the partitioner on with or without a device profile file. With no file the
+             * devices are measured by the runtime's probe kernels at the first call that turns sharing on.
+             * @pre No graph of this runtime has run yet.
+             * @see modules/surface/api/include/SushiRuntime/api/runtime/README.md
+             */
+            SUSHIRUNTIME_API void set_work_sharing(WorkSharing sharing);
+
+            /** @brief Returns the sharing set_work_sharing() set last; Off before any call. */
+            [[nodiscard]] SUSHIRUNTIME_API WorkSharing work_sharing() const;
 
             /** @brief Returns the facade that exchanges this runtime's memory with Vulkan. */
             [[nodiscard]] Interop interop() const noexcept { return Interop(context_); }

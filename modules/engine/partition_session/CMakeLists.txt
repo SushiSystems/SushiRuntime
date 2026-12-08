@@ -11,6 +11,7 @@ sushiruntime_add_module(
         journal_plan_source.cpp
         journal_replay.cpp
         live_plan_source.cpp
+        part_delivery.cpp
         partition_apply.cpp
         partition_ledger.cpp
         partition_session.cpp
@@ -29,4 +30,5 @@ sushiruntime_add_module(
         device_profile
         partitioning
     PRIVATE_DEPENDS
-        coherence)
+        coherence
+        machine)

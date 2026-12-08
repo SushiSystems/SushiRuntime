@@ -36,8 +36,6 @@
 #include <gtest/gtest.h>
 #include <sycl/sycl.hpp>
 
-#include <SushiRuntime/sushiruntime.hpp>
-
 #include "support/buffer_contents.hpp"
 #include "support/host_runtime.hpp"
 #include "support/runtime_environment.hpp"

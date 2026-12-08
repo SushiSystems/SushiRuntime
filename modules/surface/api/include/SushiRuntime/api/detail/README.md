@@ -481,6 +481,23 @@ apply_stamp() writes a NodeStamp on the node just added, once per plan build, an
 what was stated. A kind's function therefore needs no parameter for a name, an operation or a
 parameter list, and a kind added later gets all three with no code of its own.
 
+### shape_of, has_shape and rebind_described_node
+
+shape_of() returns the `NodeShape` of a description and its stamp: kind, whether a host form is
+given, submit form, rebindable, width, device, read and write regions (a State kind's from its
+`state_access`), whether controls exist and their device count and base words, whether live fields
+exist, kernel pointer handles and homes, and every field of the stamp. The split is kept as a
+copy of the `NodeSplit`, which is data and holds nothing of the recording, and two splits compare
+with `operator==`, so a node with an equal split is reused and one that differs in any field is
+compiled. has_shape() compares a kept shape with a
+description; it reads a State rule's regions into a `ShapeScratch` whose capacity is kept. Each
+NodeKind has one row in `K_KINDS` holding its emitter, its rebind and what it reads.
+rebind_described_node() runs the row's rebind (work, controls, live fields), replaces the host
+form, clears what an offload coordinator prepared and drops the kernel pointer table for
+attach_kernel_pointers() to build again. release_described_work() frees all of them. They sit
+beside add_described_node() so that a field an
+emitter copies is either in the shape or in the work.
+
 ## step_run.hpp
 
 ### StepTarget
@@ -680,6 +697,14 @@ and recompile when mutated. A spec is recorded as {description, stamp, rule}. Th
 lives in the recorder, which owns the text and hands it to every node of the rule when the plan is
 built; that is what lets name() attach one after the add() call has already returned.
 
+## recorded_nodes.hpp
+
+### RecordedNodes
+
+RecordedNodes is what Recorder::recorded_nodes() hands out: const references to the recorded
+NodeSpecs, the rule names and the ContextHandle. RecorderReplay and RecorderShape read the recorder
+through it alone, so neither needs friendship and neither can change the recording.
+
 ## node_stamp.hpp
 
 ### NodeStamp
@@ -699,10 +724,13 @@ Recorder::record() asks it before it touches the recorder, so a refused node lea
 
 ### split_refusal
 
-split_refusal() returns an `InvalidArgument` error for a `NodeOptions::split` whose
-`NodeSplit::regions` is empty: without it the runtime cannot tell which bytes a part reads and
-writes, and it has no layout rule to guess them. Recorder::record() asks it with
-parameters_refusal(), so a refused node leaves no trace.
+split_refusal() returns an `InvalidArgument` error for a `NodeOptions::split` that names no
+operation, writes no operand (the runtime then cannot tell which bytes a part writes), has a grain
+of 0, folds with no fold operation or carries more than `K_MAX_NODE_PARAMETERS` parameters. It
+also refuses a split whose operand map would give a part of `[0, extent)` bytes past 2^64, or
+whose `PartCost` over the whole extent, the costliest part, passes 2^64; `RangeMap::fits()` and
+`PartCost::fits()` answer both. split_fault() gives the sentence. Recorder::record() asks it with parameters_refusal(), so a
+refused node leaves no trace.
 
 ## Exception translation
 

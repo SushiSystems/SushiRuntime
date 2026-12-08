@@ -75,6 +75,9 @@ namespace SushiRuntime
 
             /** @brief Device whose context the cache's memory belongs to; see queue_for(). */
             std::size_t cache_device = 0;
+
+            /** @brief Whether the runtime's devices have queues; false on a host runtime, which refuses every part. */
+            bool has_device_queues = true;
         };
 
         /**

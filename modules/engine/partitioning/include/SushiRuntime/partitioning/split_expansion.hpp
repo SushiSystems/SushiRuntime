@@ -53,25 +53,25 @@ namespace SushiRuntime
         /**
          * @brief Returns problem with each node that has parts replaced by one node per part.
          *
-         * A part node costs the bytes its split's regions give it; edges follow the parts.
-         * @pre Every node with two parts or more has a split with a regions function.
+         * A part node costs the bytes its split's operand maps give it; edges follow the parts.
+         * @pre Every node with two parts or more has a split that writes an operand.
          * @param parts   Parts of each node of problem; fewer than two leaves the node whole.
          * @param devices Key of each device index the parts name.
          */
         [[nodiscard]] SUSHIRUNTIME_API SplitExpansion expand_splits(const PartitionProblem& problem,
                                                    const std::vector<std::vector<SizedPart>>& parts,
-                                                   const std::vector<DeviceKey>& devices);
+                                                   const std::vector<PlannedExecutor>& devices);
 
         /**
          * @brief Returns the PlannedSplit of each node that has two parts or more, in recording order.
          *
-         * A part reads and writes exactly the ranges its split's regions give it, in their order.
-         * @pre Every node with two parts or more has a split with a regions function.
+         * A part reads and writes exactly the ranges its split's operand maps give it, one per run, in operand order.
+         * @pre Every node with two parts or more has a split that writes an operand.
          * @param parts   Parts of each node of problem, as expand_splits() took them.
          * @param devices Key of each device index the parts name.
          */
         [[nodiscard]] SUSHIRUNTIME_API std::vector<PlannedSplit> planned_splits(const PartitionProblem& problem,
                                                                const std::vector<std::vector<SizedPart>>& parts,
-                                                               const std::vector<DeviceKey>& devices);
+                                                               const std::vector<PlannedExecutor>& devices);
     } // namespace Internal::Coherence
 } // namespace SushiRuntime

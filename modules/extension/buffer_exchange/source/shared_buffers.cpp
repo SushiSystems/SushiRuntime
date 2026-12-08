@@ -66,8 +66,11 @@ namespace SushiRuntime
 
         SharedBuffers::~SharedBuffers() = default;
 
-        void* SharedBuffers::address_of(const Entry& entry) const noexcept
+        void* SharedBuffers::address_of(const Entry& entry, std::optional<std::size_t> device) const noexcept
         {
+            if (device)
+                return *device < device_count_ ? Internal::Graph::resolve_on_device(resolver_, entry.wire.id, *device)
+                                               : nullptr;
             const std::optional<Internal::Graph::HandleLocation> location =
                 Internal::Graph::locate(resolver_, entry.wire.id, device_count_);
             return location ? location->address : nullptr;
@@ -175,7 +178,8 @@ namespace SushiRuntime
 
         BufferAccessStatus SharedBuffers::read(GlobalHandle id, std::uint32_t version,
                                                std::uint64_t offset,
-                                               SushiRuntime::span<std::byte> out) const
+                                               SushiRuntime::span<std::byte> out,
+                                               std::optional<std::size_t> device) const
         {
             std::lock_guard<std::mutex> lock(mutex_);
 
@@ -188,7 +192,7 @@ namespace SushiRuntime
             if (status != BufferAccessStatus::Ok || out.empty())
                 return status;
 
-            const auto* base = static_cast<const std::byte*>(address_of(entry->second));
+            const auto* base = static_cast<const std::byte*>(address_of(entry->second, device));
             if (base == nullptr)
                 return BufferAccessStatus::Gone;
 
@@ -198,7 +202,8 @@ namespace SushiRuntime
 
         BufferAccessStatus SharedBuffers::write(GlobalHandle id, std::uint32_t version,
                                                 std::uint64_t offset,
-                                                SushiRuntime::span<const std::byte> in)
+                                                SushiRuntime::span<const std::byte> in,
+                                                std::optional<std::size_t> device)
         {
             std::lock_guard<std::mutex> lock(mutex_);
 
@@ -211,7 +216,7 @@ namespace SushiRuntime
             if (status != BufferAccessStatus::Ok || in.empty())
                 return status;
 
-            auto* base = static_cast<std::byte*>(address_of(entry->second));
+            auto* base = static_cast<std::byte*>(address_of(entry->second, device));
             if (base == nullptr)
                 return BufferAccessStatus::Gone;
 

@@ -8,5 +8,4 @@ sushiruntime_add_module(
     HEADER_ONLY SYCL
     DEPENDS
         core
-        handle
-        region)
+        handle)

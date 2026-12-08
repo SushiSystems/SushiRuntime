@@ -11,9 +11,10 @@ sushiruntime_add_module(
         dispatch_job.cpp
         dispatch_plan.cpp
         dispatch_recorder.cpp
+        dispatch_run.cpp
         dispatch_settler.cpp
         held_tasks.cpp
         worker_buffer_cache.cpp
-    DEPENDS core log api device region transport wire worker_types
-    PRIVATE_DEPENDS frame_transport
+    DEPENDS core log api device region machine transport wire worker_types
+    PRIVATE_DEPENDS frame_transport handle
     EXTERNAL SushiLog::text)

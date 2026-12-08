@@ -7,7 +7,7 @@ builds them into `sr_task_test_objects`, linked into `sr_engine_tests`. `sr test
 A section is named after a test file, and a subsection after the test, helper or topic it describes.
 Test prefixes and the device fixture follow `tests/engine/scheduler/README.md`.
 
-## compile_late_bindings.cpp, compile_node_profiling.cpp, compile_ready_sink.cpp and compile_task_work.cpp
+## compile_late_bindings.cpp, compile_node_profiling.cpp, compile_part_record.cpp, compile_part_runner.cpp, compile_part_sink.cpp, compile_queue_part_runner.cpp, compile_ready_sink.cpp, compile_remote_part_runner.cpp, compile_split_stage.cpp and compile_task_work.cpp
 
 Each file includes one header alone, so the header carries every include it needs. The headers hold a
 plain struct, an alias or a function alias, which have no behaviour of their own to test. The promise of
@@ -116,15 +116,48 @@ ownership and home device) in the message. A death test starts a child process.
 
 ## test_split_dispatch.cpp
 
-`dispatch_split()` and `join_split()` on CPU queues; each test skips without a CPU device. Held host steps stand for work still running.
+`dispatch_split()` through a `QueuePartRunner` on CPU queues, with small kernels registered in a `LocalPartKernels` in place of a consumer's, and `FailingPartKernels`, a `PartKernels` that fails the part of one index; each of these tests skips without a CPU device and is `medium`. Held host steps stand for work still running. One `small` test hands the split to `RecordingPartRunner`, a `PartRunner` that reaches every executor and records each order.
 
 | Test | What it proves |
 | --- | --- |
-| `EachPartRunsOnItsDeviceWithThePointersBoundThere` | The part on device 0 gets its queue and the home address, the part on device 1 gets its own queue and the instance there, and the combine sees both parts in order. |
-| `ANodeWithNoPointersGivesAnEmptyTable` | A node with no pointer table gives the slice an empty span. |
-| `EveryPartIsSubmittedBeforeAnyCompletes` | All three slices are called before any part's held step runs, and the combine runs after every part completed. |
+| `EachPartRunsOnItsDeviceWithThePointersBoundThere` | The part on device 0 gets its queue and the home address, and the part on device 1 gets its own queue and the instance there. |
+| `ANodeWithNoPointersGivesAnEmptyTable` | A node with no pointer table gives the part kernel an empty table. |
+| `ALocalPartReceivesEveryParameterWordOfASplitAtItsCap` | A local part of a split carrying `K_MAX_SPLIT_PARAMETERS` words, 101 to 132, hands the part kernel all 32 in order. |
+| `DispatchReturnsBeforeAnyPartCompletes` | `dispatch_split()` returns after calling all three part kernels while every part is still held. |
+| `ANoneJoinEventWaitsOnEveryPart` | With no join, the node's event is not complete while the last part is held and the first two have run. |
+| `AFoldRunsOnceAfterEveryPartAndReadsThePartialsInRangeOrder` | The fold is called once with `[0, extent)`, runs after all three parts, and reads the partials the parts wrote into one operand in ascending range order. |
+| `APartOffTheGrainIsRefused` | A part not cut on `grain` gets `InvalidArgument` and no part is submitted. |
+| `APartOnAWorkerDeviceIsRefusedBeforeAnySubmit` | A split with one part on `LocalQueue{0}` and one on a `WorkerDevice` gets `InvalidArgument` and no part is submitted. |
+| `AFailingPartFailsTheNode` | A part whose submit fails fails the node with that error, and no later part is submitted. |
 | `APartRunsAfterItsDependencies` | A part given a held producer's event runs only after the producer. |
-| `TheJoinDoesNotWaitOnUnrelatedWorkOnThePartsQueue` | The join returns while an unrelated held step on the part's queue is still running. |
+| `TheNodeEventDoesNotWaitOnUnrelatedWorkOnThePartsQueue` | The node's event completes while an unrelated held step on the parts' queue is still running. |
+| `AnUnregisteredOperationIsRefused` | A split whose operation has no registered kernel gets `InvalidArgument` from `dispatch_split()`. |
+| `TheSubmissionsHoldEveryPartAndNeverTheFold` | A `PartSubmissions` gets both parts with their devices, ranges and clock readings, and not the fold that ran after them. |
+| `ThePartsStageSubmitsNoFold` | With `SplitStage::Parts` a folding split submits its two parts and no fold. |
+| `TheJoinStageSubmitsTheFoldAloneAndRecordsNoPart` | With `SplitStage::Join` only the fold runs, over `[0, extent)`, and no part is recorded. |
+| `LocalAndRemotePartsGoThroughTheOneRunner` | A part on `LocalQueue{0}`, a part on a `WorkerDevice` and the fold each reach the runner as one `PartOrder` with its executor and operation. |
+
+## test_split_progress.cpp
+
+| Test | What it proves |
+| --- | --- |
+| `Small_SplitProgress.OnlyTheLastOfTheLocalEventAndTheRemotePartsEndsTheNode` | After `open()` and two `add_remote()`, only the third `arrive()` answers true. |
+| `Small_SplitProgress.ANodeReapedWithoutADispatchEndsAtOnce` | `arrive()` with no share outstanding answers true and does not wrap. |
+| `Small_SplitProgress.AQueuedRerunIsTakenOnce` | A queued part is taken once, then none is left. |
+
+## test_join_device.cpp
+
+| Test | What it proves |
+| --- | --- |
+| `Small_JoinDevice.AllPartsOnWorkersHaveNoJoinDeviceWithoutAStatedPlacement` | A node whose parts are all on workers and that states no placement has no join device. |
+| `Small_JoinDevice.AMixedNodeJoinsOnItsFirstLocalPart` | A node with a worker's part first joins on the queue of its first local part. |
+
+## test_routed_part_runner.cpp
+
+| Test | What it proves |
+| --- | --- |
+| `Small_RoutedPartRunner.AWorkersPartGoesToTheRemoteRunnerAndALocalPartToTheLocalOne` | Each order reaches the runner of its place. |
+| `Small_RoutedPartRunner.WithSharingOffNoPartReachesAWorker` | With no remote runner installed a worker's part is not reached and not run, and nothing reaches the local runner. |
 
 ## test_placed_split.cpp
 

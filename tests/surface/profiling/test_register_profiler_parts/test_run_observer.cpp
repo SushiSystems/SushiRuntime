@@ -37,7 +37,9 @@
 #include <gtest/gtest.h>
 
 #include <SushiRuntime/report/run_observer.hpp>
-#include <SushiRuntime/sushiruntime.hpp>
+#include <SushiRuntime/api/runtime/host_runtime_config.hpp>
+#include <SushiRuntime/api/runtime/runtime.hpp>
+#include <SushiRuntime/api/vocabulary/dependencies.hpp>
 #include <SushiRuntime/report/recording_observer.hpp>
 
 #include "profiled_pipelines.hpp"

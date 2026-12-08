@@ -38,12 +38,16 @@
 #include <vector>
 
 #include <gtest/gtest.h>
+#include <sycl/sycl.hpp>
 
 #include <SushiRuntime/context_access/context_access.hpp>
+#include <SushiRuntime/core/span.hpp>
 #include <SushiRuntime/core/sushi_ptr.hpp>
 #include <SushiRuntime/distributed/buffer_view.hpp>
 #include <SushiRuntime/distributed/kernel_registry.hpp>
 #include <SushiRuntime/execution/runtime_context.hpp>
+#include <SushiRuntime/handle/bound_operands.hpp>
+#include <SushiRuntime/machine/split_part.hpp>
 #include <SushiRuntime/transport/message_type.hpp>
 #include <SushiRuntime/wire/wire_frame.hpp>
 
@@ -75,12 +79,13 @@ namespace
     class Small_DispatchExecutor : public TestSupport::HostRuntimeTest
     {
         protected:
-            /** @brief Builds the executor over a cache of @p cache_bytes. */
-            explicit Small_DispatchExecutor(std::uint64_t cache_bytes = K_CACHE_BYTES)
+            /** @brief Builds the executor over a cache of @p cache_bytes with @p options. */
+            explicit Small_DispatchExecutor(std::uint64_t cache_bytes = K_CACHE_BYTES,
+                                            DispatchExecutorOptions options = DispatchExecutorOptions{})
                 : kernels_(make_sushi<KernelRegistry>()), cache_(heap_.port(), cache_bytes),
                   executor_(kernels_, cache_, *fabric_.worker(),
                             Internal::ContextAccess::context(runtime()).devices(),
-                            runtime().graph(), runtime().interop(), DispatchExecutorOptions{})
+                            runtime().graph(), runtime().interop(), options)
             {
 
             }
@@ -181,6 +186,25 @@ namespace
         protected:
             /** @brief Builds the executor over the tiny cache. */
             Small_DispatchExecutorTinyCache() : Small_DispatchExecutor(K_TINY_CACHE_BYTES)
+            {
+
+            }
+    };
+
+    /** @brief Returns options that say the runtime's devices have no queue, as on a host runtime. */
+    DispatchExecutorOptions options_without_queues()
+    {
+        DispatchExecutorOptions options;
+        options.has_device_queues = false;
+        return options;
+    }
+
+    /** @brief Runs the executor as a worker on a host runtime does: its devices have no queue. */
+    class Small_DispatchExecutorWithoutQueues : public Small_DispatchExecutor
+    {
+        protected:
+            /** @brief Builds the executor with has_device_queues false. */
+            Small_DispatchExecutorWithoutQueues() : Small_DispatchExecutor(K_CACHE_BYTES, options_without_queues())
             {
 
             }
@@ -332,6 +356,52 @@ TEST_F(Small_DispatchExecutor, DispatchNamingAMissingDeviceFailsTheTask)
     run(dispatch_of(2, op, {}, {handle_of(1, 2, 16)}));
     EXPECT_EQ(result(1).status, Wire::TaskResultStatus::Succeeded);
     EXPECT_EQ(calls, 1);
+}
+
+/** @brief Tests that a part sent to a worker whose devices have no queue is refused as a part it cannot run. */
+TEST_F(Small_DispatchExecutorWithoutQueues, PartIsRefusedAsPartUnsupportedAndNeverRuns)
+{
+    int calls = 0;
+    const OperationID op(18);
+    kernels_->register_part_kernel(op, [&calls](const SplitPart&, span<const std::uint64_t>, sycl::queue&,
+                                                span<const sycl::event>, BoundOperands)
+    {
+        ++calls;
+        return sycl::event();
+    });
+    Wire::TaskDispatchMessage part = dispatch_of(1, op, {}, {handle_of(1, 1, 16)});
+    part.part_first = 0;
+    part.part_last = 4;
+    part.part_outputs = {Wire::PartOutput{0, ByteRuns{0, 16, 16, 1}}};
+
+    run(part);
+
+    EXPECT_EQ(result(0).status, Wire::TaskResultStatus::PartUnsupported);
+    EXPECT_EQ(calls, 0);
+    EXPECT_EQ(received(MessageType::BufferChunk).size(), 0u);
+}
+
+/** @brief Tests that a part of an operation with no part kernel is PartUnsupported, and a whole node of it UnknownOperation. */
+TEST_F(Small_DispatchExecutor, PartWithoutPartKernelIsPartUnsupportedNotUnknownOperation)
+{
+    const OperationID op(19);
+    Wire::TaskDispatchMessage part = dispatch_of(1, op, {}, {handle_of(1, 1, 16)});
+    part.part_first = 0;
+    part.part_last = 4;
+    part.part_outputs = {Wire::PartOutput{0, ByteRuns{0, 16, 16, 1}}};
+
+    run(part);
+    run(dispatch_of(2, op, {}, {handle_of(1, 2, 16)}));
+
+    EXPECT_EQ(result(0).status, Wire::TaskResultStatus::PartUnsupported);
+    EXPECT_EQ(result(1).status, Wire::TaskResultStatus::UnknownOperation);
+    EXPECT_EQ(received(MessageType::BufferChunk).size(), 0u);
+}
+
+/** @brief Tests that the engine of a host runtime says it runs no queue body, the fact a worker sets has_device_queues from. */
+TEST_F(Small_DispatchExecutor, AHostRuntimesEngineRunsNoQueueBody)
+{
+    EXPECT_FALSE(Internal::ContextAccess::context(runtime()).execution_engine().runs_queue_bodies());
 }
 
 /** @brief Tests that a generic lambda registers as a host kernel and runs. */

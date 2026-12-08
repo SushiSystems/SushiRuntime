@@ -36,8 +36,12 @@
 
 #include <gtest/gtest.h>
 
-#include <SushiRuntime/sushiruntime.hpp>
+#include <SushiRuntime/api/data/buffer.hpp>
+#include <SushiRuntime/api/runtime/runtime.hpp>
+#include <SushiRuntime/api/runtime/runtime_config.hpp>
+#include <SushiRuntime/api/vocabulary/dependencies.hpp>
 #include <SushiRuntime/measurement/measurement.hpp>
+#include <SushiRuntime/report/run_report.hpp>
 
 using namespace SushiRuntime;
 

@@ -48,7 +48,7 @@ namespace
     TEST(Small_LivePlanSource, TheFirstPlanIsTheSchedulersAnswerPricedByTheProfilesInMemory)
     {
         const std::shared_ptr<ProfileStore> store = speed_store({1.0, 1.0});
-        LivePlanSource source(store, runtime_factories(), K_DEFAULT_REBALANCE_MARGIN);
+        LivePlanSource source(store, runtime_factories(), K_DEFAULT_REBALANCE_MARGIN, WorkSharing::Time);
 
         const Result<PartitionPlan> plan = source.first(independent_nodes(2, 2));
 
@@ -63,7 +63,7 @@ namespace
     TEST(Small_LivePlanSource, AHorizonOfAThrottledDeviceReplansAndFoldsASmoothedThroughputIntoTheSharedProfiles)
     {
         const std::shared_ptr<ProfileStore> store = speed_store({1.0, 1.0});
-        LivePlanSource source(store, runtime_factories(), K_DEFAULT_REBALANCE_MARGIN);
+        LivePlanSource source(store, runtime_factories(), K_DEFAULT_REBALANCE_MARGIN, WorkSharing::Time);
         const PartitionPlan in_force = source.first(independent_nodes(2, 2)).value();
         PartitionMeasurement measured;
         measured.step_seconds = 2.5;
@@ -85,7 +85,7 @@ namespace
     TEST(Small_LivePlanSource, ASourcePlansWithWhatAnotherSessionFoldedAfterItWasBuilt)
     {
         const std::shared_ptr<ProfileStore> store = speed_store({1.0, 1.0});
-        LivePlanSource second(store, runtime_factories(), K_DEFAULT_REBALANCE_MARGIN);
+        LivePlanSource second(store, runtime_factories(), K_DEFAULT_REBALANCE_MARGIN, WorkSharing::Time);
         // Another session's horizon folds a throttled host_key(2) into the shared profiles.
         static_cast<void>(store->fold(step_dispatches({{host_key(2), 2.5}})));
 

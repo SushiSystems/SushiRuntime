@@ -33,7 +33,6 @@
 #include <gtest/gtest.h>
 #include <sycl/sycl.hpp>
 
-#include <SushiRuntime/sushiruntime.hpp>
 #include <SushiRuntime/api/launch/extent.hpp>
 
 using namespace SushiRuntime;

@@ -186,7 +186,7 @@ namespace WorkerDirectoryTests
             hello.node_name = "gpu-box";
             hello.operating_system = OperatingSystem::Linux;
             hello.labels.push_back(Wire::HelloLabel{"zone", zone});
-            hello.devices.push_back(Wire::HelloDevice{DeviceKind::GPU, "Test GPU", 4096});
+            hello.devices.push_back(Wire::HelloDevice{DeviceKind::GPU, "Test GPU", 4096, DeviceKey{}, {}});
             return hello;
         }
 
@@ -687,6 +687,18 @@ namespace WorkerDirectoryTests
         EXPECT_EQ(prove(K_FIRST, {K_COMMON_OPERATION}, 4, at(milliseconds(1))),
                   HandshakeStep::OutOfOrder);
         EXPECT_EQ(directory_.alive_count(), 1u);
+    }
+
+    TEST_F(Small_WorkerDirectory, AWorkerRefusedPartsGetsNoFurtherPart)
+    {
+        ASSERT_EQ(register_two_workers(), HandshakeStep::Accepted);
+        ASSERT_TRUE(directory_.runs_parts(K_FIRST));
+
+        directory_.refuse_parts(K_FIRST);
+
+        EXPECT_FALSE(directory_.runs_parts(K_FIRST));
+        EXPECT_TRUE(directory_.runs_parts(K_SECOND));
+        EXPECT_FALSE(directory_.runs_parts(K_STRANGER));
     }
 
     TEST_F(Small_WorkerDirectory, TakeSilentLeavesAWorkerThatIsAtTheLimit)
@@ -1253,5 +1265,75 @@ namespace WorkerDirectoryTests
         directory_.close();
 
         EXPECT_EQ(directory_.alive_count(), 0u);
+    }
+
+    /** @brief Remembers the bandwidth of the first worker each pick offers, and keeps every task local. */
+    class BandwidthPolicy final : public OffloadPolicy
+    {
+        public:
+            /** @brief Holds the bandwidth the last pick offered; negative before one. */
+            double seen = -1.0;
+
+            std::optional<int> pick_worker(const NodeOptions& /*task*/, span<const WorkerLoad> workers,
+                                           std::uint64_t /*est_bytes*/) override
+            {
+                seen = workers.size() == 0 ? -1.0 : workers[0].bytes_per_second;
+                return std::nullopt;
+            }
+    };
+
+    /**
+     * @brief Tests that the bandwidth of a transfer a worker sent reaches the policy in WorkerLoad.
+     *
+     * The first chunk opens the transfer; the 4000 bytes after it arrive within 2 ms, 2 000 000 bytes a second.
+     */
+    TEST(Small_WorkerDirectoryLink, TheBandwidthOfACarriedTransferReachesThePolicy)
+    {
+        const std::vector<std::uint8_t> secret(32, 7);
+        const span<const std::uint8_t> key(secret.data(), secret.size());
+        const auto policy = std::make_shared<BandwidthPolicy>();
+        WorkerDirectory directory(key, policy);
+        directory.add_peer(K_FIRST, "10.0.0.1:7000", at(milliseconds(0)));
+        ASSERT_EQ(directory.accept_hello(K_FIRST, hello_with(worker_nonce_of(K_FIRST)), master_nonce_of(K_FIRST)).step,
+                  HandshakeStep::Accepted);
+        ASSERT_EQ(directory.accept_proof(K_FIRST,
+                                         proof_with(key, worker_nonce_of(K_FIRST), master_nonce_of(K_FIRST),
+                                                    {K_COMMON_OPERATION}, 4),
+                                         at(milliseconds(0))),
+                  HandshakeStep::Accepted);
+
+        directory.note_output_chunk(K_FIRST, 1000, false, at(milliseconds(0)));
+        directory.note_output_chunk(K_FIRST, 4000, true, at(milliseconds(2)));
+        static_cast<void>(directory.pick(*common_node(), K_TASK_BYTES));
+
+        EXPECT_DOUBLE_EQ(policy->seen, 2.0e6);
+    }
+} // namespace WorkerDirectoryTests
+
+namespace WorkerDirectoryTests
+{
+    using namespace SushiRuntime::Distributed;
+
+    /** @brief Tests that a registered worker's device is listed with its key, its profile and no parts after a refusal. */
+    TEST_F(Small_WorkerDirectory, AListedDeviceKeepsItsKeyAndProfileUntilTheWorkerRefusesParts)
+    {
+        connect(K_FIRST, at(milliseconds(0)));
+        Wire::HelloMessage hello = gpu_box_hello(K_FIRST, "a");
+        hello.devices[0].key.ordinal = 5;
+        hello.devices[0].profile.base_throughput = 3.0;
+        ASSERT_EQ(directory_.accept_hello(K_FIRST, hello, master_nonce_of(K_FIRST)).step, HandshakeStep::Accepted);
+        ASSERT_EQ(prove(K_FIRST, {K_COMMON_OPERATION}, 4, at(milliseconds(0))), HandshakeStep::Accepted);
+
+        std::vector<WorkerDeviceEntry> listed;
+        directory_.list_devices(listed);
+        ASSERT_EQ(listed.size(), 1u);
+        EXPECT_EQ(listed[0].facts.key.ordinal, 5u);
+        EXPECT_EQ(listed[0].profile.base_throughput, 3.0);
+        EXPECT_EQ(directory_.device_index(K_FIRST, listed[0].facts.key), std::optional<std::size_t>(0));
+
+        directory_.refuse_parts(K_FIRST);
+        listed.clear();
+        directory_.list_devices(listed);
+        EXPECT_TRUE(listed.empty());
     }
 } // namespace WorkerDirectoryTests

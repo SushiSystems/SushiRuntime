@@ -34,7 +34,6 @@
 #include <gtest/gtest.h>
 #include <sycl/sycl.hpp>
 
-#include <SushiRuntime/sushiruntime.hpp>
 #include <SushiRuntime/api/detail/emit_untracked.hpp>
 
 #include "support/buffer_contents.hpp"

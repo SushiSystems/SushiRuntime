@@ -34,6 +34,7 @@ sushiruntime_add_module(
         dispatch_deduplication
         process_environment
         offload_coordination
+        partition_session
         cluster_monitor
         master_link
         dispatch_executor

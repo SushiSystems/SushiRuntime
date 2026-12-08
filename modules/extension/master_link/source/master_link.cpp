@@ -195,9 +195,14 @@ namespace SushiRuntime
             hello.build_id = options_.build_id;
             hello.node_name = options_.name;
             hello.operating_system = options_.operating_system;
-            for (const DeviceFacts& device : options_.devices)
-                hello.devices.push_back(
-                    Wire::HelloDevice{device.kind, device.name, device.memory_bytes});
+            for (std::size_t index = 0; index < options_.devices.size(); ++index)
+            {
+                const DeviceFacts& device = options_.devices[index];
+                Wire::HelloDevice entry{device.kind, device.name, device.memory_bytes, device.key, {}};
+                if (index < options_.device_profiles.size())
+                    entry.profile = options_.device_profiles[index];
+                hello.devices.push_back(std::move(entry));
+            }
             for (const NodeLabel& label : options_.labels)
                 hello.labels.push_back(Wire::HelloLabel{label.key, label.value});
             const SendStatus status = send_message(transport_, peer, hello);

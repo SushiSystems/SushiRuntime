@@ -7,7 +7,7 @@ them without one depending on the other. It is built with the distributed layer,
 `SR_ENABLE_DISTRIBUTED`, and every name it declares is in `SushiRuntime::Distributed`. The headers
 keep the include paths they had in `distributed`.
 
-It depends on `core` and `api`, and its source on `log`.
+It depends on `core`, `api`, `handle` and `machine`, and its source on `log`.
 
 ## Public entry points
 
@@ -33,6 +33,11 @@ names the cause.
 queue. `find()` then answers a `Kernel` that ignores its queue and calls it, so a device runtime
 runs it like any other, and `find_host()` answers the host kernel itself. A worker on a host
 runtime, which holds no queue, runs only host kernels.
+
+`KernelRegistry` is also a `PartKernels`. `register_part_kernel()` registers the kernel that runs one
+part of a split for an operation, under the same seal; `has_part_kernel()` answers whether one is
+held, and `submit()` runs it. The part kernels are held apart from the whole kernels, in a
+`LocalPartKernels`, so an operation may have both. A worker runs a dispatched part through `submit()` with the part's range; see `modules/extension/dispatch_executor/README.md`.
 
 ## worker_statistics.hpp
 

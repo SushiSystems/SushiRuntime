@@ -34,7 +34,11 @@
 
 #include <gtest/gtest.h>
 
-#include <SushiRuntime/sushiruntime.hpp>
+#include <SushiRuntime/api/graph/node_options.hpp>
+#include <SushiRuntime/api/runtime/runtime.hpp>
+#include <SushiRuntime/api/vocabulary/dependencies.hpp>
+#include <SushiRuntime/graph/compiled_graph.hpp>
+#include <SushiRuntime/placement/placement_rules.hpp>
 #include <SushiRuntime/task/in_memory_offload_coordinator.hpp>
 
 #include "hooked_copy_task.hpp"
@@ -50,6 +54,24 @@ namespace
     /// @brief Installs a declining in-memory coordinator on a runtime for one scope.
     using InstalledCoordinator = TestSupport::InstalledOffload<InMemoryOffloadCoordinator>;
 } // namespace
+
+namespace SushiRuntime::Detail
+{
+    /** @brief Reads the label pointers the nodes of a graph's kept plan hold. */
+    struct PlanLabelsTestAccess
+    {
+        /** @brief Returns how many nodes of the kept plan hold a name or an origin pointer. */
+        static std::size_t labelled_nodes(const Graph& graph)
+        {
+            const auto* plan = reinterpret_cast<const Internal::Graph::CompiledGraph*>(graph.compiled_plan());
+            std::size_t labelled = 0;
+            for (const auto& node : plan->all_nodes)
+                if (node->metadata.name != nullptr || node->metadata.origin != nullptr)
+                    ++labelled;
+            return labelled;
+        }
+    };
+} // namespace SushiRuntime::Detail
 
 /** @brief Fixture of the plan-cache tests, which compile graphs on a host runtime. */
 class Small_PlanCache : public TestSupport::HostRuntimeTest
@@ -77,6 +99,22 @@ TEST_F(Small_PlanCache, CompilesOnlyWhenTheGraphChanges)
     graph.add_untracked(std::size_t{4}, [](std::size_t) {});
     graph.run().value();
     EXPECT_EQ(graph.compile_count(), 2u);
+}
+
+/** @brief Tests that a plan discarded by Graph::clear() holds no pointer into the freed labels. */
+TEST_F(Small_PlanCache, AClearedGraphsKeptPlanHoldsNoLabelPointer)
+{
+    auto graph = runtime().graph();
+    NodeOptions options;
+    options.name = "labelled";
+    options.origin = "caller.op";
+    graph.add_untracked(std::size_t{4}, [](std::size_t) {}, options);
+    graph.run().value();
+    ASSERT_EQ(Detail::PlanLabelsTestAccess::labelled_nodes(graph), 1u);
+
+    graph.clear();
+
+    EXPECT_EQ(Detail::PlanLabelsTestAccess::labelled_nodes(graph), 0u);
 }
 
 /** @brief Tests that a rule change made while a plan compiles makes the next run compile again. */

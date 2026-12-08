@@ -11,6 +11,7 @@ One document per topic. Look the topic up here before writing; extend the docume
 | [GLOBAL_HANDLE](GLOBAL_HANDLE/README.md) | Open | One identity for every buffer on every device and machine, resolved by the runtime, with the copies between devices planned as graph nodes. |
 | [GRAPH_REPLAY](GRAPH_REPLAY/README.md) | Shipped | SushiEngine's matter device solver is launch-bound on the device. |
 | [LAYERED_EXECUTION](LAYERED_EXECUTION/README.md) | Open | What SushiRuntime adds so that SushiBLAS, SushiAI and SushiEngine can say where their work runs without writing it into their code: a placement vocabulary on every node, a description of... |
+| [PLAN_BUILD_COST](PLAN_BUILD_COST/README.md) | Open | What recording and compiling a task graph costs per node and per build, and how it is kept low. |
 | [PROFILING](PROFILING/README.md) | Open | How SushiRuntime reports its own time to SushiProfiler and to any observer, and which timing leaves its public report. |
 | [SIMULATION_ENGINE_SUBSTRATE_PLAN](SIMULATION_ENGINE_SUBSTRATE_PLAN/README.md) | Open | SushiRuntime as a simulation and game-engine substrate. |
 <!-- topics:end -->

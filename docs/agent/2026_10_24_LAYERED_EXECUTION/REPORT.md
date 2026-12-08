@@ -308,3 +308,19 @@ dispatch: R12 — sonnet medium, 28 turns, passed, rung 1
 dispatch: R11 — sonnet medium, 45 turns, passed, rung 1
 dispatch: R9 placement rule — opus low, passed, rung 1
 ```
+
+## Work left under B-65
+
+These four follow-ups of the work-sharing change stay in this work folder, under B-65, until one of
+them is taken up as its own entry.
+
+- Let a split's cost price work that falls along its axis. Done when a cost term with a falling
+  slope sizes an upper-triangle split into equal-cost parts in a hand-worked test
+  (`modules/foundation/machine/include/SushiRuntime/machine/cost_term.hpp`).
+- Add a range map form for a band one element longer than its part. Done when a map form states
+  [first, last + 1) per part, so a CSR row-pointer read is a band, with a region test.
+- Replay a journal with the objective and curves it was recorded under. Done when a replayed
+  journal sizes parts with its recorded objective and curves, not the live ones, in a replay test.
+- Make the lifetime of plan labels observable outside the friend test seam. Done when a public
+  query tells whether a discarded plan still holds its labels, with a test that does not use
+  `PlanLabelsTestAccess`.

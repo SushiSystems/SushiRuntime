@@ -32,7 +32,6 @@
 
 #include <gtest/gtest.h>
 
-#include <SushiRuntime/sushiruntime.hpp>
 #include <SushiRuntime/api/detail/handle_access.hpp>
 
 #include "support/adopted_handles.hpp"

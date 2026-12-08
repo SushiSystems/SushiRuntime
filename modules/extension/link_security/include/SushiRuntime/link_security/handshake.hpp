@@ -23,7 +23,7 @@
 
 /**
  * @file handshake.hpp
- * @brief Declares the nonce and the two proofs of the protocol v5 handshake.
+ * @brief Declares the nonce and the two proofs of the protocol v6 handshake.
  * @author Mustafa Garip
  * @see modules/extension/link_security/README.md
  */

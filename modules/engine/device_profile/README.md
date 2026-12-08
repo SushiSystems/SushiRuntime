@@ -32,9 +32,18 @@ It depends on `core`, `handle`, `log`, `memory`, `report` and `transfer`.
 bandwidth, a base throughput, a throughput per `OperationKind` and the bandwidth and latency of each
 transfer path that leaves it, by `TransferPathID`. Throughputs are operations per second, bandwidths are bytes
 per second and latencies are seconds. A kind with no entry takes the base throughput.
+`power_watts` holds the watts the device draws while busy when a consumer states it; the probe
+measures none and the profile file does not carry it, so it is empty unless set in memory. The
+Energy objective (`modules/engine/partitioning/README.md`) never prefers a device without it.
 
 `DeviceProfileSet` holds the profiles in `DeviceKey` order. `has_profile()` is how the partitioner
 learns that a device was never measured; such a device receives no node.
+
+## Default profile
+
+`default_profile(kind, memory_bytes)` returns a fixed profile per device kind: CPU 1e10 ops/s and
+2e10 B/s, GPU 1e12 and 5e11, accelerator 1e11 and 1e11, any other 1e9 and 1e10. The master prices
+a worker's device that reported no profile with it.
 
 ## CostModel
 
@@ -98,7 +107,7 @@ name, with doubles in 17 significant digits, so one set always gives the same by
 written to a temporary file and renamed over the old one.
 
 ```
-format_version 2
+format_version 3
 
 device cuda:uuid:00112233445566778899aabbccddeeff:0
 capacity_bytes 12884901888
@@ -121,13 +130,15 @@ end
 | `throughput <kind> <value>` | `<kind>` is the `OperationKind` value as an unsigned integer. One per kind. |
 | `path <name> <bandwidth> <latency>` | `<name>` is one word, the on-disk key. The reader maps it once to `TransferPathID::named(<name>)`, and the writer prints the name each entry keeps, in name order. One per name. |
 | `host_to_device <bandwidth> <latency>`, `device_to_host <bandwidth> <latency>` | The host links; each appears at most once per block. A block without one leaves that link unmeasured. Version 2 only. |
+| `power_watts <value>` | Optional; the watts the device draws while busy, a finite number above zero. At most once per block. Version 3 only. |
 | `end` | Closes the block. |
 
 | Version | The reader |
 | --- | --- |
 | 1 | Reads it and upgrades it: it has no host links, so every link stays unmeasured. A host link line in it is a fault. |
-| 2 | Reads it. It is the current version. |
-| 3 or later | Rejects it with `Unsupported`, naming the version found and the versions known. |
+| 2 | Reads it and upgrades it: no device has a stated power. A power line in it is a fault. |
+| 3 | Reads it. It is the current version. |
+| 4 or later | Rejects it with `Unsupported`, naming the version found and the versions known. |
 
 A fault in a line is `InvalidArgument` and names the line. A file that is missing is refused by
 `read()`. The runtime reads the file `RuntimeConfig::device_profile_file` names, once, at create. An
@@ -142,7 +153,8 @@ run reads them.
 
 - `observe_dispatches()` turns the records `ProfilingLedger::collect()` appended to `RunObservation::events`
   into `DispatchObservation` values: the device that ran the dispatch, the cost its node declared in the
-  `NodeTable`, and the seconds from the record's start to its end. A `DeviceKeyTable` maps a record's device
+  `NodeTable`, and the seconds from the record's start to its end. `is_part` marks a dispatch that ran one
+  part of a split node; `observe_dispatches()` leaves it false. A `DeviceKeyTable` maps a record's device
   index to a `DeviceKey` and may name the host's key. A record is dropped when its node has no cost or counts
   no operations, when its device has no key, or when its end does not follow its start. The unit reads the
   records and the table and names neither the ledger nor the scheduler.
@@ -167,5 +179,6 @@ run reads them.
 The step driver of `surface/api` calls them through the `PartitionLedger` of the running graph's session:
 after each run of a partitioned plan it adds the run's steps, its seconds and its dispatches, and at each
 horizon of `coherence_horizon()` it folds the dispatches into the file `RuntimeConfig::device_profile_file`
-names, under the lock of the runtime's `ProfileStore`, then calls that session's `PartitionSession::rebalance()`. A runtime with no profile file folds nothing. A failed write is logged
+names, under the lock of the runtime's `ProfileStore`, then calls that session's `PartitionSession::rebalance()`. A runtime with no profile file writes nothing;
+`rebalance()` still folds the dispatches into the `ProfileStore` in memory. A failed write is logged
 and the run goes on.

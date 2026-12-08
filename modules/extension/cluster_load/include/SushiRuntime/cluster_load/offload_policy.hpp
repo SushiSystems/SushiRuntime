@@ -53,6 +53,7 @@ namespace SushiRuntime
             std::uint32_t inflight   = 0;     /**< Tasks dispatched to it and not settled. */
             std::uint64_t free_mem   = 0;     /**< Free device memory in bytes, from its PONG. */
             std::uint32_t rtt_micros = 0;     /**< Round trip of its last PING in microseconds. */
+            double bytes_per_second = 0.0;    /**< Bandwidth over the transfers its link carried, weighted as device times are; 0 before one. */
 
             /**
              * @brief The worker's name, operating system, labels and devices from its HELLO.

@@ -31,11 +31,29 @@
 #include <SushiRuntime/partitioning/planned_homes.hpp>
 
 #include <initializer_list>
+#include <optional>
 
 namespace SushiRuntime
 {
     namespace Internal::Coherence
     {
+        namespace
+        {
+            /** @brief Returns whether node of problem is fixed to an executor reached through a link. */
+            [[nodiscard]] bool is_fixed_beyond_a_link(const PartitionProblem& problem, std::size_t node)
+            {
+                const std::optional<PlannedExecutor>& placed = problem.nodes[node].placed;
+                if (!placed)
+                    return false;
+                for (const PartitionDevice& device : problem.devices)
+                {
+                    if (device.executor == *placed)
+                        return device.link != nullptr;
+                }
+                return false;
+            }
+        } // namespace
+
         std::map<GlobalHandle, std::size_t> planned_home_nodes(const PartitionProblem& problem)
         {
             std::map<GlobalHandle, std::size_t> homes;
@@ -44,6 +62,8 @@ namespace SushiRuntime
                 for (std::size_t node = 0; node < problem.nodes.size(); ++node)
                 {
                     const PartitionNode& entry = problem.nodes[node];
+                    if (is_fixed_beyond_a_link(problem, node))
+                        continue;
                     for (const std::size_t buffer : writers ? entry.writes : entry.reads)
                     {
                         if (!problem.buffers[buffer].device)
@@ -54,12 +74,12 @@ namespace SushiRuntime
             return homes;
         }
 
-        std::map<GlobalHandle, DeviceKey> planned_homes(const PartitionModel& model,
-                                                        const std::vector<std::size_t>& placement)
+        std::map<GlobalHandle, PlannedExecutor> planned_homes(const PartitionModel& model,
+                                                              const std::vector<std::size_t>& placement)
         {
-            std::map<GlobalHandle, DeviceKey> homes;
+            std::map<GlobalHandle, PlannedExecutor> homes;
             for (const auto& home : planned_home_nodes(model.problem()))
-                homes.emplace(home.first, model.device_key(placement[home.second]));
+                homes.emplace(home.first, model.executor(placement[home.second]));
             return homes;
         }
     } // namespace Internal::Coherence

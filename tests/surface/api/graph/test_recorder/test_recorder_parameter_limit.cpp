@@ -35,7 +35,12 @@
 
 #include <gtest/gtest.h>
 
-#include <SushiRuntime/sushiruntime.hpp>
+#include <SushiRuntime/api/graph/node_options.hpp>
+#include <SushiRuntime/api/graph/recorder.hpp>
+#include <SushiRuntime/api/runtime/runtime.hpp>
+#include <SushiRuntime/api/vocabulary/dependencies.hpp>
+#include <SushiRuntime/core/error.hpp>
+#include <SushiRuntime/core/operation_id.hpp>
 
 #include "recorder_buffers.hpp"
 #include "recorder_fixtures.hpp"

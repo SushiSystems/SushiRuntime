@@ -79,6 +79,9 @@ namespace SushiRuntime
                     return profiles_;
                 }
 
+                /** @brief Returns the seconds one dispatch of cost takes on a device that profile describes. */
+                [[nodiscard]] static double node_time_on(const DeviceProfile& profile, const NodeCost& cost) noexcept;
+
                 /**
                  * @brief Returns the seconds one dispatch of cost takes on device.
                  * @return Nothing when device has no profile.

@@ -40,7 +40,17 @@
 #include <gtest/gtest.h>
 #include <sycl/sycl.hpp>
 
-#include <SushiRuntime/sushiruntime.hpp>
+#include <SushiRuntime/api/data/buffer.hpp>
+#include <SushiRuntime/api/graph/access.hpp>
+#include <SushiRuntime/api/graph/dynamic_graph.hpp>
+#include <SushiRuntime/api/graph/graph.hpp>
+#include <SushiRuntime/api/graph/recorder.hpp>
+#include <SushiRuntime/api/graph/region.hpp>
+#include <SushiRuntime/api/runtime/runtime.hpp>
+#include <SushiRuntime/api/vocabulary/dependencies.hpp>
+#include <SushiRuntime/context/context_handle.hpp>
+#include <SushiRuntime/core/error.hpp>
+#include <SushiRuntime/report/run_report.hpp>
 
 #include "recorder_buffers.hpp"
 #include "recorder_fixtures.hpp"

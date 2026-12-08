@@ -6,4 +6,5 @@
 sushiruntime_add_module_tests(
     MODULE dependency_tracking
     SOURCES
+        test_access_index.cpp
         test_dependency_tracker.cpp)

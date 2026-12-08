@@ -51,6 +51,12 @@ using SushiRuntime::Internal::Memory::ResidencyDirectory;
 
 namespace
 {
+    /** @brief Returns the executor of this machine's device host_key(@p ordinal). */
+    PlannedExecutor on_host(std::uint32_t ordinal)
+    {
+        return PlannedExecutor(LocalDevice{host_key(ordinal)});
+    }
+
     /** @brief Holds a chain of three nodes over planned buffers on two host devices of unequal speed. */
     class Small_PartitionApply : public ::testing::Test
     {
@@ -79,8 +85,8 @@ namespace
             /** @brief Returns the graph's problem over host_key(1) and host_key(2), each in a pool of its own. */
             [[nodiscard]] Result<GraphPartitionProblem> problem() const
             {
-                const std::vector<PartitionDevice> devices{PartitionDevice{host_key(1), 1, TransferPathID::named("pcie")},
-                                                           PartitionDevice{host_key(2), 2, TransferPathID::named("pcie")}};
+                const std::vector<PartitionDevice> devices{PartitionDevice{host_key(1), 1, TransferPathID::named("pcie"), nullptr, nullptr},
+                                                           PartitionDevice{host_key(2), 2, TransferPathID::named("pcie"), nullptr, nullptr}};
                 return make_graph_partition_problem(nodes_, memory_, directory_, devices);
             }
 
@@ -150,9 +156,9 @@ namespace
         cut.node_devices = {host_key(1), host_key(2), host_key(1)};
         PlannedSplit split;
         split.node = 1;
-        split.parts.push_back(PlannedSplitPart{host_key(2), SplitPart{0, 0, 4, 0, 2},
+        split.parts.push_back(PlannedSplitPart{on_host(2), SplitPart{0, 0, 4, 0, 2},
                                                {BufferRange{buffers_[0], 0, 300}}, {BufferRange{buffers_[1], 0, 100}}});
-        split.parts.push_back(PlannedSplitPart{host_key(1), SplitPart{0, 4, 12, 1, 2},
+        split.parts.push_back(PlannedSplitPart{on_host(1), SplitPart{0, 4, 12, 1, 2},
                                                {BufferRange{buffers_[0], 0, 300}}, {BufferRange{buffers_[1], 100, 300}}});
         cut.splits.push_back(split);
 
@@ -163,8 +169,8 @@ namespace
         const Internal::Graph::PlacedSplit& placed = *nodes_[1]->placed_split;
         ASSERT_EQ(placed.parts.size(), 2u);
         ASSERT_EQ(placed.access.size(), 2u);
-        EXPECT_EQ(placed.parts[0].device, 1u);
-        EXPECT_EQ(placed.parts[1].device, 0u);
+        EXPECT_EQ(placed.parts[0].executor, PartExecutor(LocalQueue{1}));
+        EXPECT_EQ(placed.parts[1].executor, PartExecutor(LocalQueue{0}));
         EXPECT_EQ(placed.parts[1].part, (SplitPart{0, 4, 12, 1, 2}));
         ASSERT_EQ(placed.access[1].writes.size(), 1u);
         EXPECT_EQ(placed.access[1].writes[0].offset, 100u);
@@ -181,8 +187,8 @@ namespace
         cut.node_devices = {host_key(1), host_key(2), host_key(1)};
         PlannedSplit split;
         split.node = 1;
-        split.parts.push_back(PlannedSplitPart{host_key(2), SplitPart{0, 0, 4, 0, 2}, {}, {}});
-        split.parts.push_back(PlannedSplitPart{host_key(9), SplitPart{0, 4, 12, 1, 2}, {}, {}});
+        split.parts.push_back(PlannedSplitPart{on_host(2), SplitPart{0, 0, 4, 0, 2}, {}, {}});
+        split.parts.push_back(PlannedSplitPart{on_host(9), SplitPart{0, 4, 12, 1, 2}, {}, {}});
         cut.splits.push_back(split);
 
         const Result<void> applied = apply_partition(graph.value(), cut);
@@ -201,8 +207,8 @@ namespace
         answer.node_devices = {host_key(1), host_key(2), host_key(1)};
         ASSERT_TRUE(apply_partition(first.value(), answer).has_value());
 
-        const std::vector<PartitionDevice> devices{PartitionDevice{host_key(1), 1, TransferPathID::named("pcie")},
-                                                   PartitionDevice{host_key(2), 2, TransferPathID::named("pcie")}};
+        const std::vector<PartitionDevice> devices{PartitionDevice{host_key(1), 1, TransferPathID::named("pcie"), nullptr, nullptr},
+                                                   PartitionDevice{host_key(2), 2, TransferPathID::named("pcie"), nullptr, nullptr}};
         const std::set<const Node*> assigned{nodes_[0].get(), nodes_[1].get(), nodes_[2].get()};
         const Result<GraphPartitionProblem> again =
             make_graph_partition_problem(nodes_, memory_, directory_, devices, assigned);
@@ -215,5 +221,27 @@ namespace
             EXPECT_FALSE(again.value().problem.nodes[node].placed.has_value());
             EXPECT_TRUE(stated.value().problem.nodes[node].placed.has_value());
         }
+    }
+
+    TEST_F(Small_PartitionApply, APartOnAWorkerDeviceKeepsTheWorkerAndIsNeverMappedToALocalIndex)
+    {
+        const Result<GraphPartitionProblem> graph = problem();
+        ASSERT_TRUE(graph.has_value());
+        PartitionAssignment cut;
+        cut.node_devices = {host_key(1), host_key(2), host_key(1)};
+        PlannedSplit split;
+        split.node = 1;
+        const WorkerDevice remote{4, host_key(1)};
+        split.parts.push_back(PlannedSplitPart{on_host(1), SplitPart{0, 0, 4, 0, 2}, {}, {}});
+        split.parts.push_back(PlannedSplitPart{PlannedExecutor(remote), SplitPart{0, 4, 12, 1, 2}, {}, {}});
+        cut.splits.push_back(split);
+
+        ASSERT_TRUE(apply_partition(graph.value(), cut).has_value());
+
+        ASSERT_NE(nodes_[1]->placed_split, nullptr);
+        const Internal::Graph::PlacedSplit& placed = *nodes_[1]->placed_split;
+        ASSERT_EQ(placed.parts.size(), 2u);
+        EXPECT_EQ(placed.parts[0].executor, PartExecutor(LocalQueue{0}));
+        EXPECT_EQ(placed.parts[1].executor, PartExecutor(remote));
     }
 } // namespace

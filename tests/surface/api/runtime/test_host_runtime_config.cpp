@@ -34,8 +34,15 @@
 
 #include <gtest/gtest.h>
 
+#include <SushiRuntime/api/data/device_index.hpp>
+#include <SushiRuntime/api/data/residency.hpp>
+#include <SushiRuntime/api/launch/extent.hpp>
+#include <SushiRuntime/api/runtime/host_runtime_config.hpp>
+#include <SushiRuntime/api/runtime/runtime.hpp>
+#include <SushiRuntime/api/vocabulary/dependencies.hpp>
+#include <SushiRuntime/core/error.hpp>
 #include <SushiRuntime/core/seeded_executor.hpp>
-#include <SushiRuntime/sushiruntime.hpp>
+#include <SushiRuntime/core/span.hpp>
 
 #include "support/runtime_contract.hpp"
 

@@ -23,7 +23,7 @@
 
 /**
  * @file split_dispatch.hpp
- * @brief Declares SplitDispatchPart and dispatch_split() and join_split(), which run a split node's parts.
+ * @brief Declares SplitDispatchPart and dispatch_split(), which run a split node's parts and its join.
  * @see modules/engine/task/README.md
  * @author Mustafa Garip
  */
@@ -31,47 +31,60 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <vector>
 
 #include <sycl/sycl.hpp>
 
 #include <SushiRuntime/core/export.hpp>
+#include <SushiRuntime/core/result.hpp>
 #include <SushiRuntime/core/span.hpp>
 #include <SushiRuntime/machine/node_split.hpp>
+#include <SushiRuntime/machine/part_executor.hpp>
+#include <SushiRuntime/machine/split_part.hpp>
 #include <SushiRuntime/task/kernel_pointers.hpp>
+#include <SushiRuntime/task/part_runner.hpp>
+#include <SushiRuntime/task/split_stage.hpp>
 
 namespace SushiRuntime
 {
     namespace Internal::Graph
     {
-        /** @brief Names one part of a split node and the device index it runs on. */
+        /** @brief Names one part of a split node and the executor it runs on. */
         struct SplitDispatchPart
         {
-            std::size_t device = 0; /**< Index into the runtime's device set. */
+            PartExecutor executor;  /**< A queue of this machine or a device of a worker. */
             SplitPart part;         /**< Range of the axis and place in slice order. */
         };
 
-        /**
-         * @brief Submits every part of @p split, each on its device, and returns their events in slice order.
-         *
-         * Each slice gets its part, the device's queue, @p dependencies and @p pointers bound there
-         * (null for a node with no pointers); nothing is waited on, so all parts are in flight at once.
-         * @param dependencies The node's input events, the only ones each part depends on.
-         * @param queue_of Returns the queue of a device index.
-         */
-        [[nodiscard]] SUSHIRUNTIME_API std::vector<sycl::event>
-        dispatch_split(const NodeSplit& split, span<const SplitDispatchPart> parts, span<const sycl::event> dependencies,
-                       KernelPointers* pointers, const std::function<sycl::queue&(std::size_t)>& queue_of);
+        /** @brief Holds one part dispatch_split() submitted: where it ran, its range, its event and its submit time. */
+        struct SubmittedPart
+        {
+            PartExecutor executor;       /**< Where the part ran. */
+            SplitPart part;              /**< Range of the axis the part ran over. */
+            sycl::event event;           /**< The part's own event. */
+            std::uint64_t submit_ns = 0; /**< Reading of PartSubmissions::steady_now taken before the submit. */
+        };
+
+        /** @brief Collects the parts one dispatch submitted, for the part records the scheduler writes at reap. */
+        struct PartSubmissions
+        {
+            std::function<std::uint64_t()> steady_now; /**< Returns the steady clock in nanoseconds; empty reads 0. */
+            std::vector<SubmittedPart> parts;          /**< The parts in submit order; never the fold. */
+        };
 
         /**
-         * @brief Waits on @p part_events, then hands the parts to the split's combine in slice order.
-         *
-         * Only these events are waited on, never a whole queue, so other work on a part's queue
-         * does not hold the node. The wait also drives a lazy event model such as AdaptiveCpp's.
-         * @param part_events The events dispatch_split() returned for @p parts.
+         * @brief Hands what @p stage names of @p split to @p runner, each command on its executor, waiting on nothing;
+         *        @p submitted, when not null, receives every part that ends through an event, never the fold.
+         * @param parts The parts in ascending range order, cut on the grain; for SplitStage::Join the fold's executor.
+         * @param node Passed to the runner in each order; a counted part is counted on this node.
+         * @return The node's event (the fold's, the join over the parts with an event, or a complete one); before
+         *         any submit, InvalidArgument off the grain or the runner's reach error; else the first submit's.
          */
-        SUSHIRUNTIME_API void join_split(const NodeSplit& split, span<const SplitDispatchPart> parts,
-                                         span<const sycl::event> part_events);
+        [[nodiscard]] SUSHIRUNTIME_API Result<sycl::event>
+        dispatch_split(const NodeSplit& split, span<const SplitDispatchPart> parts, span<const sycl::event> dependencies,
+                       KernelPointers* pointers, PartRunner& runner, SplitStage stage = SplitStage::PartsAndJoin,
+                       PartSubmissions* submitted = nullptr, Node* node = nullptr);
     } // namespace Internal::Graph
 } // namespace SushiRuntime

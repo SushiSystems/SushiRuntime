@@ -34,6 +34,7 @@
 
 #include <SushiRuntime/region/buffer_region.hpp>
 #include <SushiRuntime/task/split_dispatch.hpp>
+#include <SushiRuntime/task/split_stage.hpp>
 
 namespace SushiRuntime
 {
@@ -49,12 +50,14 @@ namespace SushiRuntime
         /**
          * @brief Holds the parts a node runs as, in slice order, and what each part touches.
          *
-         * parts and access have one entry per part; parts is contiguous so dispatch_split() reads it as is.
+         * parts and access have one entry per part; parts is contiguous so dispatch_split() reads it as is. A
+         * fold node holds one entry, the device of the fold and the whole axis, with stage SplitStage::Join.
          */
         struct PlacedSplit
         {
-            std::vector<SplitDispatchPart> parts;   /**< Device index and axis range of each part. */
-            std::vector<PlacedSplitAccess> access;  /**< Bytes each part reads and writes. */
+            std::vector<SplitDispatchPart> parts;           /**< Device index and axis range of each part. */
+            std::vector<PlacedSplitAccess> access;          /**< Bytes each part reads and writes. */
+            SplitStage stage = SplitStage::PartsAndJoin;    /**< Which commands the node's dispatch submits. */
         };
     } // namespace Internal::Graph
 } // namespace SushiRuntime

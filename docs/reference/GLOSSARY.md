@@ -98,3 +98,5 @@ The list is generated in `docs/design/README.md`.
 **GLOBAL_HANDLE**: One identity for every buffer on every device and machine, resolved by the runtime, with the copies between devices planned as graph nodes. See [the design](../design/GLOBAL_HANDLE/README.md).
 
 **LAYERED_EXECUTION**: What SushiRuntime adds so that SushiBLAS, SushiAI and SushiEngine can say where their work runs without writing it into their code: a placement vocabulary on every node, a description of... See [the design](../design/LAYERED_EXECUTION/README.md).
+
+**PLAN_BUILD_COST**: What recording and compiling a task graph costs per node and per build, and how it is kept low: a tracker and a task graph that are used again, a cycle check sized to the graph, and recording entries taken from blocks. See [the design](../design/PLAN_BUILD_COST/README.md).

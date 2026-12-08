@@ -39,6 +39,8 @@ K_BUILD_FOLDERS = ("modules", "tests", "applications")
 # A consumer project built by the packaging test with its own -fsycl; no list of this tree names it.
 K_SKIPPED_FOLDERS = ("tests/package",)
 K_EXAMPLES = "applications/examples"
+# The test tree is on every test target's include path, so a quoted "support/..." include resolves there.
+K_TEST_INCLUDE_ROOT = "tests"
 K_RECORDING_FOLDERS = ("tests", "applications")
 K_INCLUDE_ROOTS_GLOB = "modules/*/*/include"
 K_INCLUDE_ROOT_DEPTH = 4
@@ -272,8 +274,13 @@ class UnitTree:
         return self._texts[path]
 
     def _quoted(self, target: str, includer: Path, unit: Path) -> Path | None:
-        """Returns the file a quoted include names beside the includer, the unit or the examples."""
-        candidates = (includer.parent / target, unit.parent / target, self.root / K_EXAMPLES / target)
+        """Returns the file a quoted include names beside the includer, the unit, the examples or the test tree."""
+        candidates = (
+            includer.parent / target,
+            unit.parent / target,
+            self.root / K_EXAMPLES / target,
+            self.root / K_TEST_INCLUDE_ROOT / target,
+        )
         found = next((path for path in candidates if self.has_file(path)), None)
         return None if found is None else self._files.canonical(found)
 

@@ -133,6 +133,12 @@ namespace SushiRuntime
             virtual bool supports_asynchronous_run() const { return false; }
 
             /**
+             * @brief Returns whether a run submits a node's queue body to a device queue; false for an engine
+             *        that runs every node on the host, where a node with only a queue form cannot run.
+             */
+            [[nodiscard]] virtual bool runs_queue_bodies() const noexcept { return true; }
+
+            /**
              * @brief Starts a run and returns immediately, without waiting.
              * @pre supports_asynchronous_run() is true. Exactly one complete() follows a
              *      submit() that returned a value, and the plan stays alive until it returns.

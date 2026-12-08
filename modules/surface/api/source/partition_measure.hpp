@@ -31,9 +31,10 @@
 #pragma once
 
 #include <cstddef>
+#include <string>
 
-#include <SushiRuntime/execution/runtime_context.hpp>
 #include <SushiRuntime/graph/compiled_graph.hpp>
+#include <SushiRuntime/partition_session/profile_store.hpp>
 
 namespace SushiRuntime
 {
@@ -43,23 +44,24 @@ namespace SushiRuntime
 
         /**
          * @brief Adds a finished run of plan to the ledger of the graph's own partition session.
-         *
-         * The session takes the run only when the problem the graph was placed by is its plan in force,
-         * and counts it as dropped otherwise; a timed run also hands over its dispatches.
+         * The session takes the run only when its problem is the plan in force, else counts it dropped;
+         * a timed run also hands over its dispatches and its parts' times (launches to the ProfileStore).
+         * @param profiles  The runtime's profiles, which take the parts' launch times.
          * @param partition The partition of the graph that ran; null for none.
          * @param seconds   Seconds the steps took on the engine's clock.
          */
-        void measure_partitioned_run(const GraphPartition* partition, const Internal::Graph::CompiledGraph& plan,
-                                     std::size_t steps, double seconds);
+        void measure_partitioned_run(Internal::Coherence::ProfileStore& profiles, const GraphPartition* partition,
+                                     const Internal::Graph::CompiledGraph& plan, std::size_t steps, double seconds);
 
         /**
          * @brief Folds the ledger of the graph's session into the runtime's profile file, when one is set,
-         *        then rebalances that session's plan; called at a horizon the graph's run passed.
-         *
-         * Only the graph whose run passed the horizon rebalances. A failed write is logged and the run goes on.
-         * @param partition The partition of the graph that ran; null for none.
+         *        then rebalances that session's plan; called at a horizon the graph's run passed. Only that graph
+         *        rebalances; a failed write is logged and the run goes on.
+         * @param profiles     The runtime's profiles, which the ledger folds into, and @p profile_file its file.
+         * @param partition    The partition of the graph that ran; null for none.
          * @see docs/design/GLOBAL_HANDLE/PARTITIONING.md
          */
-        void fold_partition_ledger(Internal::Execution::RuntimeContext& context, const GraphPartition* partition);
+        void fold_partition_ledger(Internal::Coherence::ProfileStore& profiles, const std::string& profile_file,
+                                   const GraphPartition* partition);
     } // namespace Detail
 } // namespace SushiRuntime

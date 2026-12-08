@@ -39,6 +39,7 @@
 #include <SushiRuntime/core/error.hpp>
 #include <SushiRuntime/device_profile/dispatch_observation.hpp>
 #include <SushiRuntime/log/logger.hpp>
+#include <SushiRuntime/partition_session/part_delivery.hpp>
 #include <SushiRuntime/partition_session/partition_sessions.hpp>
 #include <SushiRuntime/report/node_table.hpp>
 
@@ -48,8 +49,8 @@ namespace SushiRuntime
 {
     namespace Detail
     {
-        void measure_partitioned_run(const GraphPartition* partition, const Internal::Graph::CompiledGraph& plan,
-                                     std::size_t steps, double seconds)
+        void measure_partitioned_run(Internal::Coherence::ProfileStore& profiles, const GraphPartition* partition,
+                                     const Internal::Graph::CompiledGraph& plan, std::size_t steps, double seconds)
         {
             Internal::Coherence::PartitionSession* session = partition != nullptr ? partition->session() : nullptr;
             if (session == nullptr || !session->has_plan())
@@ -61,23 +62,33 @@ namespace SushiRuntime
             {
                 Internal::Coherence::DeviceKeyTable devices;
                 for (const Internal::Coherence::PartitionDevice& device : session->devices())
-                    devices.by_index.push_back(device.key);
+                    devices.by_index.push_back(device_of(device.executor));
                 dispatches = Internal::Coherence::observe_dispatches(plan.observation.events, *table, devices);
+            }
+            // The parts' times reach the store's size buckets and the session's rebalance through the same list.
+            if (plan.profiling && !plan.part_records.empty())
+            {
+                Internal::Coherence::DeviceKeyTable devices;
+                for (const Internal::Coherence::PartitionDevice& device : session->devices())
+                    devices.by_index.push_back(device_of(device.executor));
+                const std::vector<Internal::Coherence::DispatchObservation> parts = Internal::Coherence::deliver_part_records(
+                    plan.part_records, plan.observation.device_clocks, devices, profiles);
+                dispatches.insert(dispatches.end(), parts.begin(), parts.end());
             }
             static_cast<void>(session->measure(partition->placed_problem_hash(), steps, seconds, dispatches));
         }
 
-        void fold_partition_ledger(Internal::Execution::RuntimeContext& context, const GraphPartition* partition)
+        void fold_partition_ledger(Internal::Coherence::ProfileStore& profiles, const std::string& path,
+                                   const GraphPartition* partition)
         {
             Internal::Coherence::PartitionSession* session = partition != nullptr ? partition->session() : nullptr;
-            const std::string& path = context.settings().device_profile_file;
             if (session == nullptr || !session->has_plan())
                 return;
             // A replaying runtime may have no profile file; its horizons still put the journal's next plan in force.
             if (!path.empty())
             {
                 const Result<bool> folded =
-                    session->fold_into(context.partitioning().profiles(), std::filesystem::path(path));
+                    session->fold_into(profiles, std::filesystem::path(path));
                 if (!folded)
                     SR_LOG_WARN(K_API_LOG_CATEGORY,
                                 "The measured device times were not folded into the profile file {}: {}; the next "

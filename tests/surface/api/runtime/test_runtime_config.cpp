@@ -39,7 +39,17 @@
 #include <gtest/gtest.h>
 #include <sycl/sycl.hpp>
 
-#include <SushiRuntime/sushiruntime.hpp>
+#include <SushiRuntime/api/data/device_index.hpp>
+#include <SushiRuntime/api/data/residency.hpp>
+#include <SushiRuntime/api/runtime/runtime.hpp>
+#include <SushiRuntime/api/runtime/runtime_config.hpp>
+#include <SushiRuntime/api/vocabulary/dependencies.hpp>
+#include <SushiRuntime/core/error.hpp>
+#include <SushiRuntime/core/result.hpp>
+#include <SushiRuntime/core/span.hpp>
+#include <SushiRuntime/machine/device_description.hpp>
+#include <SushiRuntime/machine/device_kind.hpp>
+#include <SushiRuntime/machine/pin_policy.hpp>
 
 #include "support/buffer_contents.hpp"
 #include "support/runtime_environment.hpp"

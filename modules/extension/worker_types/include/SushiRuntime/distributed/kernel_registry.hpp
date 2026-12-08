@@ -40,9 +40,14 @@
 
 #include <SushiRuntime/core/export.hpp>
 #include <SushiRuntime/core/ref_counted.hpp>
+#include <SushiRuntime/core/result.hpp>
 #include <SushiRuntime/core/span.hpp>
 #include <SushiRuntime/api/graph/node_options.hpp>
 #include <SushiRuntime/distributed/buffer_view.hpp>
+#include <SushiRuntime/handle/bound_operands.hpp>
+#include <SushiRuntime/machine/split_part.hpp>
+#include <SushiRuntime/machine/local_part_kernels.hpp>
+#include <SushiRuntime/machine/part_kernels.hpp>
 
 namespace SushiRuntime
 {
@@ -56,7 +61,7 @@ namespace SushiRuntime
          * is only read, by any thread.
          * @pre Every kernel is registered before the registry is given to either.
          */
-        class SUSHIRUNTIME_API KernelRegistry : public RefCounted
+        class SUSHIRUNTIME_API KernelRegistry : public RefCounted, public PartKernels
         {
             public:
                 /**
@@ -97,6 +102,25 @@ namespace SushiRuntime
                  */
                 void register_host_kernel(OperationID id, HostKernel kernel);
 
+                /**
+                 * @brief Sets the kernel that runs one part of an operation, replacing the one set before.
+                 *
+                 * submit() then runs it, so a runtime that installs this registry runs a split
+                 * node's local parts through the same kernel a worker holds.
+                 * @pre id names an operation, kernel holds a callable and seal() has not been called.
+                 */
+                void register_part_kernel(OperationID id, LocalPartKernels::Kernel kernel);
+
+                /** @brief Returns whether an operation has a part kernel. */
+                [[nodiscard]] bool has_part_kernel(OperationID id) const;
+
+                /** @brief Calls the part kernel of @p operation, or answers InvalidArgument when it has none. */
+                [[nodiscard]] Result<sycl::event>
+                submit(OperationID operation, SushiRuntime::span<const std::uint64_t> parameters,
+                       const SplitPart& part, sycl::queue& queue,
+                       SushiRuntime::span<const sycl::event> dependencies,
+                       BoundOperands operands) const override;
+
                 /** @brief Closes the registry to register_kernel(); a second call does nothing. */
                 void seal() noexcept;
 
@@ -128,6 +152,9 @@ namespace SushiRuntime
 
                 /** @brief Holds the host kernels by the value of their operation id. */
                 std::unordered_map<std::uint32_t, HostKernel> host_kernels_;
+
+                /** @brief Holds the part kernels; submit() forwards to it. */
+                LocalPartKernels part_kernels_;
 
                 /** @brief Set by seal(), before any other thread reads kernels_. */
                 std::atomic<bool> sealed_{false};

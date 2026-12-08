@@ -41,3 +41,8 @@ except the removal race, which starts two threads.
 | `EarliestDeadlineIsAtOrBeforeTheMovedDeadlineAfterAChunk` | After a chunk moves a deadline on, the published bound is at or before the moved deadline. |
 | `ATakeLeavesNoEarliestDeadline` | After the only task with a deadline is taken and the next pass runs, no deadline is published. |
 | `Medium_PendingTasksRace.TwoRemovalsOfOneTaskHaveOneWinner` | One round per row, 200 rows. In each one thread calls `take` and another `take_for_worker` for the same task. Both wait at a `StartGate`, which spins until the two have arrived, so the calls overlap as closely as two threads can. Whichever order the scheduler picks, exactly one of them gets the node. |
+| `AReassignedPartsLateChunksFromTheAbandonedDispatchAreRefused` | A part's task taken back carries its `PartReturn`; the part inserted again under a new task id at the same output version is expected, and chunks of the abandoned task id are not. |
+
+## compile_part_end.cpp
+
+The file includes `part_end.hpp` alone, so the header carries every include it needs.

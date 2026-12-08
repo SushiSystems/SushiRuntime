@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -118,6 +119,14 @@ namespace SushiRuntime::Distributed::Wire
             void put_u64(std::uint64_t value)
             {
                 put_little_endian<std::uint64_t>(value);
+            }
+
+            /** @brief Appends a 64-bit IEEE 754 double as the eight bytes of its bit pattern. */
+            void put_f64(double value)
+            {
+                std::uint64_t bits = 0;
+                std::memcpy(&bits, &value, sizeof(bits));
+                put_little_endian<std::uint64_t>(bits);
             }
 
             /** @brief Appends a 32-bit signed integer in two's complement. */
@@ -253,6 +262,27 @@ namespace SushiRuntime::Distributed::Wire
             [[nodiscard]] std::uint64_t read_u64() noexcept
             {
                 return read_little_endian<std::uint64_t>();
+            }
+
+            /**
+             * @brief Reads a 64-bit IEEE 754 double; a value that is not finite or is negative fails with
+             *        OutOfRange.
+             * @return The value, or 0 after a failure.
+             */
+            [[nodiscard]] double read_f64_at_least_zero() noexcept
+            {
+                const std::size_t start = position_;
+                const std::uint64_t bits = read_little_endian<std::uint64_t>();
+                double value = 0.0;
+                std::memcpy(&value, &bits, sizeof(value));
+                if (!ok())
+                    return 0.0;
+                if (!std::isfinite(value) || value < 0.0)
+                {
+                    fail(CodecStatus::OutOfRange, start);
+                    return 0.0;
+                }
+                return value;
             }
 
             /** @brief Reads a 32-bit signed integer in two's complement. */

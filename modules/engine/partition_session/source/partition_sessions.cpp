@@ -51,10 +51,48 @@ namespace SushiRuntime
 
         bool PartitionSessions::is_active() const
         {
-            if (parts_.partitioners.scheduler && parts_.profiles->model() != nullptr)
-                return true;
             const std::lock_guard<std::mutex> lock(mutex_);
-            return !replays_.empty();
+            return plans_live() || !replays_.empty();
+        }
+
+        void PartitionSessions::set_sharing(WorkSharing sharing)
+        {
+            const std::lock_guard<std::mutex> lock(mutex_);
+            parts_.sharing = sharing;
+        }
+
+        WorkSharing PartitionSessions::sharing() const
+        {
+            const std::lock_guard<std::mutex> lock(mutex_);
+            return parts_.sharing;
+        }
+
+        void PartitionSessions::set_linked_executors(std::shared_ptr<const LinkedExecutorSource> source)
+        {
+            const std::lock_guard<std::mutex> lock(mutex_);
+            linked_ = std::move(source);
+        }
+
+        std::vector<PartitionDevice> PartitionSessions::planning_devices() const
+        {
+            std::shared_ptr<const LinkedExecutorSource> linked;
+            {
+                const std::lock_guard<std::mutex> lock(mutex_);
+                if (parts_.sharing != WorkSharing::Off)
+                    linked = linked_;
+            }
+            std::vector<PartitionDevice> devices = parts_.devices;
+            if (linked != nullptr)
+            {
+                std::vector<PartitionDevice> remote = linked->linked_executors();
+                devices.insert(devices.end(), remote.begin(), remote.end());
+            }
+            return devices;
+        }
+
+        bool PartitionSessions::plans_live() const
+        {
+            return parts_.sharing != WorkSharing::Off && parts_.partitioners.scheduler && parts_.profiles->model() != nullptr;
         }
 
         Result<void> PartitionSessions::replay(std::vector<PlacementJournalEntry> entries)
@@ -88,8 +126,9 @@ namespace SushiRuntime
                     if (waiting->second.empty())
                         replays_.erase(waiting);
                 }
-                else if (parts_.partitioners.scheduler && parts_.profiles->model() != nullptr)
-                    source = std::make_unique<LivePlanSource>(parts_.profiles, parts_.partitioners, parts_.margin);
+                else if (plans_live())
+                    source = std::make_unique<LivePlanSource>(parts_.profiles, parts_.partitioners, parts_.margin,
+                                                              parts_.sharing);
                 else
                     return nullptr;
                 occurrence = opened_[first_problem_hash]++;

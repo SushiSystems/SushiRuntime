@@ -9,13 +9,15 @@ A section is named after a test file, and a subsection after the test, helper or
 
 ## distributed/test_kernel_registry.cpp
 
-### `SealedRegistryStopsARegistration`, `SealingKeepsTheRegisteredKernels`, `EmptyKernelStopsTheRegistration`
+### `SealedRegistryStopsARegistration`, `SealingKeepsTheRegisteredKernels`, `EmptyKernelStopsTheRegistration`, `SealedRegistryStopsAPartKernelRegistration`
 
 Finding QC-37. `Medium_KernelRegistryDeathTest` needs no queue: its kernel returns a default event
 and is never called. After `seal()`, `register_kernel` must stop the process for a new operation
 and for one already registered. `SealingKeepsTheRegisteredKernels` runs small: sealing marks the
 registry sealed and keeps what it held. A default-constructed `Kernel` must stop a registration on
 an open registry and on a sealed one, with the message that names the empty kernel.
+`SealedRegistryStopsAPartKernelRegistration`: `has_part_kernel()` answers for a registered part
+kernel and not for another operation, and after `seal()` `register_part_kernel` stops the process.
 
 ## distributed/test_buffer_view.cpp
 

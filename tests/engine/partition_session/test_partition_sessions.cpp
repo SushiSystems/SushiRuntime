@@ -30,10 +30,13 @@
 
 #include <gtest/gtest.h>
 
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 #include <SushiRuntime/partition_session/partition_sessions.hpp>
@@ -56,6 +59,52 @@ namespace
         EXPECT_FALSE(sessions.is_active());
         EXPECT_EQ(sessions.open(problem_hash(chain(3, 100, 2))), nullptr);
         EXPECT_TRUE(sessions.last_report().rows.empty());
+    }
+
+    TEST(Small_PartitionSessions, WithSharingOffNothingOpensSoEveryNodeRunsWhole)
+    {
+        PartitionSessions sessions(registry_parts({1.0, 2.0}));
+        sessions.set_sharing(WorkSharing::Off);
+
+        EXPECT_FALSE(sessions.is_active());
+        EXPECT_EQ(sessions.open(problem_hash(chain(3, 100, 2))), nullptr);
+    }
+
+    /** @brief Tests that a registry left at its default sharing, Off, never builds the partitioner. */
+    TEST(Small_PartitionSessions, WithTheDefaultSharingOffThePartitionerIsNotReached)
+    {
+        PartitionSessionsParts parts = registry_parts({1.0, 2.0});
+        parts.sharing = PartitionSessionsParts{}.sharing;
+        const auto built = std::make_shared<std::size_t>(0);
+        parts.partitioners.scheduler = [built](std::shared_ptr<const CostModel> costs, WorkSharing sharing)
+        {
+            ++*built;
+            return runtime_factories().scheduler(std::move(costs), sharing);
+        };
+        PartitionSessions sessions(std::move(parts));
+
+        const std::shared_ptr<PartitionSession> session = sessions.open(problem_hash(chain(3, 100, 2)));
+
+        EXPECT_EQ(sessions.sharing(), WorkSharing::Off);
+        EXPECT_EQ(session, nullptr);
+        EXPECT_EQ(*built, 0u);
+    }
+
+    TEST(Small_PartitionSessions, SharingOnOverASeededStoreWithNoProfileFileReachesThePartitioner)
+    {
+        PartitionSessionsParts parts = registry_parts({1.0, 2.0});
+        parts.profiles = std::make_shared<ProfileStore>(nullptr);
+        parts.sharing = WorkSharing::Off;
+        PartitionSessions sessions(std::move(parts));
+        ASSERT_TRUE(sessions.profiles().seed(speed_model({1.0, 2.0})));
+        sessions.set_sharing(WorkSharing::Time);
+        const PartitionProblem problem = independent_nodes(2, 2);
+
+        const std::shared_ptr<PartitionSession> session = sessions.open(problem_hash(problem));
+
+        ASSERT_NE(session, nullptr);
+        EXPECT_TRUE(session->partition(problem).has_value());
+        EXPECT_EQ(sessions.sharing(), WorkSharing::Time);
     }
 
     TEST(Small_PartitionSessions, TwoGraphsKeepTheirOwnPlansAndReports)

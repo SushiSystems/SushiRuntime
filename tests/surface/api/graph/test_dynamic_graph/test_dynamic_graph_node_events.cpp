@@ -32,7 +32,10 @@
 
 #include <gtest/gtest.h>
 
-#include <SushiRuntime/sushiruntime.hpp>
+#include <SushiRuntime/api/data/buffer.hpp>
+#include <SushiRuntime/api/graph/dynamic_graph.hpp>
+#include <SushiRuntime/api/vocabulary/dependencies.hpp>
+#include <SushiRuntime/report/run_report.hpp>
 
 #include "run_recorder.hpp"
 #include "support/host_runtime.hpp"

@@ -271,20 +271,21 @@ compiled under, and whenever its copy plan is not steady or covers a buffer the 
 `Detail::PlanCacheState`, which `source/plan_cache.cpp` defines; the pointer is null until the
 first build. compiled_plan() is protected because the test seams of the owning Graph read it; it
 returns a `Detail::Plan*`, which `engine_handles/plan_access.hpp` turns into the engine's type. It
-keeps one registration index per rule. compile_count() and coherence_plan_count() are its public members. The source of a move has no plan, is
-stale, and counts zero compiles and zero coherence plans.
+keeps one registration index per rule. compile_count(), reuse_count() and coherence_plan_count() are its public members. The source of a move has no plan, is
+stale, and counts zero compiles, reuses and coherence plans; each side keeps its own backing `TaskGraph`.
 
 ### build
 
-build() builds a fresh backing graph by replaying the recorder, compiles it, hands the plan to
-`ExecutionEngine::prepare()` and caches it. Its compile places the nodes through the `GraphPartition` the cache keeps across builds, so the same problem keeps its answer and a horizon that put another plan in force makes the plan stale, as `coherence_replan_due()` does for a `DynamicGraph`; `discard()` drops it with the plan. The compile then calls `plan_region_coherence()`, the composer's hook, through a `TaskGraph::NodeSplice`; the plan state keeps the `CopyPlan`, a steady
+build() first tries to keep the plan (see Reuse). Otherwise it calls `TaskGraph::restart()` on the one backing graph the cache owns, which issues the indices a new graph would, replays the recorder onto it, compiles it, hands the plan to `ExecutionEngine::prepare()` and caches it. Its compile places the nodes through the `GraphPartition` the cache keeps across builds, so the same problem keeps its answer and a horizon that put another plan in force makes the plan stale, as `coherence_replan_due()` does for a `DynamicGraph`. The compile then calls `plan_region_coherence()`, the composer's hook, through a `TaskGraph::NodeSplice`; the plan state keeps the `CopyPlan`, a steady
 one replays with no planner call and one that is not steady makes the plan stale. A `HostWriteWatch` (`source/host_write_watch.hpp`) over the plan's buffers, armed at the build, makes it stale after a host write to one of them, by the marks `platform/memory`'s README describes. During the replay it resolves every node once against
 the rules in force and stores the winning position in the node's `placement_rule`; the plan state
 also keeps a share of the rule set, so a later `set_placement_rules()` cannot free what a compiled
 plan was resolved against. `describe_plan()` reports the position as `PlanNode::placement_rule`.
-The compiled plan snapshots its own replay baseline (in-degrees) so the fluent layer never touches
-Node's scheduler-internal state. compile() drains its builder, so a fresh TaskGraph is built
-whenever the topology changes.
+The compiled plan snapshots its own replay baseline (in-degrees) so the fluent layer never touches Node's scheduler-internal state. compile() drains its builder, and the next build restarts it.
+
+### Reuse
+
+A build keeps each node's `Detail::NodeShape` and each rule's name. build() compares the recorder with them first; a State rule's regions are read into lists the cache keeps, so an equal recording allocates nothing. On equality each node takes the new work, controls and live fields through `rebind_described_node()`, the plan is rearmed, `ExecutionEngine::prepare()` and `classify_chain()` run again (the new classification has no recorded step) and reuse_count() rises. A declared split is part of the shape: an equal split is reused, and one that differs in any field means a build. A recording reaches reuse after `recorder().clear()` or `Graph::clear()`; `discard()`, which the second calls, frees each node's work (`release_described_work()`) and leaves the plan stale. The rule is docs/design/LAYERED_EXECUTION/PLAN_REUSE.md.
 
 ### describe_plan
 
@@ -317,8 +318,7 @@ makes none stale. build() is the stage zone `plan.build`, with the fine zones `p
 
 ### compiles_
 
-compiles_ counts the times the backing graph has been compiled. It stays at 1 across a multi-step
-run of a late-bound graph whose sizes and enable flags change every step.
+compiles_ counts the times the backing graph has been compiled; a kept plan adds to reuses_ instead. It stays at 1 across a multi-step run of a late-bound graph whose sizes and enable flags change every step.
 
 ## step_driver.hpp
 

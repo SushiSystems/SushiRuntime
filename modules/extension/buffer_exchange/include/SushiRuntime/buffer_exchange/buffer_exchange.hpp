@@ -35,6 +35,7 @@
 #include <cstdint>
 #include <memory>
 #include <mutex>
+#include <unordered_map>
 
 #include <SushiRuntime/core/export.hpp>
 #include <SushiRuntime/core/span.hpp>
@@ -48,7 +49,8 @@ namespace SushiRuntime
 {
     namespace Distributed
     {
-        class OutputTransferTable;
+        class OutputLanding;
+        struct LandingContext;
 
         /**
          * @brief Names what apply_output_chunk() did with a chunk.
@@ -60,7 +62,7 @@ namespace SushiRuntime
             Stale,     /**< The shared buffer is not at the chunk's version; nothing was written. */
             Gone,      /**< The buffer is not shared any more; nothing was written. */
             Gap,       /**< The offset is neither 0 nor the next expected; transfer discarded. */
-            Malformed, /**< Wrong purpose, a size that differs from the buffer's, or overflow. */
+            Malformed, /**< Wrong purpose, a size that differs, overflow, or bytes outside a part's runs. */
         };
 
         /**
@@ -112,11 +114,19 @@ namespace SushiRuntime
                                                                       std::uint32_t version);
 
                 /**
-                 * @brief Writes one task-output chunk in place through SharedBuffers::write().
+                 * @brief Registers how a task's output chunks land, before the task is sent.
                  *
-                 * Accepts offset 0 or the next expected offset of that task and buffer; a gap
-                 * or a repeat discards the transfer's progress.
-                 * @pre PendingTasks::expects_output() returned true for this chunk and peer.
+                 * Every later apply_output_chunk(), finish_task() and forget_task() of the task goes to
+                 * @p landing, and a pull of an input the landing names is served from its device. A task
+                 * registered with nothing lands whole. A second call for a task replaces its landing.
+                 */
+                void declare_landing(std::uint64_t task_id, std::unique_ptr<OutputLanding> landing);
+
+                /**
+                 * @brief Writes one task-output chunk through the task's landing.
+                 * A task with no landing accepts offset 0 or the next expected offset of that task and
+                 * buffer; a gap or a repeat discards the transfer's progress. PendingTasks::expects_output()
+                 * must have passed the chunk.
                  * @param last_chunk The frame's last-chunk flag.
                  */
                 [[nodiscard]] ChunkStatus apply_output_chunk(PeerID from,
@@ -138,6 +148,15 @@ namespace SushiRuntime
                 [[nodiscard]] BufferExchangeStatistics statistics() const noexcept;
 
             private:
+                /** @brief Returns the landing registered for a task, or null for a whole task. */
+                [[nodiscard]] std::shared_ptr<OutputLanding> landing_of(std::uint64_t task_id) const;
+
+                /** @brief Returns the landing registered for a task, or null, and drops the registration. */
+                [[nodiscard]] std::shared_ptr<OutputLanding> release_landing(std::uint64_t task_id) noexcept;
+
+                /** @brief Returns what a landing is lent on each call. */
+                [[nodiscard]] LandingContext context() noexcept;
+
                 /// @brief Guards the progress of incoming transfers; free during a SharedBuffers call.
                 mutable std::mutex mutex_;
 
@@ -159,8 +178,11 @@ namespace SushiRuntime
                 /// @brief Output chunks refused as Stale.
                 std::atomic<std::uint64_t> stale_writebacks_{0};
 
-                /// @brief Next expected offset of every incoming transfer, by task and buffer.
-                std::unique_ptr<OutputTransferTable> transfers_;
+                /// @brief Lands the outputs of every task with no registered landing.
+                std::unique_ptr<OutputLanding> whole_;
+
+                /// @brief The landing declare_landing() registered, by task id; guarded by mutex_.
+                std::unordered_map<std::uint64_t, std::shared_ptr<OutputLanding>> routes_;
         };
 
     } // namespace Distributed

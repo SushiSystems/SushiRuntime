@@ -441,7 +441,7 @@ that fails on the worker.
 
 ## 11. Protocol versions
 
-The wire protocol is version 5, and a peer of another version is refused. Build the master and
+The wire protocol is version 6, and a peer of another version is refused. Build the master and
 every worker from one commit; `--version` on a worker prints the version it speaks.
 [The module README](../../modules/extension/distributed/README.md) has the frame layout.
 

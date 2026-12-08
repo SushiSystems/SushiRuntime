@@ -82,6 +82,8 @@ group by the names it holds.
 | Facts | `Small_WorkerDirectory.TargetNamingTheMachineLabelAndDeviceOfAProvenHelloPicksItsWorker`, `Small_WorkerDirectory.TargetNeedingMoreDeviceMemoryThanTheHelloReportedIsAbsent`, `Small_WorkerDirectory.HelloThatHasNotProvedTheSecretReplacesNoFacts`, `Small_WorkerDirectory.ProvenHelloOfTheSameNameReplacesTheFactsOfTheLostWorker` | The facts from a `HELLO` are read through `pick_target`, the only public reader. A target that names the machine, its `zone` label and a GPU picks the worker of a proven `HELLO`, and one that needs more device memory than the `HELLO` reported finds none. A `HELLO` under the same name that has not proved the secret replaces nothing; a proven one replaces the facts of a worker already lost. |
 | Identity | `Small_WorkerDirectory.IdentityOfAnUnknownPeerIsEmpty`, `Small_WorkerDirectory.IdentityOfAPeerThatOwesProofIsEmpty`, `Small_WorkerDirectory.IdentityCarriesTheBuildOfTheLastHello`, `Small_WorkerDirectory.IdentityCarriesTheNameAndEndpointOfARegisteredWorker`, `Small_WorkerDirectory.IdentityIsEmptyOnceThePeerIsRemoved` | `identity` returns nothing for a stranger, for a peer that owes `PROOF` and for a removed peer. A registered worker has the name and endpoint of its connect and the build id of its last `HELLO`. |
 | Repeated HELLO | `Small_WorkerDirectory.RepeatedHelloFromARegisteredWorkerAnswersAlreadyRegistered`, `Small_WorkerDirectory.RepeatedHelloKeepsTheWorkerCountedAndItsKernelsSupported`, `Small_WorkerDirectory.RepeatedHelloDoesNotReopenTheHandshake`, `Small_WorkerDirectory.RepeatedHelloKeepsATaskThatIsOut`, `Small_WorkerDirectory.RepeatedHelloLeavesTheIdentityTheWorkerRegisteredWith` | A registered worker that lost its `WELCOME` says `HELLO` again: the answer is `AlreadyRegistered`, the worker stays counted with its kernels, the handshake does not reopen, a task that is out stays counted, and the identity keeps what it registered with. |
+| Link bandwidth | `Small_WorkerDirectoryLink.TheBandwidthOfACarriedTransferReachesThePolicy` | A transfer whose 4000 bytes after its first chunk arrive in 2 ms reaches the policy as `WorkerLoad::bytes_per_second` 2 000 000. |
+| Parts | `Small_WorkerDirectory.AWorkerRefusedPartsGetsNoFurtherPart` | After `refuse_parts()` the worker does not `runs_parts()`, the other worker still does, and an unknown peer never does. |
 | close() | `Small_WorkerDirectory.CloseLeavesNoWorkerAlive`, `Small_WorkerDirectory.CloseEndsSupportForEveryOperation`, `Small_WorkerDirectory.CloseEmptiesTheWorkerList`, `Small_WorkerDirectory.CloseEmptiesTheSnapshot`, `Small_WorkerDirectory.ClosedDirectoryRegistersNoPeer`, `Small_WorkerDirectory.RemovePeerAfterCloseReportsTheWorkerAsRegistered`, `Small_WorkerDirectory.RemovePeerAfterCloseDoesNotUncountTheWorkerTwice`, `Small_WorkerDirectory.SecondCloseDoesNotUncountTheWorkerTwice` | Finding QC-36. After `close()` the alive count is 0, no operation is supported, `list_workers` and `snapshot` are empty, and a peer that then sends a valid `HELLO` and `PROOF` gets `OutOfOrder`. `remove_peer` still reports a worker as registered, since the coordinator counts the loss from that answer, and neither it nor a second `close()` lowers the count again. |
 
 ## test_offload_handles.cpp
@@ -162,6 +164,35 @@ The test hands `reoffer_nodes()` a real node that no graph runs and a `RefusingO
 | `AnOlderVersionDoesNotReplaceANewerRecord` | A remote record of version 3 does not replace a local record of version 4. |
 | `LoseNamesTheWorkersVersionsInHandleOrderOnce` | `lose()` returns only the versions the lost worker alone held, in handle order; a second call returns none, and other workers' records stay. |
 | `ForgottenHandleHasNoProducer` | A forgotten handle has no record and is not reported lost. |
+
+## test_device_profile_wire.cpp
+
+A profile sent through `reported_profile()` comes back from `profile_of()` with its capacity, base
+throughput, per-kind throughput and power. A device whose HELLO carried no profile gets
+`default_profile()` of its kind and memory.
+
+## test_worker_executor_source.cpp
+
+A `WorkerExecutorSource` over a `WorkerDirectory` with no worker lists no executor.
+
+## test_worker_part_runner.cpp
+
+`WorkerPartRunner` over a directory with no worker, a master endpoint of an in-process fabric that never
+starts, and a `PartSink` double that records each part handed back.
+
+| Test | What it proves |
+| --- | --- |
+| `AQueueOfThisMachineIsNotReached` | `reaches()` refuses a `LocalQueue` and accepts a `WorkerDevice`. |
+| `APartForAWorkerThatTakesNoPartIsHandedBackAndNothingIsSent` | A part for a worker the directory does not know goes to `rerun_part()` with its index, nothing is sent or pending, and the node owes two shares: its local event's and the part's. |
+| `AnOrderWithNoNodeIsRefused` | An order with no node is an error and hands nothing back. |
+
+## test_sink_part_end.cpp
+
+Two `PartSink` doubles that record each call, and one real node no graph runs.
+
+| Test | What it proves |
+| --- | --- |
+| `Small_SinkPartEnd.EachCallReachesTheSinkBoundLast` | Before `bind()` the sink is null. After two binds, `complete()` and `rerun()` through the `PartEnd` interface reach the second sink, with the node and the index 3, and the first sink records nothing. |
 
 ## compile_offload_coordination_log_category.cpp
 

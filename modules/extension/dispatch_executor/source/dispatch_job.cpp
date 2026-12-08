@@ -30,11 +30,16 @@
 
 #include <SushiRuntime/dispatch_executor/dispatch_job.hpp>
 
+#include <cstdint>
 #include <exception>
+#include <string>
 #include <utility>
+#include <vector>
 
-#include <SushiRuntime/api/graph/node_options.hpp>
+#include <SushiRuntime/core/result.hpp>
 #include <SushiRuntime/core/span.hpp>
+
+#include "dispatch_options.hpp"
 
 namespace SushiRuntime
 {
@@ -42,21 +47,6 @@ namespace SushiRuntime
     {
         namespace
         {
-            /**
-             * @brief Returns the options a kernel is handed for a dispatch.
-             * @return A value that borrows the name and the parameters of @p dispatch, so it
-             *         is used before the dispatch is destroyed.
-             */
-            NodeOptions options_of(const Wire::TaskDispatchMessage& dispatch) noexcept
-            {
-                NodeOptions options;
-                options.name = dispatch.name;
-                options.operation = dispatch.operation;
-                options.parameters = SushiRuntime::span<const std::uint64_t>(
-                    dispatch.parameters.data(), dispatch.parameter_count);
-                return options;
-            }
-
             /** @brief Copies each output of an entry so the stream sends what the kernel left. */
             void copy_outputs(DispatchEntry& entry)
             {
@@ -70,10 +60,10 @@ namespace SushiRuntime
             }
         } // namespace
 
-        DispatchEntry::DispatchEntry(DispatchJob queued, const KernelRegistry::Kernel& registered,
+        DispatchEntry::DispatchEntry(DispatchJob queued, std::unique_ptr<const DispatchRun> form,
                                      std::vector<BufferView> input_views,
                                      std::vector<BufferView> output_views) noexcept
-            : job(std::move(queued)), kernel(&registered), inputs(std::move(input_views)),
+            : job(std::move(queued)), run(std::move(form)), inputs(std::move(input_views)),
               outputs(std::move(output_views))
         {
 
@@ -84,15 +74,13 @@ namespace SushiRuntime
         {
             try
             {
-                // The kernel takes no events, so the tasks it follows must end first.
-                for (sycl::event dependency : dependencies)
-                    dependency.wait();
-
-                sycl::event event = (*kernel)(
-                    queue, SushiRuntime::span<const BufferView>(inputs.data(), inputs.size()),
-                    SushiRuntime::span<const BufferView>(outputs.data(), outputs.size()),
-                    options_of(job.dispatch));
-                event.wait_and_throw();
+                Result<sycl::event> submitted = run->submit(*this, queue, dependencies);
+                if (!submitted)
+                {
+                    failure = submitted.error().message;
+                    return;
+                }
+                submitted.value().wait_and_throw();
 
                 copy_outputs(*this);
                 ran = true;

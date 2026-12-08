@@ -65,13 +65,14 @@ A run entry is a template too, over the graph and over the stop test. It hands t
 
 ### Folder layout
 
-fluent.hpp is the umbrella for the fluent v1 API, the surface most users program against. The fluent
-layer is split by concern into folders of the same shape, and fluent.hpp is the single public
-include that pulls them together.
+fluent.hpp lists the headers of the fluent v1 API, the surface most users program against, and
+declares nothing of its own. It is an umbrella (see "sushiruntime.hpp" below), so no header or test
+of this repository includes it. The fluent layer is split by concern into folders of the same
+shape.
 
 | Folder | Holds |
 | --- | --- |
-| `data/` | The data handles (Buffer, State) |
+| `data/` | The data handles (Buffer, State), Residency and DeviceIndex |
 | `launch/` | The iteration geometry (Extent, NdRange) |
 | `vocabulary/` | The data-flow DSL (Reads/Writes, In/Out/InOut, Coupled, On, Dynamic) and LateCount |
 | `graph/` | The chainable builders (Graph, Region, DynamicGraph), the Recorder they record onto, and RunHandle, the receipt for a step started asynchronously |
@@ -156,10 +157,40 @@ its headers and the loaded library agree.
 
 ## sushiruntime.hpp
 
-`SushiRuntime/sushiruntime.hpp` includes `api/fluent.hpp` and the core vocabulary a consumer
-writes beside it: `core/assert.hpp`, `core/error.hpp`, `core/operation_id.hpp`,
-`core/ref_counted.hpp`, `core/result.hpp`, `core/span.hpp`, `core/sushi_ptr.hpp` and
-`core/version.hpp`. It includes no header of the engine; those are not installed.
+`SushiRuntime/sushiruntime.hpp` includes 47 headers: the 19 that `api/fluent.hpp` lists, 12 more
+of the `api` module and 16 of `core`. The 12 are `api/data/device_index.hpp` and `residency.hpp`; `api/graph/access.hpp`,
+`bound_operands.hpp`, `device_sized.hpp`, `dispatch_events.hpp`, `node_options.hpp` and
+`plan_view.hpp`; `api/interop/host_export.hpp` and `interop.hpp`; and
+`api/runtime/host_runtime_config.hpp` and `placement_scope.hpp`. The 16 are the eight headers of the
+core vocabulary (`assert`, `error`, `operation_id`, `ref_counted`, `result`, `span`, `sushi_ptr`,
+`version`), the work a node states (`determinism`, `node_cost`, `operation_kind`, `placement_class`)
+and the ports a host runtime takes (`clock`, `executor`, `seeded_executor`, `thread_pool_executor`).
+It includes no header of the engine; those are not installed.
+
+`SushiRuntime/sushiruntime_testing.hpp` is the second umbrella, for a consumer's tests. It includes the
+stand-ins a test uses in place of a real part, today `core/recording_allocation_owner.hpp`, and no header
+of `sushiruntime.hpp`. Its compile test is `tests/surface/api/compile_sushiruntime_testing.cpp`.
+
+### The umbrella rule
+
+`sushiruntime.hpp`, `sushiruntime_testing.hpp` and `api/fluent.hpp` are the umbrellas, and `python -m sushicore.tools.layering.check_umbrella .`
+enforces four rules, set by `K_UMBRELLA_*` in `tools/settings.py`.
+
+- Only a program that consumes the library includes an umbrella: `applications/examples/`,
+  `tests/package/` and the compile tests `tests/surface/api/compile_sushiruntime.cpp` and
+  `compile_sushiruntime_testing.cpp`. No module
+  header, module source or other test does; each includes the header that declares the names it
+  uses.
+- An umbrella holds includes and nothing else.
+- An umbrella includes no other umbrella, which is why `sushiruntime.hpp` lists the fluent headers
+  itself.
+- Every public header of the `api` and `core` modules is in an umbrella unless
+  `K_UMBRELLA_EXCLUDED` lists it. Excluded are the headers that only serve the implementation of
+  another: `api/detail/`, the `*_storage.hpp` classes, `api/graph/plumbing/`, the request checks,
+  the api log category, and the allocation, translation, bit, size, callable, export and id headers of
+  `core`. The other modules (report, handle, machine, placement, region and the rest) are not
+  consumer surface as modules and stay outside the check; their headers reach a consumer only
+  through the headers above.
 
 ## Designs
 

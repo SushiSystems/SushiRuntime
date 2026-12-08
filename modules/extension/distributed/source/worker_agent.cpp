@@ -62,6 +62,8 @@
 #include <SushiRuntime/dispatch_deduplication/dispatch_deduplicator.hpp>
 
 #include <SushiRuntime/dispatch_executor/dispatch_executor.hpp>
+#include <SushiRuntime/offload_coordination/device_profile_wire.hpp>
+#include <SushiRuntime/partition_session/partition_sessions.hpp>
 #include <SushiRuntime/master_link/master_link.hpp>
 #include <SushiRuntime/dispatch_executor/worker_buffer_cache.hpp>
 
@@ -344,7 +346,7 @@ namespace SushiRuntime
               executor_(kernels, cache_, *transport_, context_->devices(), std::move(graph),
                         std::move(interop),
                         DispatchExecutorOptions{options_.max_jobs, options_.pull_idle_timeout,
-                                                K_DEVICE_INDEX})
+                                                K_DEVICE_INDEX, context_->execution_engine().runs_queue_bodies()})
         {
             build_routes();
         }
@@ -356,6 +358,16 @@ namespace SushiRuntime
             link.name = options_.name;
             link.operating_system = topology.operating_system;
             link.devices = topology.devices;
+            // A worker reports the static profile its runtime prices each device by; one with none reports none.
+            const std::shared_ptr<const Internal::Coherence::CostModel> costs =
+                context_->partitioning().profiles().model();
+            for (const DeviceFacts& device : topology.devices)
+            {
+                const Internal::Coherence::DeviceProfile* profile =
+                    costs != nullptr ? costs->profile(device.key) : nullptr;
+                link.device_profiles.push_back(profile != nullptr ? reported_profile(*profile)
+                                                                  : Wire::HelloDeviceProfile{});
+            }
             link.labels = topology.labels;
             link.build_id = runtime_version_string();
             link.ops = kernels.known_ops();
@@ -585,12 +597,13 @@ namespace SushiRuntime
                 const WorkerStatistics counters = statistics();
                 SR_LOG_INFO(K_DISTRIBUTED_LOG_CATEGORY, "worker stopped: {} tasks run; failed: {} kernel, {} output "
                             "allocation, {} input unavailable, {} unknown operation, {} shutting "
-                            "down; cache {} bytes, {} evictions; {} reconnects",
+                            "down, {} part unsupported; cache {} bytes, {} evictions; {} reconnects",
                             counters.tasks_run, counters.tasks_failed_kernel,
                             counters.tasks_failed_output_allocation,
                             counters.tasks_failed_input_unavailable,
                             counters.tasks_failed_unknown_operation,
-                            counters.tasks_failed_shutting_down, counters.cache_bytes,
+                            counters.tasks_failed_shutting_down, counters.tasks_failed_part_unsupported,
+                            counters.cache_bytes,
                             counters.cache_evictions, counters.reconnects);
             }
             catch (const std::exception& error)

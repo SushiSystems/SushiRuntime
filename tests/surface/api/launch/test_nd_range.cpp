@@ -32,7 +32,6 @@
 #include <gtest/gtest.h>
 #include <sycl/sycl.hpp>
 
-#include <SushiRuntime/sushiruntime.hpp>
 #include <SushiRuntime/api/launch/nd_range.hpp>
 
 using namespace SushiRuntime;

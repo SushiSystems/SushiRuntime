@@ -29,4 +29,5 @@ sushiruntime_add_module_tests(
         test_strong_id.cpp
         test_thread_pool_executor.cpp
         test_sushi_ptr.cpp
-        test_version.cpp)
+        test_version.cpp
+        test_work_sharing.cpp)

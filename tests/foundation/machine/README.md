@@ -60,18 +60,69 @@ Includes `pin_policy.hpp` alone, so the build fails if the header misses an incl
 
 Includes `worker_pool.hpp` alone, so the build fails if the header misses an include. It holds no test.
 
-## compile_split_regions.cpp
+## compile_band_map.cpp, compile_bounded_band_map.cpp, compile_byte_runs.cpp, compile_checked_count.cpp, compile_cost_term.cpp, compile_operand_map.cpp, compile_panel_map.cpp, compile_part_kernels.cpp, compile_split_join.cpp, compile_whole_map.cpp and compile_windowed_band_map.cpp
 
-Includes `split_regions.hpp` alone, so the build fails if the header misses an include. It holds no test.
+Each includes its header alone, so the build fails if the header misses an include. They hold no test;
+`test_range_map.cpp`, `test_part_cost.cpp`, `test_node_split.cpp` and `test_local_part_kernels.cpp` test
+what the headers declare.
 
 ## test_node_split.cpp
 
-NodeSplit, how a node states that it may run in parts.
+NodeSplit, how a node states as data that it may run in parts.
 
 | Test | What it proves |
 | --- | --- |
-| `Small_NodeSplit.ADefaultSplitHoldsNoKernel` | A default split names axis zero, no extent, no regions and no kernel. |
-| `Small_NodeSplit.HoldsTheConsumersKernels` | The slice takes a part, a queue and the bound pointers, and the combine sees the parts in slice order. |
+| `Small_NodeSplit.ADefaultSplitStatesNothingButAGrainOfOne` | A default split names axis zero, no extent, no operand, no operation, no parameter, grain 1, no stated cost and no join. |
+| `Small_NodeSplit.TwoEqualSplitsCompareEqual` | Two splits built alike, every field set, compare equal. |
+| `Small_NodeSplit.ASplitThatDiffersInAnyOneFieldIsNotEqual` | Row by row, a change to one field (axis, extent, reads, writes, operation, parameters, grain, cost, join kind, join fold) makes the split unequal. |
+
+## test_range_map.cpp
+
+RangeMap and its forms, checked against runs worked out by hand.
+
+| Test | What it proves |
+| --- | --- |
+| `Small_RangeMap.EachFormGivesAPartTheBytesWorkedOutByHand` | For `WholeMap`, `BandMap`, `WindowedBandMap`, `PanelMap` and `BoundedBandMap`, the first, last and grain-aligned middle parts get the runs of the row table; the bounded band's last part stops at its end. |
+| `Small_RangeMap.EveryFormGivesAnEmptyPartNoRuns` | Each of the five forms gives an empty part, and a part of units with no byte or past a bounded band's end, `ByteRuns{}`. |
+| `Small_RangeMap.TheBandsOfACutMeetEndToEnd` | Two parts of a band cover its bytes once, the second starting where the first ends. |
+| `Small_RangeMap.AWindowedBandHoldsOnlyTheWindowOfEachUnit` | The runs of a windowed band step by the pitch and hold the window only. |
+| `Small_RangeMap.MapsOfDifferentFormsAreNotEqual` | Two forms with the same integers differ, and equality compares the integers. |
+| `Small_OperandMap.EqualityComparesTheOperandAndTheMap` | Operand maps differ when the operand or the map differs. |
+
+## test_link_bandwidth.cpp
+
+`weighted_bandwidth()` takes the first transfer whole, moves a quarter of the way after, and ignores a
+transfer of no bytes or no time. Small.
+
+## test_part_cost.cpp
+
+CostTerm and PartCost, priced exactly in integers.
+
+| Test | What it proves |
+| --- | --- |
+| `Small_CostTerm.TheSlopeTermSumsTheUnitIndices` | The slope term of a part is the slope times the sum of its indices. |
+| `Small_CostTerm.AnEmptyPartCountsNothing` | An empty part costs 0, fixed term included. |
+| `Small_PartCost.APartitionSumsToTheWhole` | The parts of a cut sum to the cost of the whole axis: 710 operations and 510 bytes. |
+| `Small_PartCost.TheFixedTermIsPaidOncePerPart` | Each part pays the fixed term once. |
+| `Small_PartCost.EqualityComparesEveryTerm` | Changing either term makes two costs unequal. |
+
+## test_local_part_kernels.cpp
+
+LocalPartKernels on a CPU queue; each test skips without a CPU device.
+
+| Test | What it proves |
+| --- | --- |
+| `Small_LocalPartKernels.SubmitHandsTheKernelThePartAndTheParameters` | `submit()` passes the registered kernel the part and the parameters. |
+| `Small_LocalPartKernels.AnOperationWithNoKernelIsRefused` | An operation with no kernel gets `InvalidArgument`, and `has()` answers false. |
+
+## test_part_executor.cpp
+
+`PartPlace`, the place one part of a split node runs: a place on this machine or a worker's device.
+
+| Test | What it proves |
+| --- | --- |
+| `Small_PartExecutor.AWorkerDeviceIsNeverALocalQueueOfTheSameNumber` | `LocalQueue{1}` and worker 1's device are unequal, and each answers only its own accessor. |
+| `Small_PartExecutor.TheSameDeviceKeyOnTwoWorkersNamesTwoExecutors` | One device key on workers 1 and 2 names two executors, and neither equals the local device of that key. |
 
 ## test_split_part.cpp
 

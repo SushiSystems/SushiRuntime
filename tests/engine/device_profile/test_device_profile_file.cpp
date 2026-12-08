@@ -132,12 +132,12 @@ namespace
 
     TEST(Small_DeviceProfileFile, ANewerVersionIsRefusedNamingBothVersions)
     {
-        const Result<DeviceProfileSet> parsed = DeviceProfileFile::parse("format_version 3\n");
+        const Result<DeviceProfileSet> parsed = DeviceProfileFile::parse("format_version 4\n");
 
         ASSERT_FALSE(parsed.has_value());
         EXPECT_EQ(parsed.error().code, ErrorCode::Unsupported);
+        EXPECT_NE(parsed.error().message.find('4'), std::string::npos);
         EXPECT_NE(parsed.error().message.find('3'), std::string::npos);
-        EXPECT_NE(parsed.error().message.find('2'), std::string::npos);
     }
 
     TEST(Small_DeviceProfileFile, HostLinksAreWrittenAndReadBack)
@@ -150,7 +150,7 @@ namespace
 
         const Result<std::string> text = DeviceProfileFile::serialise(profiles);
         ASSERT_TRUE(text.has_value());
-        EXPECT_EQ(text.value().rfind("format_version 2\n", 0), 0u);
+        EXPECT_EQ(text.value().rfind("format_version 3\n", 0), 0u);
         const Result<DeviceProfileSet> parsed = DeviceProfileFile::parse(text.value());
         ASSERT_TRUE(parsed.has_value()) << parsed.error().message;
 
@@ -178,6 +178,45 @@ namespace
             "format_version 1\ndevice " + key +
             "\ncapacity_bytes 1\nreserve_bytes 0\nmemory_bandwidth 1\nbase_throughput 1\n"
             "host_to_device 1 0\nend\n");
+
+        ASSERT_FALSE(parsed.has_value());
+        EXPECT_EQ(parsed.error().code, ErrorCode::InvalidArgument);
+    }
+
+    TEST(Small_DeviceProfileFile, APowerIsWrittenAndReadBack)
+    {
+        DeviceProfile profile = round_profile(1.0);
+        profile.power_watts = 37.5;
+        DeviceProfileSet profiles;
+        profiles.set(host_key(1), profile);
+
+        const Result<DeviceProfileSet> parsed =
+            DeviceProfileFile::parse(DeviceProfileFile::serialise(profiles).value());
+
+        ASSERT_TRUE(parsed.has_value()) << parsed.error().message;
+        EXPECT_EQ(parsed.value(), profiles);
+    }
+
+    TEST(Small_DeviceProfileFile, AVersionTwoFileIsReadWithNoPowerStated)
+    {
+        const std::string key = to_text(host_key(1));
+        const Result<DeviceProfileSet> parsed = DeviceProfileFile::parse(
+            "format_version 2\ndevice " + key +
+            "\ncapacity_bytes 1\nreserve_bytes 0\nmemory_bandwidth 1\nbase_throughput 1\nend\n");
+
+        ASSERT_TRUE(parsed.has_value()) << parsed.error().message;
+        const DeviceProfile* profile = parsed.value().find(host_key(1));
+        ASSERT_NE(profile, nullptr);
+        EXPECT_FALSE(profile->power_watts.has_value());
+    }
+
+    TEST(Small_DeviceProfileFile, APowerInAVersionTwoFileIsRefused)
+    {
+        const std::string key = to_text(host_key(1));
+        const Result<DeviceProfileSet> parsed = DeviceProfileFile::parse(
+            "format_version 2\ndevice " + key +
+            "\ncapacity_bytes 1\nreserve_bytes 0\nmemory_bandwidth 1\nbase_throughput 1\n"
+            "power_watts 10\nend\n");
 
         ASSERT_FALSE(parsed.has_value());
         EXPECT_EQ(parsed.error().code, ErrorCode::InvalidArgument);

@@ -22,9 +22,10 @@ and `partitioning`, and its sources on `coherence` for `byte_range()`.
 | `plan_source.hpp` | `PlanSource`, `PartitionPlan` and `HorizonOutcome`, the port a session takes its plans from |
 | `live_plan_source.hpp` | `LivePlanSource`, which plans with the partitioners and judges each horizon |
 | `journal_plan_source.hpp` | `JournalPlanSource`, which answers from the entries of a placement journal |
-| `profile_store.hpp` | `ProfileStore`, the one owner of the runtime's profiles in memory and in the profile file |
+| `part_delivery.hpp` | `deliver_part_records()`: turns a run's `PartRecord`s into `DispatchObservation`s with `is_part` set and folds each part's launch latency, its start on the steady clock less its submit, into a `ProfileStore` with `record_launch()`. A profiled run's records come from `CompiledGraph::part_records`, which the execution engine fills from the scheduler; `measure_partitioned_run()` delivers them with the run |
+| `profile_store.hpp` | `ProfileStore`, the one owner of the runtime's profiles in memory and in the profile file, and of the measured time by size |
 | `partitioner_factory.hpp` | `PartitionerFactory` and `PartitionerFactories`, which build the scheduler and the floor over a cost model |
-| `rebalance_decision.hpp` | `decide_rebalance()`, `RebalanceAction`, `RebalanceState` and `K_DEFAULT_REBALANCE_MARGIN` |
+| `rebalance_decision.hpp` | `decide_rebalance()`, `RebalanceAction`, `RebalanceState`, `PartTiming` and `K_DEFAULT_REBALANCE_MARGIN` |
 | `placement_journal.hpp` | `PlacementJournal`, `PlacementJournalEntry`, `PlacementReason` and `PlannedBy`, the record of every plan put in force |
 | `journal_replay.hpp` | `replay_placement()`, which answers a problem again from a journal entry |
 | `transfer_path_tally.hpp` | `TransferPathTally`, `PathTally` and `PathTallies`, the copies counted per destination and `TransferPathID`, each with its path name for the report |
@@ -34,7 +35,7 @@ and `partitioning`, and its sources on `coherence` for `byte_range()`.
 
 `make_graph_partition_problem()` turns a graph's nodes into a `PartitionProblem` over the runtime's
 devices, device i standing for device index i. A node's cost is its `NodeCost`, none counting as
-zero, and its split is the axis, extent and regions function of its `declared_split`. A `Borrowed` or `HostOnly` buffer is left out; a buffer a device owns keeps that device, and
+zero, and its split is the axis, extent and `PartCost` of its `declared_split`, each `OperandMap` resolved to the buffer of that operand in the node's kernel pointers; a map over an operand past them refuses the problem with `InvalidArgument`. A `Borrowed` or `HostOnly` buffer is left out; a buffer a device owns keeps that device, and
 any other is planned. An edge joins the last earlier writer of a buffer to each reader and carries
 the bytes the reader's region names; the edges are ordered by writer, then reader. A node with a
 stated device, or a `FixedToHome` node whose anchor a device owns, is placed where `placement_of()`
@@ -57,6 +58,19 @@ with their pools and copy paths, the `TransferPathTally` every transfer path rep
 waiting to be replayed and a weak reference to the session that partitioned last. A graph's first
 problem opens its session with `open()`, and the graph's `GraphPartition` owns it, so two graphs never
 share a plan, a ledger or a journal. A registry with no profiles and no journal opens nothing.
+
+`PartitionSessionsParts::sharing` is the work-sharing switch, a `WorkSharing`: `Time`, `Energy` or
+`Off`. With `Off`, `is_active()` is false and `open()` gives a live session to no graph, so every
+node runs whole; a journal waiting to be replayed still opens its graph's session. `set_sharing()`
+changes the switch for the sessions opened after it. The field defaults to `Off`, as the runtime's
+registry does (`modules/engine/execution/README.md`).
+
+`ProfileStore` holds the `CostModel` the sessions price with and a `PartTimeBuckets`. `seed()` sets a
+model only into a store that holds none, which is how a runtime with no profile file gets one. `fold()`
+also records each dispatch into its device and kind's size bucket. `curve()` gives the seconds of a
+device and kind by operations: the buckets when the kind has any there, else the static profile's
+constant rate for the kind. `dispatch_seconds()` prices one dispatch the same way, falling back to
+`CostModel::node_time()`. `record_launch()` and `launch_seconds()` keep each device's launch latency.
 
 `PartitionSession` holds one graph's plan in force (a `PartitionPlan`: problem, answer and the model that
 priced it), its `PartitionLedger` and its `PlacementJournal`. `partition()` takes the plan from the
@@ -85,15 +99,17 @@ the graph it copies for.
 
 A horizon passed by a graph's run rebalances that graph's session only. `PartitionSession::rebalance()`
 takes the dispatches of the horizon with `PartitionLedger::take_horizon()` and hands them, with the report
-of the plan in force, to its source. `LivePlanSource` folds them into the `ProfileStore` and builds the
-scheduler again over the folded model; its next `first()` also takes what another graph folded. It then
-hands the report to `decide_rebalance()`, a pure function of the report, the margin and a
-`RebalanceState`, in this order:
+of the plan in force, to its source. `LivePlanSource` first prices each dispatch marked
+`DispatchObservation::is_part` with `ProfileStore::dispatch_seconds()` into a `PartTiming`, then folds the
+dispatches into the `ProfileStore` and builds the scheduler again over the folded model; its next `first()`
+also takes what another graph folded. It then hands the report and the part timings to
+`decide_rebalance()`, a pure function of the report, the margin, a `RebalanceState` and the parts, in this
+order:
 
 | Case | Action |
 | --- | --- |
 | A floor is on trial | `KeepFloor` when its measured step is below the step of the plan it replaced, else `LeaveFloor` |
-| A device that holds nodes measured above its modelled time by more than the margin | `Replan`: the problem is partitioned again with the folded profiles |
+| A device that holds nodes, or a part of a split node, measured above its modelled time by more than the margin | `Replan`: the problem is partitioned again with the folded profiles |
 | The plan is not the floor, its pair was not tried, and its measured step is above the floor's modelled step by more than the margin | `TryFloor`: `PartitionerFactories::floor` answers, and the floor runs for one horizon |
 | Anything else, or nothing measured | `Keep` |
 

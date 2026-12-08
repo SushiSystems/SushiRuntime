@@ -311,6 +311,17 @@ namespace SushiRuntime
             return *slot.queue;
         }
 
+        std::optional<std::size_t> DeviceQueueSet::device_of(const sycl::queue& queue) const noexcept
+        {
+            for (std::size_t position = 0; position < slots_.size(); ++position)
+            {
+                const LazyQueue& slot = slots_[position];
+                if (slot.built.load(std::memory_order_acquire) && *slot.queue == queue)
+                    return position / K_FLAVOUR_COUNT;
+            }
+            return std::nullopt;
+        }
+
         bool DeviceQueueSet::has_profiling_queue(std::size_t index) const noexcept
         {
             if (index * K_FLAVOUR_COUNT >= slots_.size())

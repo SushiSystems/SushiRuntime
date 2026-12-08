@@ -5,13 +5,14 @@ is overdue, and which tasks a lost worker leaves behind. It is an internal modul
 the modules that name it and the tests, and are never installed. It is built with the distributed
 layer, under `SR_ENABLE_DISTRIBUTED`, and every name it declares is in `SushiRuntime::Distributed`.
 
-It depends on `core` and `transport`, and its source on `task`.
+It depends on `core` and `transport`, and its source on `task`. It uses nothing from `machine`.
 
 ## Public entry points
 
 | Header | Holds |
 | --- | --- |
 | `pending_tasks.hpp` | `PendingTasks`, `PendingTask` |
+| `part_end.hpp` | `PartEnd`, `PartReturn` |
 
 ## pending_tasks.hpp
 
@@ -27,6 +28,17 @@ Before a resubmit the owner bumps the task's outputs in the shared buffers. `tak
 `expects_output()` false for the task, and a chunk that passed that check a moment earlier either
 wrote before the bump, and is overwritten by the local run, or meets the bumped version in
 `SharedBuffers::write()` and is refused. `resubmit_tasks()` is the one place this sequence lives.
+
+### A task that runs a part
+
+A task inserted with a `PartReturn` runs one part of a split node; the removal hands its owner the
+part's index and the `PartEnd` its end goes to, and the owner calls `PartEnd::complete()` or
+`PartEnd::rerun()` instead of the offload sink. `PartEnd` is this module's own port and names no
+engine type; `SinkPartEnd` in `offload_coordination` implements it over the scheduler's `PartSink`. All parts of one node write one version of each output,
+bumped once when the node completes, so a part's rerun bumps nothing. A part sent again gets a new
+task id under the same version: `expects_output()` then refuses every chunk of the abandoned task,
+because the fence names (task id, worker, handle, version) and the old id is gone. A whole node keeps
+its rule: its outputs are bumped at dispatch and before a resubmit.
 
 ### A send that fails after insert
 

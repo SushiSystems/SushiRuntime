@@ -38,7 +38,11 @@
 #include <gtest/gtest.h>
 #include <sycl/sycl.hpp>
 
-#include <SushiRuntime/sushiruntime.hpp>
+#include <SushiRuntime/api/data/buffer.hpp>
+#include <SushiRuntime/api/graph/access.hpp>
+#include <SushiRuntime/api/graph/node_options.hpp>
+#include <SushiRuntime/api/runtime/runtime.hpp>
+#include <SushiRuntime/api/vocabulary/dependencies.hpp>
 
 #include "support/runtime_environment.hpp"
 
@@ -52,28 +56,49 @@ namespace
     /** @brief What the two bodies of one run share. */
     struct Shared
     {
-        std::promise<void> release;                 /**< Ended by the second body. */
+        /** @brief Ends the first task's hold; only the first call sets the promise. */
+        void end_hold()
+        {
+            if (!hold_ended.test_and_set())
+                release.set_value();
+        }
+
+        std::promise<void> release;                 /**< Ended by end_hold(). */
         std::shared_future<void> released;          /**< What the first task's work waits on. */
+        std::atomic_flag hold_ended = ATOMIC_FLAG_INIT; /**< Set once the promise is set. */
         std::atomic<bool> first_ended{false};       /**< Set when the first task's work ends. */
         std::atomic<bool> second_ran_ahead{false};  /**< Whether the second body ran before that. */
         std::atomic<std::size_t> second_events{0};  /**< How many events the second body was handed. */
     };
 
-    /** @brief Runs two tasks over one buffer, with or without the promise, and returns what the second saw. */
+    /** @brief Returns a fresh Shared whose first task waits on its promise. */
+    std::shared_ptr<Shared> make_shared_state()
+    {
+        std::shared_ptr<Shared> shared = std::make_shared<Shared>();
+        shared->released = shared->release.get_future().share();
+        return shared;
+    }
+
+    /**
+     * @brief Runs two tasks over one buffer twice, with or without the promise, and returns what the
+     *        second saw in the second run.
+     * @see modules/engine/scheduler/README.md, where a node is placed at its first dispatch.
+     */
     std::shared_ptr<Shared> run_two_tasks(bool promised)
     {
         Runtime& rt = TestSupport::RuntimeEnvironment::layer_runtime(true);
         const Buffer<std::uint32_t> words = rt.buffer<std::uint32_t>(4).value();
-        std::shared_ptr<Shared> shared = std::make_shared<Shared>();
-        shared->released = shared->release.get_future().share();
+        const std::shared_ptr<std::shared_ptr<Shared>> current =
+            std::make_shared<std::shared_ptr<Shared>>(make_shared_state());
 
         NodeOptions options;
         options.orders_after_dependencies = promised;
 
         auto graph = rt.graph();
         graph.recorder().task(Access(Reads(), Writes(words)),
-            [shared](sycl::queue& queue, const std::vector<sycl::event>& events)
+            [current](sycl::queue& queue, const std::vector<sycl::event>& events)
             {
+                const std::shared_ptr<Shared> shared = *current;
                 return queue.submit([&](sycl::handler& handler)
                 {
                     handler.depends_on(events);
@@ -85,19 +110,26 @@ namespace
                 });
             }, options);
         graph.recorder().task(Access(Reads(words), Writes()),
-            [shared](sycl::queue& queue, const std::vector<sycl::event>& events)
+            [current](sycl::queue& queue, const std::vector<sycl::event>& events)
             {
+                const std::shared_ptr<Shared> shared = *current;
                 shared->second_ran_ahead.store(!shared->first_ended.load());
                 shared->second_events.store(events.size());
-                shared->release.set_value();
+                shared->end_hold();
                 return queue.submit([&](sycl::handler& handler)
                 {
                     handler.depends_on(events);
                     handler.host_task([] {});
                 });
             }, options);
+
+        // The first run places both nodes and holds nothing open.
+        (*current)->end_hold();
         EXPECT_TRUE(graph.run());
-        return shared;
+
+        *current = make_shared_state();
+        EXPECT_TRUE(graph.run());
+        return *current;
     }
 } // namespace
 

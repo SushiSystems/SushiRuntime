@@ -36,8 +36,9 @@ pointer resolved at its dispatch.
 
 A buffer of any other residency stays on the device it was given. A node that writes one is fixed
 to that device, as a node the consumer placed is, and the planner copies such a buffer only to
-serve a reader elsewhere. A graph with no planned buffer and no file-backed one therefore runs
-where it runs today.
+serve a reader elsewhere. A graph with no planned buffer, no file-backed one and no node that
+declares a split therefore runs where it runs today; one split node is enough to partition, since
+its parts are the partitioner's to place.
 
 ## The objective
 

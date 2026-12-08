@@ -97,4 +97,15 @@ namespace
             DecisionRow{"ASlowerFloorOnTrialLeaves", 1.0, 1.8, true, RebalanceState{true, 1.7, false},
                         RebalanceAction::LeaveFloor}),
         [](const ::testing::TestParamInfo<DecisionRow>& info) { return std::string(info.param.name); });
+
+    TEST(Small_RebalanceDecisionParts, APartOutsideTheMarginReplansWhenEveryDeviceIsWithinIt)
+    {
+        const PartitionReport report =
+            report_of(DecisionRow{"", 1.0, 1.0, false, RebalanceState{}, RebalanceAction::Keep});
+
+        EXPECT_EQ(decide_rebalance(report, K_DEFAULT_REBALANCE_MARGIN, RebalanceState{}, {PartTiming{0.5, 0.56}}),
+                  RebalanceAction::Replan);
+        EXPECT_EQ(decide_rebalance(report, K_DEFAULT_REBALANCE_MARGIN, RebalanceState{}, {PartTiming{0.5, 0.54}}),
+                  RebalanceAction::Keep);
+    }
 } // namespace

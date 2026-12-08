@@ -42,7 +42,6 @@
 #include <SushiProfiler/record/run_record.hpp>
 
 #include <SushiRuntime/profiling/device_track_name.hpp>
-#include <SushiRuntime/sushiruntime.hpp>
 
 #include "profiled_pipelines.hpp"
 

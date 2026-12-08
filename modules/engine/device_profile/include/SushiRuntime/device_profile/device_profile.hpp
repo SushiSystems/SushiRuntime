@@ -82,6 +82,7 @@ namespace SushiRuntime
             std::map<TransferPathID, PathProfile> paths;           /**< Paths that leave the device, by identity. */
             std::optional<PathProfile> host_to_device;             /**< Link from host memory into the device; empty when unmeasured. */
             std::optional<PathProfile> device_to_host;             /**< Link from the device into host memory; empty when unmeasured. */
+            std::optional<double> power_watts;                     /**< Watts the device draws while busy; empty when nobody stated it. */
 
             /** @brief Returns the host link in direction, or nullptr when it was not measured. */
             [[nodiscard]] const PathProfile* host_link(HostDirection direction) const noexcept
@@ -125,7 +126,7 @@ namespace SushiRuntime
                        memory_bandwidth == other.memory_bandwidth &&
                        base_throughput == other.base_throughput && throughputs == other.throughputs &&
                        paths == other.paths && host_to_device == other.host_to_device &&
-                       device_to_host == other.device_to_host;
+                       device_to_host == other.device_to_host && power_watts == other.power_watts;
             }
         };
     } // namespace Internal::Coherence

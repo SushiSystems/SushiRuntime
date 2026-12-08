@@ -49,6 +49,7 @@
 namespace SushiRuntime
 {
     namespace Internal::Execution { class RuntimeContext; }
+    namespace Internal::Graph { class TaskGraph; }
 
     namespace Detail
     {
@@ -69,6 +70,14 @@ namespace SushiRuntime
                  * @return The count since this cache was created or last moved from.
                  */
                 [[nodiscard]] std::size_t compile_count() const noexcept { return compiles_; }
+
+                /**
+                 * @brief Returns how many builds kept the plan for a recording of equal shape and
+                 *        gave its nodes the new work instead of compiling.
+                 * @return The count since this cache was created or last moved from.
+                 * @see docs/design/LAYERED_EXECUTION/PLAN_REUSE.md
+                 */
+                [[nodiscard]] std::size_t reuse_count() const noexcept { return reuses_; }
 
                 /**
                  * @brief Returns how many builds ran the coherence planner.
@@ -116,8 +125,8 @@ namespace SushiRuntime
                 SUSHIRUNTIME_API ~PlanCache();
 
                 /**
-                 * @brief Frees the plan and everything its task bodies captured, and forgets the
-                 *        registration of every rule.
+                 * @brief Frees everything the plan's task bodies captured and forgets the registration
+                 *        of every rule; the plan stays, stale, for a recording of equal shape.
                  * @pre No step that runs the plan is pending.
                  * @see modules/surface/api/include/SushiRuntime/api/graph/plumbing/README.md
                  */
@@ -135,7 +144,8 @@ namespace SushiRuntime
                 stale(const Recorder& recorder, const ContextHandle& context) const noexcept;
 
                 /**
-                 * @brief Replays the recorder onto a fresh backing graph, placing its nodes by the
+                 * @brief Keeps the plan for a recording of the shape it was built from, or replays
+                 *        the recorder onto the restarted backing graph, placing its nodes by the
                  *        context's placement record and machine facts, and keeps the plan.
                  * @return Nothing, the compile's error, or the refusal of a Fail rule whose
                  *         target is absent while no offload coordinator is installed.
@@ -202,7 +212,17 @@ namespace SushiRuntime
                                                          Internal::Execution::RuntimeContext& runtime) const noexcept;
 
                 /**
+                 * @brief Keeps the plan when recorder holds a recording of the shape it was built
+                 *        from, giving each node the new work.
+                 * @return True when the plan was kept; false when a build is needed.
+                 * @see docs/design/LAYERED_EXECUTION/PLAN_REUSE.md
+                 */
+                bool reuse(const Recorder& recorder, Internal::Execution::RuntimeContext& runtime);
+
+                /**
                  * @brief Moves other's plan and counters here and leaves other with none.
+                 *
+                 * Each cache keeps its own backing graph, so neither allocates one again.
                  * @param other Cache to empty; its profiling request is copied, not cleared.
                  */
                 void take(PlanCache& other) noexcept;
@@ -221,6 +241,12 @@ namespace SushiRuntime
 
                 /** @brief Counts how many times the backing graph has been compiled. */
                 std::size_t compiles_ = 0;
+
+                /** @brief Counts the builds that kept the plan for a recording of equal shape. */
+                std::size_t reuses_ = 0;
+
+                /** @brief The graph every build replays onto, restarted first; null until the first build. */
+                std::unique_ptr<Internal::Graph::TaskGraph> backing_graph_;
 
                 /** @brief Counts the builds that ran the coherence planner. */
                 std::size_t coherence_plans_ = 0;

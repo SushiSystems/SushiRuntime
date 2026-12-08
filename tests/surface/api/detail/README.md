@@ -21,7 +21,7 @@ registers its providers on a `StepMachinery` and runs the machinery's `before_st
 controls hold the count and the base the providers returned. The emitter tests use them, so they
 need no graph and no plan.
 
-## compile_late_controls.cpp, compile_node_description.cpp, compile_node_spec.cpp, compile_plan.cpp, compile_step_machinery.cpp
+## compile_late_controls.cpp, compile_node_description.cpp, compile_node_spec.cpp, compile_plan.cpp, compile_recorded_nodes.cpp, compile_step_machinery.cpp
 
 Each file includes one header of `api/detail/` and nothing else, so the header carries every include
 it needs. The headers declare an opaque name held by pointer, defaults, a value holder or a class
@@ -314,8 +314,10 @@ parameters into a `Detail::NodeStamp`, which the stamp's constructor makes.
 | `Small_NodeStamp.TheStampHoldsThePromiseToOrderAfterDependencies` | The stamp holds `orders_after_dependencies` of the options, and false when the options made no promise. |
 | `Small_NodeStamp.TheStampHoldsACopyAndNotTheCallersStorage` | A source that changes after the stamp is made does not reach the stamp. |
 | `Small_NodeStamp.ParametersUpToTheLimitAllReachTheStamp` | `NodeOptions::K_MAX_PARAMETERS` parameters all reach the stamp. |
-| `Small_NodeSplitRefusal.ASplitWithoutRegionsIsRefused` | `split_refusal()` answers `InvalidArgument` for a split whose `NodeSplit::regions` is empty. |
-| `Small_NodeSplitRefusal.ASplitWithRegionsIsAdmitted` | `split_refusal()` answers nothing for a split whose regions function is set. |
+| `Small_NodeSplitRefusal.ASplitBreakingAnyOneRuleIsRefused` | `split_refusal()` answers `InvalidArgument`, row by row, for a split with no operation, no written operand, grain 0, a fold with no operation, or `K_MAX_SPLIT_PARAMETERS` + 1 parameters. |
+| `Small_NodeSplitRefusal.ASplitWhoseBytesOrCostOverflowIsRefused` | `split_refusal()` answers `InvalidArgument` for a written band or a read panel whose bytes pass 2^64 over the extent, and for a linear or slope cost that does. |
+| `Small_NodeSplitRefusal.ASplitKeepingEveryRuleIsAdmitted` | `split_refusal()` answers nothing for a split with a named operation, one written operand and grain 1. |
+| `Small_NodeSplitRefusal.ASplitAtTheSplitParameterCapIsAdmitted` | `split_refusal()` answers nothing for a split of `K_MAX_SPLIT_PARAMETERS` parameters, four times a node's own cap. |
 
 The copy of the operation, the placement, the determinism and the name into a node is read from the
 plan in `graph/test_plan_view.cpp`, and the width in `graph/test_node_options.cpp`. The copy of the

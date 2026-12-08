@@ -19,8 +19,8 @@ buffer with a stated device counted at it, a refusal with the shortfall of each 
 ## test_problem_hash.cpp
 
 Equal problems hash equal; a node's cost, placement, split or stated read ranges, a buffer's bytes,
-an edge's bytes and a device's copy path each change the hash. Two splits whose `regions` functions
-read from different offsets hash apart, and the same function hashes equal.
+an edge's bytes and a device's copy path each change the hash. Two splits whose read maps
+start at different offsets hash apart, equal maps hash equal, and a changed `PartCost` changes the hash.
 
 ## test_floor_partitioner.cpp
 
@@ -77,7 +77,56 @@ Equal assignments hash equal; another device or the floor flag changes the hash.
 `size_split()` sizes parts by speed and they sum to the extent; the rounding remainder goes to the
 fastest device, the first of equals; no device gets two parts and one with an infinite time gets
 none; an axis shorter than the device count gives fewer parts; equal inputs give equal parts; and a
-zero extent or no usable device gives none.
+zero extent or no usable device gives none. The overload with a grain sizes two bent curves (A: 10
+units in 1 s, 100 in 4 s; B: 20 in 1 s, 100 in 3 s) to one finish time, 40 and 60 units; constant
+speeds of 0.01 and 0.04 s a unit give 80 and 20, the same parts as the first overload; grain 8 puts
+the cut of two equal executors at 48 and the parts still cover 100; a third executor whose 6.67-unit
+share computes in less than its 0.4 s launch is dropped and the other two take 50 each; and an
+executor with no curve gets no part. A triangle-store cost (`slope` 1) cuts 100 rows at 71, where
+the two halves hold equal work, not equal rows. A local executor and one behind a test-double link
+that charges nothing are sized by the same code into equal parts; a link charging 0.005 s a byte
+shrinks its executor's share to 40; a share below its executor's transfer is dropped. All Small.
+
+## test_executor_link.cpp
+
+`MeasuredLink` charges its latency plus bytes over bandwidth, nothing for no bytes and an infinite time
+with no bandwidth. All Small.
+
+## test_static_part_times.cpp
+
+`StaticPartTimes` gives a profiled device a curve and no launch latency, and an unprofiled one an empty
+curve. Small.
+
+## test_speed_curve.cpp
+
+Small. A curve of 1 s at 10 units and 4 s at 100 units gives 2 s at 40, its own time at both points,
+0.5 s at 5 and 8 s at 200 (the nearest point's rate); a second point at one size replaces the
+first; a curve scaled by 10 reads 2 s at 4; a constant curve of 0.5 s gives 3 s at 6.
+
+## test_part_time_buckets.cpp
+
+Small. A dispatch of 1500 operations lands at the 1024 bucket; a second sample moves a bucket a
+quarter of the way (1 s then 5 s gives 2 s); buckets at 1024 and 4096 interpolate to 1.5 s at 2560
+and take the nearest rate at 512 and 8192; an unmeasured kind or device gives an empty curve; launch
+latency is weighted the same way. Devices are `host_key()` of `tests/support/fake_profile_probe.hpp`.
+
+## test_energy_objective.cpp
+
+A node whole on a 200 W GPU for 1 s against a cut busy 0.6 s on it and on a CPU: `TimeObjective`
+takes the cut, `EnergyObjective` refuses it at 150 W for the CPU (210 J against 200 J) and takes it at
+50 W (150 J); a CPU with no stated power is never preferred; an idle executor without power costs
+nothing. Through `ListSchedulingPartitioner`, over speeds 2 and 1 and powers 200 W and 1000 W, Time
+cuts a divisible node and Energy keeps it whole (50 000 J against 198 500 J), and under Energy a device
+with no stated power receives nothing. All Small.
+
+## test_time_objective.cpp
+
+`TimeObjective` prices a plan by its step and takes only a shorter one. Small.
+
+## test_objective_for.cpp
+
+`objective_for()` gives null for `Off`, a `TimeObjective` for `Time` and an `EnergyObjective` for
+`Energy`. Small.
 
 ## test_split_expansion.cpp
 
@@ -86,10 +135,11 @@ part with its share of the operations and of the written bytes, edges into the c
 part whole and edges out of it carry each part's share, and every edge still runs forward. The reader
 of the cut node's output reads the parts' slices.
 `planned_splits()` gives disjoint written ranges that cover the buffer and whole read ranges, as
-`sliced_split()` declares them. When the split's regions name a column panel of a 2 x 10 row-major
-matrix, one range per row, the planned parts read and write exactly those ranges, and a part is
-priced by their sum: 14 bytes written and 50 read for the 7-column part, its slice and its outgoing
-edge 14 bytes. A node with one part stays whole.
+`sliced_split()` declares them. When the split writes a `PanelMap` column panel of a 2 x 10
+row-major matrix and reads its input whole, the planned parts write one range per row and read the
+input whole, and a part is priced by their sum: 14 bytes written and 1000 read for the 7-column
+part, its slice and its outgoing edge 14 bytes. A split that states a `PartCost` prices each part's
+operations by it. A node with one part stays whole.
 
 ## test_pool_occupancy.cpp
 
@@ -136,14 +186,19 @@ times slower added, that device gets no node. The search counts `devices ^ nodes
 6561 here, and prices each with `PartitionModel`; that comparison runs in `Medium_PartitionProperties`,
 since the largest seeds take about 0.2 s in a debug build, and the other two in `Small_PartitionProperties`.
 
+### test_work_sharing.cpp
+
+A second device behind a `MeasuredLink` takes 50 of 100 rows at
+10^12 bytes a second and 36 at 0.25. All Small.
+
 ### test_splitting.cpp
 
 A node that writes 1200 bytes, more than a pool's 900 usable, and declares a split of extent 12
 runs as two parts on two devices of speed 2 and 1: 8 and 4 indices, writing bytes [0, 800) and
-[800, 1200), the ranges `sliced_split()` of `tests/support/partition_problem_builder.hpp` declares. With `Splitting::Off` the same node is refused, and a node that fits whole has no
-parts. A node with no declared split is not cut, nor is one whose split has no `regions` function, and a split plan hashes equal across runs. The
-parts, run through `dispatch_split()` and `join_split()` on a CPU queue, give the bytes of one slice over the whole
-extent; the test skips without a CPU device.
+[800, 1200), the ranges `sliced_split()` of `tests/support/partition_problem_builder.hpp` declares. With `WorkSharing::Off` the same node is refused, and a node that fits whole has no
+parts. A node with no declared split is not cut, nor is one whose split writes no operand, and a split plan hashes equal across runs. The
+parts, run through `dispatch_split()` on a CPU queue, which returns the node's one event, with a kernel registered in a
+`LocalPartKernels`, give the bytes of that kernel over the whole extent; the test skips without a CPU device.
 
 `Large_ListSchedulingPartitioner.ASplitProductStepIsShorterThanWithSplittingOff` runs on the first
 machine and skips with fewer than two GPUs, or when the GPUs differ so far in speed that the
@@ -151,6 +206,6 @@ partitioner keeps the product whole. It times a product kernel whole on each GPU
 profiles from those times, and runs the parts the partitioner gives with splitting allowed and
 with it turned off; the split run, best of three after a warm-up, must take less wall time.
 
-## compile_buffer_range.cpp, compile_partition_measurement.cpp, compile_partition_problem.cpp, compile_partitioner.cpp and compile_partitioning_log_category.cpp
+## compile_buffer_range.cpp, compile_part_time_source.cpp, compile_partition_measurement.cpp, compile_partition_problem.cpp, compile_partitioner.cpp, compile_partitioning_log_category.cpp and compile_split_objective.cpp
 
 Each file includes one header alone.

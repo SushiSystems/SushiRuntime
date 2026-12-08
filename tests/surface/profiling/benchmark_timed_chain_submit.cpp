@@ -40,9 +40,12 @@
 
 #include <SushiProfiler/record/run_record.hpp>
 
+#include <SushiRuntime/api/data/buffer.hpp>
+#include <SushiRuntime/api/graph/graph.hpp>
+#include <SushiRuntime/api/runtime/runtime.hpp>
+#include <SushiRuntime/api/vocabulary/dependencies.hpp>
 #include <SushiRuntime/measurement/measurement.hpp>
 #include <SushiRuntime/report/recording_observer.hpp>
-#include <SushiRuntime/sushiruntime.hpp>
 
 #include "test_register_profiler_parts/profiled_pipelines.hpp"
 

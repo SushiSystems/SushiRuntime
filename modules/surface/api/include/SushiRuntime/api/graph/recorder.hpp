@@ -65,6 +65,7 @@
 #include <SushiRuntime/api/detail/node_description.hpp>
 #include <SushiRuntime/api/detail/node_spec.hpp>
 #include <SushiRuntime/api/detail/node_stamp.hpp>
+#include <SushiRuntime/api/detail/recorded_nodes.hpp>
 #include <SushiRuntime/api/detail/step_machinery.hpp>
 #include <SushiRuntime/api/graph/access.hpp>
 #include <SushiRuntime/api/graph/device_sized.hpp>
@@ -87,11 +88,6 @@
 
 namespace SushiRuntime
 {
-    namespace Detail
-    {
-        struct RecorderReplay;
-    } // namespace Detail
-
     /**
      * @brief Owns the nodes recorded for one graph or region and replays them.
      *
@@ -786,12 +782,19 @@ namespace SushiRuntime
             /** @brief Returns the per-step hooks of the recorded nodes. */
             [[nodiscard]] const Detail::StepMachinery& steps() const noexcept { return steps_; }
 
+            /**
+             * @brief Returns the read-only view the plan builders read the recorded nodes through.
+             * @return A view valid while this recorder lives and is not cleared or moved.
+             */
+            [[nodiscard]] Detail::RecordedNodes recorded_nodes() const noexcept
+            {
+                return Detail::RecordedNodes{specs_, rule_names_, context_};
+            }
+
         private:
             // A graph and a region own their recorder; they alone start one and move one.
             friend class Graph;
             friend class Region;
-            // The plan builders of the library read the recorded nodes through this seam.
-            friend struct Detail::RecorderReplay;
 
             /**
              * @brief Starts an empty recorder on a runtime.

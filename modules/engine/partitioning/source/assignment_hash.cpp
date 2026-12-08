@@ -41,14 +41,14 @@ namespace SushiRuntime
         {
             FNVHash hash;
             hash.fold(assignment.node_devices.size());
-            for (const DeviceKey& key : assignment.node_devices)
-                fold_device_key(hash, key);
+            for (const PlannedExecutor& executor : assignment.node_devices)
+                fold_executor(hash, executor);
             hash.fold(assignment.homes.size());
             for (const auto& home : assignment.homes)
             {
                 hash.fold(home.first.to_high_word());
                 hash.fold(home.first.to_low_word());
-                fold_device_key(hash, home.second);
+                fold_executor(hash, home.second);
             }
             std::uint64_t step_bits = 0;
             static_assert(sizeof(step_bits) == sizeof(assignment.step_time), "a double is eight bytes");
@@ -62,7 +62,7 @@ namespace SushiRuntime
                 hash.fold(split.parts.size());
                 for (const PlannedSplitPart& part : split.parts)
                 {
-                    fold_device_key(hash, part.device);
+                    fold_executor(hash, part.executor);
                     hash.fold(part.part.axis);
                     hash.fold(part.part.begin);
                     hash.fold(part.part.end);

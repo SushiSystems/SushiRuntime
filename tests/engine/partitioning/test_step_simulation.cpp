@@ -37,7 +37,7 @@
 #include <SushiRuntime/partitioning/split_expansion.hpp>
 #include <SushiRuntime/partitioning/split_sizing.hpp>
 #include <SushiRuntime/partitioning/step_simulation.hpp>
-#include <SushiRuntime/region/buffer_region.hpp>
+#include <SushiRuntime/machine/range_map.hpp>
 
 #include "support/partition_problem_builder.hpp"
 
@@ -132,16 +132,10 @@ namespace
         problem.nodes[0].placed = host_key(1);
         const GlobalHandle input = problem.buffers[0].handle;
         const GlobalHandle output = problem.buffers[1].handle;
-        PartitionSplit split{0, 2};
-        split.regions = [input, output](const SplitPart& part)
-        {
-            SplitRegions regions;
-            const auto begin = static_cast<std::size_t>(50 * part.begin);
-            const auto length = static_cast<std::size_t>(50 * (part.end - part.begin));
-            regions.reads.push_back(BufferRegion(input, begin, length));
-            regions.writes.push_back(BufferRegion(output, begin, length));
-            return regions;
-        };
+        PartitionSplit split;
+        split.extent = 2;
+        split.reads = {PartitionOperand{input, RangeMap{BandMap{0, 50}}}};
+        split.writes = {PartitionOperand{output, RangeMap{BandMap{0, 50}}}};
         problem.nodes[1].split = split;
         const auto costs = speed_model({1.0, 1.0});
         std::vector<std::vector<SizedPart>> parts(2);

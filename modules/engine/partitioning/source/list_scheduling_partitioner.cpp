@@ -31,6 +31,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <initializer_list>
 #include <limits>
 #include <numeric>
 #include <optional>
@@ -38,12 +39,17 @@
 #include <utility>
 #include <vector>
 
+#include <SushiRuntime/core/assert.hpp>
+#include <SushiRuntime/machine/part_cost.hpp>
 #include <SushiRuntime/partitioning/fill_plan.hpp>
 #include <SushiRuntime/partitioning/list_schedule.hpp>
 #include <SushiRuntime/partitioning/partition_model.hpp>
 #include <SushiRuntime/partitioning/planned_homes.hpp>
 #include <SushiRuntime/partitioning/split_expansion.hpp>
+#include <SushiRuntime/partitioning/split_objective.hpp>
 #include <SushiRuntime/partitioning/split_sizing.hpp>
+#include <SushiRuntime/partitioning/static_part_times.hpp>
+#include <SushiRuntime/partitioning/time_objective.hpp>
 
 namespace SushiRuntime
 {
@@ -117,6 +123,22 @@ namespace SushiRuntime
             }
 
             /**
+             * @brief Returns where a split node whose every part runs beyond a link joins them: the device of the
+             *        home of the first buffer its first part writes, or the first device that takes whole nodes.
+             */
+            [[nodiscard]] std::size_t join_device(const PartitionModel& model, const Schedule& chosen, std::size_t row)
+            {
+                const std::map<GlobalHandle, std::size_t> homes = planned_home_nodes(model.problem());
+                for (const std::size_t buffer : model.problem().nodes[row].writes)
+                {
+                    const auto home = homes.find(model.problem().buffers[buffer].handle);
+                    if (home != homes.end() && model.takes_whole_nodes(chosen.plan.placement[home->second]))
+                        return chosen.plan.placement[home->second];
+                }
+                return model.whole_node_devices().front();
+            }
+
+            /**
              * @brief Returns the assignment of the original nodes from a schedule of model.
              * @param origin Original node of each node of model, in order.
              */
@@ -127,11 +149,21 @@ namespace SushiRuntime
                 assignment.floor_taken = chosen.floor_taken;
                 assignment.step_time = chosen.plan.step_time;
                 assignment.homes = planned_homes(model, chosen.plan.placement);
+                const std::size_t originals = origin.empty() ? 0 : origin.back() + 1;
+                std::vector<std::optional<std::size_t>> joined(originals);
+                std::vector<std::size_t> first_row(originals, 0);
+                for (std::size_t node = origin.size(); node-- > 0;)
+                    first_row[origin[node]] = node;
+                // A node runs, or a split node joins its parts, on its first row that takes whole nodes.
                 for (std::size_t node = 0; node < chosen.plan.placement.size(); ++node)
                 {
-                    if (origin[node] == assignment.node_devices.size())
-                        assignment.node_devices.push_back(model.device_key(chosen.plan.placement[node]));
+                    const std::size_t device = chosen.plan.placement[node];
+                    if (!joined[origin[node]] && model.takes_whole_nodes(device))
+                        joined[origin[node]] = device;
                 }
+                for (std::size_t node = 0; node < originals; ++node)
+                    assignment.node_devices.push_back(model.executor(joined[node] ? *joined[node]
+                                                                                  : join_device(model, chosen, first_row[node])));
                 return assignment;
             }
 
@@ -147,38 +179,118 @@ namespace SushiRuntime
                 return true;
             }
 
-            /** @brief Returns the key of every device of model, in device order. */
-            [[nodiscard]] std::vector<DeviceKey> device_keys(const PartitionModel& model)
+            /** @brief Returns the executor of every device of model, in device order. */
+            [[nodiscard]] std::vector<PlannedExecutor> executors_of(const PartitionModel& model)
             {
-                std::vector<DeviceKey> keys;
-                keys.reserve(model.device_count());
+                std::vector<PlannedExecutor> executors;
+                executors.reserve(model.device_count());
                 for (std::size_t device = 0; device < model.device_count(); ++device)
-                    keys.push_back(model.device_key(device));
-                return keys;
+                    executors.push_back(model.executor(device));
+                return executors;
+            }
+
+            /** @brief Returns the bytes the operand maps of split give [0, units) of its axis. */
+            [[nodiscard]] std::uint64_t mapped_bytes(const PartitionSplit& split, std::uint64_t units)
+            {
+                const SplitPart part{split.axis, 0, units, 0, 1};
+                std::uint64_t bytes = 0;
+                for (const std::vector<PartitionOperand>* operands : {&split.reads, &split.writes})
+                {
+                    for (const PartitionOperand& operand : *operands)
+                        bytes += operand.map.region_of(part).bytes();
+                }
+                return bytes;
+            }
+
+            /**
+             * @brief Returns the cost a part of node is sized by: the split's PartCost where it states a term.
+             *
+             * Unstated operations are the node's operations spread evenly over the axis, rounded up. Unstated
+             * bytes are the affine term through the operand maps' bytes of the first unit and of the whole axis.
+             * @pre The node declares a split of extent two or more.
+             */
+            [[nodiscard]] PartCost sizing_cost(const PartitionNode& entry)
+            {
+                const PartitionSplit& split = *entry.split;
+                PartCost cost = split.cost;
+                if (cost.operations.is_zero())
+                    cost.operations.linear = (entry.cost.operations + split.extent - 1) / split.extent;
+                if (cost.bytes.is_zero())
+                {
+                    const std::uint64_t first = mapped_bytes(split, 1);
+                    const std::uint64_t whole = mapped_bytes(split, split.extent);
+                    cost.bytes.linear = whole > first ? (whole - first) / (split.extent - 1) : 0;
+                    cost.bytes.fixed = first - std::min(first, cost.bytes.linear);
+                }
+                return cost;
+            }
+
+            /** @brief Returns what size_split() knows of each executor of model for work of kind. */
+            [[nodiscard]] std::vector<SplitExecutor> split_executors(const PartitionModel& model,
+                                                                     const PartTimeSource& times, OperationKind kind)
+            {
+                std::vector<SplitExecutor> executors;
+                executors.reserve(model.device_count());
+                for (std::size_t device = 0; device < model.device_count(); ++device)
+                {
+                    const PlannedExecutor& executor = model.executor(device);
+                    // A source that cannot price the executor leaves it the constant rate of the profile that prices it.
+                    SpeedCurve curve = times.curve(executor, kind);
+                    if (curve.is_empty())
+                        curve = static_curve(model.profile(device), kind);
+                    executors.push_back(SplitExecutor{std::move(curve), times.launch_seconds(executor), model.link(device)});
+                }
+                return executors;
             }
 
             /** @brief Returns the parts node is cut into, or nothing when it declares no split it may take. */
-            [[nodiscard]] std::vector<SizedPart> declared_parts(const PartitionModel& model, std::size_t node)
+            [[nodiscard]] std::vector<SizedPart> declared_parts(const PartitionModel& model, const PartTimeSource& times,
+                                                                std::size_t node)
             {
                 const PartitionNode& entry = model.problem().nodes[node];
-                if (!entry.split || !entry.split->regions || entry.split->extent < 2 || model.fixed_device(node))
+                if (!entry.split || entry.split->writes.empty() || entry.split->extent < 2 || entry.consumer_placed)
                     return {};
-                std::vector<double> times(model.device_count(), 0.0);
-                for (std::size_t device = 0; device < model.device_count(); ++device)
-                    times[device] = model.node_time(node, device);
-                std::vector<SizedPart> parts = size_split(entry.split->axis, entry.split->extent, times);
+                std::vector<SizedPart> parts =
+                    size_split(entry.split->axis, entry.split->extent, entry.split->grain, sizing_cost(entry),
+                               split_executors(model, times, entry.cost.kind));
                 if (parts.size() < 2)
                     return {};
                 return parts;
             }
 
+            /** @brief Holds a plan of the problem and what it costs: its step and the busy time of each executor. */
+            struct Candidate
+            {
+                PartitionAssignment assignment; /**< The plan. */
+                SplitOutcome outcome;           /**< Its step and the busy time and power of each executor. */
+            };
+
+            /** @brief Returns the busy time of each executor of model under a schedule, with the power its profile states. */
+            [[nodiscard]] SplitOutcome outcome_of(const PartitionModel& model,
+                                                  const Schedule& chosen)
+            {
+                SplitOutcome outcome;
+                outcome.step_seconds = chosen.plan.step_time;
+                outcome.busy.resize(model.device_count());
+                for (std::size_t device = 0; device < model.device_count(); ++device)
+                {
+                    outcome.busy[device].power_watts = model.profile(device).power_watts;
+                }
+                for (std::size_t node = 0; node < chosen.plan.placement.size(); ++node)
+                {
+                    const std::size_t device = chosen.plan.placement[node];
+                    outcome.busy[device].seconds += model.node_time(node, device);
+                }
+                return outcome;
+            }
+
             /**
-             * @brief Returns the assignment of the problem with each node that has parts cut into them.
+             * @brief Returns the plan of the problem with each node that has parts cut into them.
              * @return Nothing when that problem fits in no plan.
              */
-            [[nodiscard]] std::optional<PartitionAssignment> split_assignment(
+            [[nodiscard]] std::optional<Candidate> split_candidate(
                 const PartitionProblem& problem, const CostModel& costs,
-                const std::vector<std::vector<SizedPart>>& parts, const std::vector<DeviceKey>& devices)
+                const std::vector<std::vector<SizedPart>>& parts, const std::vector<PlannedExecutor>& devices)
             {
                 const SplitExpansion expansion = expand_splits(problem, parts, devices);
                 Result<PartitionModel, PartitionRefusal> built = PartitionModel::build(expansion.problem, costs);
@@ -187,15 +299,25 @@ namespace SushiRuntime
                 const std::optional<Schedule> chosen = schedule(built.value());
                 if (!chosen)
                     return std::nullopt;
-                PartitionAssignment assignment = assignment_of(built.value(), *chosen, expansion.origin);
-                assignment.splits = planned_splits(problem, parts, devices);
-                return assignment;
+                Candidate candidate{assignment_of(built.value(), *chosen, expansion.origin),
+                                    outcome_of(built.value(), *chosen)};
+                candidate.assignment.splits = planned_splits(problem, parts, devices);
+                return candidate;
             }
         } // namespace
 
         ListSchedulingPartitioner::ListSchedulingPartitioner(std::shared_ptr<const CostModel> costs,
-                                                             Splitting splitting)
-            : costs_(std::move(costs)), splitting_(splitting)
+                                                             std::shared_ptr<const PartTimeSource> times,
+                                                             std::shared_ptr<const SplitObjective> objective)
+            : costs_(std::move(costs)), times_(std::move(times)), objective_(std::move(objective))
+        {
+            SR_VERIFY(costs_ != nullptr, "ListSchedulingPartitioner: pass a cost model, not null.");
+            SR_VERIFY(times_ != nullptr, "ListSchedulingPartitioner: pass a part time source, not null.");
+        }
+
+        ListSchedulingPartitioner::ListSchedulingPartitioner(std::shared_ptr<const CostModel> costs)
+            : ListSchedulingPartitioner(costs, std::make_shared<const StaticPartTimes>(costs),
+                                        std::make_shared<const TimeObjective>())
         {
 
         }
@@ -210,19 +332,19 @@ namespace SushiRuntime
 
             std::vector<std::size_t> origin(model.node_count());
             std::iota(origin.begin(), origin.end(), std::size_t{0});
-            std::optional<PartitionAssignment> best;
+            std::optional<Candidate> best;
             if (const std::optional<Schedule> whole = schedule(model))
-                best = assignment_of(model, *whole, origin);
+                best = Candidate{assignment_of(model, *whole, origin), outcome_of(model, *whole)};
 
-            if (splitting_ == Splitting::Allowed)
+            if (objective_ != nullptr)
             {
-                const std::vector<DeviceKey> devices = device_keys(model);
+                const std::vector<PlannedExecutor> devices = executors_of(model);
                 std::vector<std::vector<SizedPart>> taken(model.node_count());
                 std::vector<std::size_t> optional_nodes;
                 bool forced = false;
                 for (std::size_t node = 0; node < model.node_count(); ++node)
                 {
-                    std::vector<SizedPart> parts = declared_parts(model, node);
+                    std::vector<SizedPart> parts = declared_parts(model, *times_, node);
                     if (parts.empty())
                         continue;
                     if (fits_no_pool(model, node))
@@ -237,16 +359,16 @@ namespace SushiRuntime
                 }
                 if (forced)
                 {
-                    std::optional<PartitionAssignment> cut = split_assignment(problem, *costs_, taken, devices);
-                    if (cut && (!best || cut->step_time < best->step_time))
+                    std::optional<Candidate> cut = split_candidate(problem, *costs_, taken, devices);
+                    if (cut && (!best || objective_->is_accepted(best->outcome, cut->outcome)))
                         best = std::move(cut);
                 }
                 for (const std::size_t node : optional_nodes)
                 {
                     std::vector<std::vector<SizedPart>> trial = taken;
-                    trial[node] = declared_parts(model, node);
-                    std::optional<PartitionAssignment> cut = split_assignment(problem, *costs_, trial, devices);
-                    if (cut && (!best || cut->step_time < best->step_time))
+                    trial[node] = declared_parts(model, *times_, node);
+                    std::optional<Candidate> cut = split_candidate(problem, *costs_, trial, devices);
+                    if (cut && (!best || objective_->is_accepted(best->outcome, cut->outcome)))
                     {
                         best = std::move(cut);
                         taken = std::move(trial);
@@ -256,7 +378,7 @@ namespace SushiRuntime
 
             if (!best)
                 return make_error(capacity_refusal(model));
-            return std::move(*best);
+            return std::move(best->assignment);
         }
     } // namespace Internal::Coherence
 } // namespace SushiRuntime

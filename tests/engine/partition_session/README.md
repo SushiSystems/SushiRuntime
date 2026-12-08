@@ -15,7 +15,8 @@ the plan in force to a session.
 `Small_RebalanceDecision` is one row per case against a plan modelled at one second and a floor at 1.5:
 nothing measured or a time within the 10% margin keeps; a slower device replans; a step above the
 floor tries the floor unless the floor is in force or the pair was tried; a floor on trial stays when it
-measured faster and leaves when it did not.
+measured faster and leaves when it did not. `Small_RebalanceDecisionParts` keeps every device at its
+model and replans for a part modelled at 0.5 s that took 0.56 s, and keeps for one that took 0.54 s.
 
 ## test_placement_journal.cpp
 
@@ -34,7 +35,9 @@ bytes and the same placements, and another problem is refused with `InvalidArgum
 `Small_GraphPartitionProblem` builds a writer of a planned buffer and a `FixedToHome` reader that writes
 a buffer device 1 owns: the owned buffer keeps its device and the other is planned, the reader waits on
 the writer for the bytes it reads, the reader stays on its owner's device, a node that declares a split
-carries its axis and extent, and a `Borrowed` buffer is left out.
+carries its axis and extent, its operand maps name the buffers of the node's kernel pointers and its
+`PartCost` is kept, a map over an operand past the node's pointers is refused with `InvalidArgument`,
+and a `Borrowed` buffer is left out.
 
 ## test_partition_apply.cpp
 
@@ -42,7 +45,8 @@ carries its axis and extent, and a `Borrowed` buffer is left out.
 put on its assigned device, which is the home the assignment gives the buffer it writes first. An
 assignment of another graph, or one naming a device the problem lacks, is refused and changes no node.
 A cut node gets each part on the index of its device with its byte ranges; a part on a device the
-problem lacks is refused and changes no node; a node an earlier partition placed counts as free in
+problem lacks is refused and changes no node; a part on a `WorkerDevice` keeps that worker and device
+and is never given a local index; a node an earlier partition placed counts as free in
 the next problem.
 
 ## test_partition_ledger.cpp
@@ -70,7 +74,10 @@ next one, and refuses another problem naming the entry.
 
 ## test_partition_sessions.cpp
 
-A registry with no profiles and no journal opens nothing. Two graphs keep their own plans and reports,
+A registry with no profiles and no journal opens nothing. A registry left at its default sharing,
+`Off`, never builds its scheduler, which a counting factory shows. With sharing off a registry that holds
+profiles opens nothing either, so every node runs whole; with sharing on over a store seeded after
+creation and no journal base, a graph opens a live session that partitions. Two graphs keep their own plans and reports,
 and the runtime's report is the one of the graph that partitioned last. A run of one graph handed to the
 other's session is dropped there. A journal is replayed by the graph whose first problem it opens with;
 a journal given after that graph opened, or one with no first partition, is refused. A graph's journal
@@ -89,15 +96,34 @@ The first plan is the one the first entry records; a horizon no entry names keep
 an entry names puts its plan in force with its reason; a first plan from an entry of another reason, or
 from an exhausted journal, is refused.
 
+## test_part_delivery.cpp
+
+`deliver_part_records()` over two part records on two devices gives two observations with `is_part`
+set, each part's device and operations and its 5 ms run, and folds a 2 ms launch latency for each
+device into the store. A part whose device has no clock pairing keeps its observation and gives no
+latency. Through a live session over two equal devices, part times five times slower on the second
+device shrink its share of the split node in the plan after the next rebalance.
+
 ## test_profile_store.cpp
 
 A store over no model holds none; a fold replaces the model every reader sees and leaves the old one
-whole, with each entry moved the smoothing weight of the way to the measured throughput; a fold of nothing keeps the model; two threads folding at once both reach the model.
+whole, with each entry moved the smoothing weight of the way to the measured throughput; a fold of nothing keeps the model; two threads folding at once both reach the model. A seed fills only
+a store with no model. An unmeasured kind reads the static profile's rate (`round_profile(1.0)`: 0.5 s
+for 1000 generic operations, 0.125 s compute-bound) and an unprofiled device gives an empty curve; after a
+fold of eight 125-operation dispatches of 0.3125 s, the curve and `dispatch_seconds()` read the bucket.
+A `ListSchedulingPartitioner` over the store, fed parts that run three times faster on the first
+device, cuts 100 rows 75 to 25 though the static profiles are equal.
 
 ## test_transfer_path_tally.cpp
 
 Copies are counted by destination and `TransferPathID`, two paths of one name apart, each copy reaches the next observer, and `clear()` forgets
 every tally.
+
+## test_linked_executor_source.cpp
+
+`PartitionSessions` given a `LinkedExecutorSource` that lists one device of worker 4 behind a
+`MeasuredLink` plans over local devices only while sharing is `Off`; with `Time` it plans over one
+device more, the last, on worker 4.
 
 ## compile_partition_session_log_category.cpp, compile_partitioner_factory.cpp and compile_plan_source.cpp
 

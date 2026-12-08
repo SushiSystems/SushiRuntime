@@ -52,17 +52,28 @@ namespace SushiRuntime
                 }
                 return false;
             }
+
+            /** @brief Returns whether a part measured slower than its model. */
+            [[nodiscard]] bool part_slower(const std::vector<PartTiming>& parts, double margin) noexcept
+            {
+                for (const PartTiming& part : parts)
+                {
+                    if (beyond(part.measured_seconds, part.modelled_seconds, margin))
+                        return true;
+                }
+                return false;
+            }
         } // namespace
 
-        RebalanceAction decide_rebalance(const PartitionReport& report, double margin,
-                                         const RebalanceState& state) noexcept
+        RebalanceAction decide_rebalance(const PartitionReport& report, double margin, const RebalanceState& state,
+                                         const std::vector<PartTiming>& parts) noexcept
         {
             if (report.refused || report.measured_step_seconds <= 0.0)
                 return RebalanceAction::Keep;
             if (state.floor_on_trial)
                 return report.measured_step_seconds < state.replaced_step_seconds ? RebalanceAction::KeepFloor
                                                                                   : RebalanceAction::LeaveFloor;
-            if (device_slower(report, margin))
+            if (device_slower(report, margin) || part_slower(parts, margin))
                 return RebalanceAction::Replan;
             if (!report.floor_taken && !state.pair_tried &&
                 beyond(report.measured_step_seconds, report.floor_step_seconds, margin))

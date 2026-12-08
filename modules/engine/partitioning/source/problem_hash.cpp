@@ -36,10 +36,10 @@
 #include <optional>
 #include <vector>
 
+#include <SushiRuntime/machine/byte_runs.hpp>
+#include <SushiRuntime/machine/cost_term.hpp>
 #include <SushiRuntime/machine/split_part.hpp>
-#include <SushiRuntime/machine/split_regions.hpp>
 #include <SushiRuntime/partitioning/fnv_hash.hpp>
-#include <SushiRuntime/region/buffer_region.hpp>
 
 namespace SushiRuntime
 {
@@ -48,11 +48,11 @@ namespace SushiRuntime
         namespace
         {
             /** @brief Folds whether key holds a device, then the device. */
-            void fold_optional_key(FNVHash& hash, const std::optional<DeviceKey>& key) noexcept
+            void fold_optional_key(FNVHash& hash, const std::optional<PlannedExecutor>& key) noexcept
             {
                 hash.fold(key ? 1U : 0U);
                 if (key)
-                    fold_device_key(hash, *key);
+                    fold_executor(hash, *key);
             }
 
             /** @brief Folds the count of indices, then each index. */
@@ -79,17 +79,29 @@ namespace SushiRuntime
                 }
             }
 
-            /** @brief Folds the count of regions, then each region's handle, offset and length. */
-            void fold_regions(FNVHash& hash, const std::vector<BufferRegion>& regions) noexcept
+            /** @brief Folds the count of operands, then each operand's handle and the runs its map gives part. */
+            void fold_operands(FNVHash& hash, const std::vector<PartitionOperand>& operands,
+                               const SplitPart& part) noexcept
             {
-                hash.fold(regions.size());
-                for (const BufferRegion& region : regions)
+                hash.fold(operands.size());
+                for (const PartitionOperand& operand : operands)
                 {
-                    hash.fold(region.base.to_high_word());
-                    hash.fold(region.base.to_low_word());
-                    hash.fold(static_cast<std::uint64_t>(region.offset));
-                    hash.fold(static_cast<std::uint64_t>(region.length));
+                    const ByteRuns runs = operand.map.region_of(part);
+                    hash.fold(operand.handle.to_high_word());
+                    hash.fold(operand.handle.to_low_word());
+                    hash.fold(runs.start);
+                    hash.fold(runs.run_length);
+                    hash.fold(runs.run_stride);
+                    hash.fold(runs.run_count);
                 }
+            }
+
+            /** @brief Folds the three counts of term. */
+            void fold_term(FNVHash& hash, const CostTerm& term) noexcept
+            {
+                hash.fold(term.fixed);
+                hash.fold(term.linear);
+                hash.fold(term.slope);
             }
 
             /** @brief Returns extent * index / count rounded down, without overflow while count stays small. */
@@ -99,22 +111,23 @@ namespace SushiRuntime
             }
 
             /**
-             * @brief Folds the regions split returns for the whole axis and for its equal cut into parts parts.
+             * @brief Folds the bytes split's maps give the whole axis and its equal cut into parts parts, then its cost.
              *
              * The parts a partitioner asks for depend on the cost model, which the hash does not see;
              * these parts + 1 probes are a fixed set in which a change of layout rule shows.
              */
-            void fold_split_regions(FNVHash& hash, const PartitionSplit& split, std::size_t parts)
+            void fold_split_bytes(FNVHash& hash, const PartitionSplit& split, std::size_t parts)
             {
-                hash.fold(split.regions ? 1U : 0U);
-                if (!split.regions || split.extent == 0)
+                fold_term(hash, split.cost.operations);
+                fold_term(hash, split.cost.bytes);
+                hash.fold(split.grain);
+                if (split.extent == 0)
                     return;
                 const std::uint64_t count = std::max<std::uint64_t>(1, std::min<std::uint64_t>(parts, split.extent));
                 const auto fold_part = [&](const SplitPart& part)
                 {
-                    const SplitRegions regions = split.regions(part);
-                    fold_regions(hash, regions.reads);
-                    fold_regions(hash, regions.writes);
+                    fold_operands(hash, split.reads, part);
+                    fold_operands(hash, split.writes, part);
                 };
                 fold_part(SplitPart{split.axis, 0, split.extent, 0, 1});
                 if (count < 2)
@@ -136,6 +149,7 @@ namespace SushiRuntime
                 hash.fold(node.cost.kind.value);
                 hash.fold(static_cast<std::uint64_t>(node.cost.dtype));
                 fold_optional_key(hash, node.placed);
+                hash.fold(node.consumer_placed ? 1U : 0U);
                 fold_indices(hash, node.reads);
                 fold_indices(hash, node.writes);
                 hash.fold(node.split ? 1U : 0U);
@@ -143,7 +157,7 @@ namespace SushiRuntime
                 {
                     hash.fold(node.split->axis);
                     hash.fold(node.split->extent);
-                    fold_split_regions(hash, *node.split, parts);
+                    fold_split_bytes(hash, *node.split, parts);
                 }
                 fold_ranges(hash, node.read_ranges);
                 fold_ranges(hash, node.write_ranges);
@@ -174,7 +188,7 @@ namespace SushiRuntime
             hash.fold(problem.devices.size());
             for (const PartitionDevice& device : problem.devices)
             {
-                fold_device_key(hash, device.key);
+                fold_executor(hash, device.executor);
                 hash.fold(device.pool);
                 hash.fold(device.copy_path.value());
             }

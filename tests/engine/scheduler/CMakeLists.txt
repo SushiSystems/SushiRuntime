@@ -21,6 +21,7 @@ sushiruntime_add_module_tests(
         test_in_memory_telemetry.cpp
         test_manual_heartbeat_clock.cpp
         test_offload_gate.cpp
+        test_part_ledger.cpp
         test_quiescence_latch.cpp
         test_range_task.cpp
         test_recording_rebalance_strategy.cpp

@@ -34,17 +34,35 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <ios>
 #include <locale>
 #include <memory>
 #include <optional>
 #include <sstream>
 #include <string>
+#include <system_error>
 #include <vector>
 
 #include <gtest/gtest.h>
 #include <sycl/sycl.hpp>
 
-#include <SushiRuntime/sushiruntime.hpp>
+#include <SushiRuntime/api/data/residency.hpp>
+#include <SushiRuntime/api/graph/node_options.hpp>
+#include <SushiRuntime/api/runtime/advanced_controls.hpp>
+#include <SushiRuntime/api/runtime/runtime.hpp>
+#include <SushiRuntime/api/runtime/runtime_config.hpp>
+#include <SushiRuntime/api/vocabulary/captures.hpp>
+#include <SushiRuntime/core/node_cost.hpp>
+#include <SushiRuntime/core/operation_id.hpp>
+#include <SushiRuntime/core/operation_kind.hpp>
+#include <SushiRuntime/core/span.hpp>
+#include <SushiRuntime/handle/bound_operands.hpp>
+#include <SushiRuntime/machine/device_description.hpp>
+#include <SushiRuntime/machine/device_kind.hpp>
+#include <SushiRuntime/machine/local_part_kernels.hpp>
+#include <SushiRuntime/machine/node_split.hpp>
+#include <SushiRuntime/machine/split_part.hpp>
+#include <SushiRuntime/report/partition_report.hpp>
 
 using namespace SushiRuntime;
 
@@ -287,12 +305,14 @@ namespace GraphPartitionTests
                 return create_runtime(profile_);
             }
 
-            /** @brief Returns a runtime that reads, or measures and writes, the profile file at path. */
+            /** @brief Returns a runtime that reads, or measures and writes, the profile file at path, with sharing on. */
             static Runtime create_runtime(const std::filesystem::path& path)
             {
                 RuntimeConfig config;
                 config.device_profile_file = path.string();
-                return Runtime::create(config).value();
+                Runtime runtime = Runtime::create(config).value();
+                runtime.set_work_sharing(SushiRuntime::WorkSharing::Time);
+                return runtime;
             }
 
             /**
@@ -414,23 +434,11 @@ namespace GraphPartitionTests
         auto output = rt.buffer<std::uint32_t>(K_OUTPUT, Residency::Planned).value();
         ASSERT_TRUE(input.write_range({0, K_INPUT}, input_values()));
 
-        auto split = std::make_shared<NodeSplit>();
-        split->axis = 0;
-        split->extent = K_OUTPUT;
-        const GlobalHandle source_handle = input.handle();
-        const GlobalHandle target_handle = output.handle();
-        split->regions = [source_handle, target_handle](const SplitPart& part)
-        {
-            constexpr std::size_t K_WORD = sizeof(std::uint32_t);
-            SplitRegions regions;
-            regions.reads.push_back(BufferRegion(source_handle, 0, K_INPUT * K_WORD));
-            regions.writes.push_back(BufferRegion(target_handle, static_cast<std::size_t>(part.begin) * K_WORD,
-                                                  static_cast<std::size_t>(part.end - part.begin) * K_WORD));
-            return regions;
-        };
+        constexpr OperationID K_PART = "graph_partition.part"_op;
         auto slices = std::make_shared<std::atomic<std::size_t>>(0);
-        split->slice = [slices](const SplitPart& part, sycl::queue& queue, span<const sycl::event> dependencies,
-                                BoundOperands pointers)
+        auto kernels = std::make_shared<LocalPartKernels>();
+        kernels->register_kernel(K_PART, [slices](const SplitPart& part, span<const std::uint64_t>, sycl::queue& queue,
+                                                  span<const sycl::event> dependencies, BoundOperands pointers)
         {
             slices->fetch_add(1);
             const std::uint32_t* source = static_cast<const std::uint32_t*>(pointers.untyped(0));
@@ -443,7 +451,15 @@ namespace GraphPartitionTests
                                           const std::size_t index = begin + id[0];
                                           target[index] = source[index % K_INPUT] + static_cast<std::uint32_t>(index);
                                       });
-        };
+        });
+        rt.advanced().install_part_kernels(kernels);
+        auto split = std::make_shared<NodeSplit>();
+        split->axis = 0;
+        split->extent = K_OUTPUT;
+        split->operation = K_PART;
+        // Operand 0 is the input, read whole; operand 1 is the output, one word per index.
+        split->reads = {OperandMap{0, RangeMap{WholeMap{K_INPUT * sizeof(std::uint32_t)}}}};
+        split->writes = {OperandMap{1, RangeMap{BandMap{0, sizeof(std::uint32_t)}}}};
         NodeOptions options = costed();
         options.split = split;
 

@@ -33,24 +33,17 @@
 #include <cstddef>
 #include <optional>
 
+#include <SushiRuntime/api/data/device_index.hpp>
 #include <SushiRuntime/api/data/residency.hpp>
 #include <SushiRuntime/context/context_handle.hpp>
 #include <SushiRuntime/core/allocation.hpp>
 #include <SushiRuntime/core/export.hpp>
 #include <SushiRuntime/core/result.hpp>
-#include <SushiRuntime/core/strong_id.hpp>
 #include <SushiRuntime/handle/global_handle.hpp>
 #include <SushiRuntime/region/liveness.hpp>
 
 namespace SushiRuntime
 {
-    /**
-     * @brief Which device queue an allocation is pinned to.
-     *
-     * Its constructor is explicit, so a bare integer does not pass as a device index.
-     */
-    using DeviceIndex = StrongID<struct DeviceIndexTag>;
-
     namespace Detail
     {
         /**

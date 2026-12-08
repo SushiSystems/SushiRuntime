@@ -40,6 +40,11 @@ Regions of two different allocations neither overlap nor contain each other.
 The whole allocation contains itself and `[0, 8)`. `[0, 8)` contains itself and `[2, 6)`. `[0, 8)`
 contains neither the whole allocation nor `[4, 12)`, and `[2, 6)` does not contain `[0, 8)`.
 
+### `ARegionWhoseEndOverflowsOverlapsARegionInsideIt`
+
+A region from 16 of length `K_WHOLE - 8` ends past the largest size, so `end()` saturates it. It
+overlaps and contains `[20, 24)`; an unsaturated sum wrapped to 7 and found no overlap.
+
 ## test_liveness.cpp
 
 The file tests the liveness token: an observer sees it alive, then expired.

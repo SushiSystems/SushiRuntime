@@ -33,8 +33,8 @@
 #include <cstddef>
 #include <vector>
 
+#include <SushiRuntime/machine/range_map.hpp>
 #include <SushiRuntime/partitioning/problem_hash.hpp>
-#include <SushiRuntime/region/buffer_region.hpp>
 
 using namespace SushiRuntime;
 using namespace SushiRuntime::Internal::Coherence;
@@ -45,7 +45,9 @@ namespace
     {
         PartitionProblem problem;
         PartitionDevice device;
-        device.key.ordinal = 1;
+        DeviceKey key;
+        key.ordinal = 1;
+        device.executor = key;
         device.copy_path = TransferPathID::named("peer");
         problem.devices = {device};
         PartitionBuffer buffer;
@@ -57,7 +59,9 @@ namespace
         writer.writes = {0};
         PartitionNode reader;
         reader.reads = {0};
-        reader.split = PartitionSplit{0, 8};
+        PartitionSplit split;
+        split.extent = 8;
+        reader.split = split;
         problem.nodes = {writer, reader};
         problem.edges = {PartitionEdge{0, 1, 64}};
         return problem;
@@ -73,7 +77,7 @@ namespace
         EXPECT_NE(base, problem_hash(cost));
 
         PartitionProblem placed = sample();
-        placed.nodes[1].placed = placed.devices[0].key;
+        placed.nodes[1].placed = placed.devices[0].executor;
         EXPECT_NE(base, problem_hash(placed));
 
         PartitionProblem split = sample();
@@ -100,23 +104,19 @@ namespace
     /** @brief Returns a split of axis 0 over 8 whose part reads 8 bytes per index of buffer 0, from offset. */
     [[nodiscard]] PartitionSplit offset_split(std::size_t offset)
     {
-        PartitionSplit split{0, 8};
-        split.regions = [offset](const SplitPart& part)
-        {
-            SplitRegions regions;
-            const auto begin = static_cast<std::size_t>(part.begin * 8);
-            const auto length = static_cast<std::size_t>((part.end - part.begin) * 8);
-            regions.reads.push_back(BufferRegion(GlobalHandle::from_words(1, 1), offset + begin, length));
-            return regions;
-        };
+        PartitionSplit split;
+        split.extent = 8;
+        split.reads.push_back(PartitionOperand{GlobalHandle::from_words(1, 1), RangeMap{BandMap{offset, 8}}});
         return split;
     }
 
-    TEST(Small_ProblemHash, ASplitWhoseRegionsChangeChangesTheHash)
+    TEST(Small_ProblemHash, ASplitWhoseMapsChangeChangesTheHash)
     {
         PartitionProblem first = sample();
         first.devices.push_back(first.devices[0]);
-        first.devices[1].key.ordinal = 2;
+        DeviceKey second_key;
+        second_key.ordinal = 2;
+        first.devices[1].executor = second_key;
         first.nodes[1].split = offset_split(0);
         PartitionProblem same = first;
         same.nodes[1].split = offset_split(0);
@@ -125,5 +125,15 @@ namespace
 
         EXPECT_EQ(problem_hash(first), problem_hash(same));
         EXPECT_NE(problem_hash(first), problem_hash(moved));
+    }
+
+    /** @brief Tests that a split whose part cost changes changes the hash. */
+    TEST(Small_ProblemHash, ASplitWhoseCostChangesChangesTheHash)
+    {
+        PartitionProblem first = sample();
+        PartitionProblem costed = first;
+        costed.nodes[1].split->cost.operations.linear = 3;
+
+        EXPECT_NE(problem_hash(first), problem_hash(costed));
     }
 } // namespace

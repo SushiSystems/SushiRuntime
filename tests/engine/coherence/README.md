@@ -77,6 +77,18 @@ leaves the map alone and its record node records it; the test skips when SYCL of
 a copy has a record node. An allocator that returns null gives `AllocationFailed`, a copy between a
 missing instance gives `InvalidState`, and a failing path's error is passed on.
 
+## test_fold_node.cpp
+
+Two `DeviceMemorySpace` spaces over a `FixedMemoryProbe` and one `FakeTransferPath`, with a 64-byte
+buffer on device 0. `ANoneSplitWrittenOnTwoDevicesIsWholeForASuccessorOnEither`: a split whose parts
+write one half each on devices 0 and 1 gets the upper half copied to a reader on device 0 and the
+lower half to a reader on device 1. `AFoldOverPartsOnTwoDevicesReadsBothPartialsOnItsDevice`:
+`splice_plan()` puts a fold node on device 0 between the cut node and its reader, sets the cut node's
+stage to `Parts`, and the copy of the partial written on device 1 runs before the fold.
+`ASplitWithAPartNoLocalSpaceReceivesIsRefusedAndLeavesTheGraphWhole`: a part on a `WorkerDevice`, to
+which the test's `SpaceOfDevice` gives no space, makes `splice_plan()` answer `InvalidArgument`, add no
+fold node and leave the cut node's split as it was.
+
 ## test_plan_splice.cpp
 
 The copy runs after the writer's Write and before the reader on the other device, and the copy back

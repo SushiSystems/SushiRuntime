@@ -48,7 +48,6 @@
 
 #include <SushiRuntime/profiling/device_track_name.hpp>
 #include <SushiRuntime/profiling/register_profiler_parts.hpp>
-#include <SushiRuntime/sushiruntime.hpp>
 
 #include "profiled_pipelines.hpp"
 

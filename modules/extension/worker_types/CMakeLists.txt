@@ -8,6 +8,6 @@ sushiruntime_add_module(
     SYCL
     SOURCES
         kernel_registry.cpp
-    DEPENDS core api
+    DEPENDS core api handle machine
     PRIVATE_DEPENDS log
     EXTERNAL SushiLog::text)

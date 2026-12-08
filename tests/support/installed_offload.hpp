@@ -32,7 +32,8 @@
 
 #include <memory>
 
-#include <SushiRuntime/sushiruntime.hpp>
+#include <SushiRuntime/api/runtime/advanced_controls.hpp>
+#include <SushiRuntime/api/runtime/runtime.hpp>
 
 namespace TestSupport
 {

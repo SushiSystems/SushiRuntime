@@ -6,6 +6,6 @@
 sushiruntime_add_module(
     NAME dependency_tracking TIER engine INTERNAL
     SOURCES
+        access_index.cpp
         dependency_tracker.cpp
-    DEPENDS core task region
-    PRIVATE_DEPENDS memory)
+    DEPENDS core task region record_blocks)

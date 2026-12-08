@@ -31,7 +31,6 @@
 #include <SushiRuntime/partitioning/floor_partitioner.hpp>
 
 #include <cstddef>
-#include <numeric>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -59,11 +58,9 @@ namespace SushiRuntime
             const std::optional<FloorPlan> floor = floor_plan(model);
             if (!floor)
             {
-                std::vector<std::size_t> all(model.device_count());
-                std::iota(all.begin(), all.end(), std::size_t{0});
                 return make_error(PartitionRefusal{
                     Error{ErrorCode::AllocationFailed, "the job fits in no fill plan of any device subset"},
-                    model.pool_demand(fill_plan(model, all).placement)});
+                    model.pool_demand(fill_plan(model, model.whole_node_devices()).placement)});
             }
             PartitionAssignment assignment;
             assignment.floor_taken = true;
@@ -71,7 +68,7 @@ namespace SushiRuntime
             assignment.homes = planned_homes(model, floor->placement);
             assignment.node_devices.reserve(floor->placement.size());
             for (const std::size_t device : floor->placement)
-                assignment.node_devices.push_back(model.device_key(device));
+                assignment.node_devices.push_back(model.executor(device));
             return assignment;
         }
     } // namespace Internal::Coherence

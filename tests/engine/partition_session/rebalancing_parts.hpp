@@ -44,6 +44,8 @@
 #include <SushiRuntime/device_profile/profile_fold.hpp>
 #include <SushiRuntime/partitioning/floor_partitioner.hpp>
 #include <SushiRuntime/partitioning/list_scheduling_partitioner.hpp>
+#include <SushiRuntime/partitioning/objective_for.hpp>
+#include <SushiRuntime/partitioning/static_part_times.hpp>
 
 #include "support/partition_problem_builder.hpp"
 
@@ -53,9 +55,12 @@ namespace SushiRuntime::Internal::Coherence
     [[nodiscard]] inline PartitionerFactories runtime_factories()
     {
         PartitionerFactories factories;
-        factories.scheduler = [](std::shared_ptr<const CostModel> costs)
-        { return std::unique_ptr<Partitioner>(std::make_unique<ListSchedulingPartitioner>(std::move(costs))); };
-        factories.floor = [](std::shared_ptr<const CostModel> costs)
+        factories.scheduler = [](std::shared_ptr<const CostModel> costs, WorkSharing sharing)
+        {
+            const auto times = std::make_shared<const StaticPartTimes>(costs);
+            return std::unique_ptr<Partitioner>(std::make_unique<ListSchedulingPartitioner>(std::move(costs), times, objective_for(sharing)));
+        };
+        factories.floor = [](std::shared_ptr<const CostModel> costs, WorkSharing)
         { return std::unique_ptr<Partitioner>(std::make_unique<FloorPartitioner>(std::move(costs))); };
         return factories;
     }
@@ -88,7 +93,7 @@ namespace SushiRuntime::Internal::Coherence
     {
         return PartitionSession(session_parts(devices),
                                 std::make_unique<LivePlanSource>(std::move(store), runtime_factories(),
-                                                                 K_DEFAULT_REBALANCE_MARGIN));
+                                                                 K_DEFAULT_REBALANCE_MARGIN, WorkSharing::Time));
     }
 
     /** @brief Returns a session that plans live over its own store, one round_profile per speed. */
@@ -114,6 +119,7 @@ namespace SushiRuntime::Internal::Coherence
         parts.devices = session.devices;
         parts.copies = session.copies;
         parts.device_of = session.device_of;
+        parts.sharing = WorkSharing::Time;
         return parts;
     }
 

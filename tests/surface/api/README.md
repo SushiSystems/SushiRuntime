@@ -11,6 +11,14 @@ the global `operator new` to count allocations, and a replacement is program-wid
 into another program it would count that program's allocations too and displace a
 sanitizer's own `operator new`.
 
+`compile_sushiruntime.cpp` includes `SushiRuntime/sushiruntime.hpp` and nothing else, and
+`static_assert`s that the umbrella names the runtime, the data handles, the graph builders, the
+configuration, the vocabulary and the core types a consumer writes. It is a listed umbrella user
+(`K_UMBRELLA_USERS`); every other test includes the headers that declare its names.
+
+`compile_sushiruntime_testing.cpp` does the same for `SushiRuntime/sushiruntime_testing.hpp`: it
+includes that header alone and `static_assert`s that it names the test stand-ins.
+
 A benchmark prints its figures and asserts correctness and forward progress; it asserts a
 speed only where its section says so.
 

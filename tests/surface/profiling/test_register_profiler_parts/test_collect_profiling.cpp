@@ -41,7 +41,8 @@
 #include <SushiLog/log/log_level.hpp>
 
 #include <SushiRuntime/report/run_observer.hpp>
-#include <SushiRuntime/sushiruntime.hpp>
+#include <SushiRuntime/api/runtime/runtime.hpp>
+#include <SushiRuntime/api/vocabulary/dependencies.hpp>
 #include <SushiRuntime/test_runner/log_capture.hpp>
 #include <SushiRuntime/report/recording_observer.hpp>
 

@@ -31,18 +31,22 @@
 
 #include <cstddef>
 #include <memory>
+#include <optional>
 #include <vector>
 
 #include <SushiRuntime/machine/node_split.hpp>
 #include <SushiRuntime/memory/residency_directory.hpp>
 #include <SushiRuntime/partition_session/graph_partition_problem.hpp>
 #include <SushiRuntime/task/in_memory_placement_memory.hpp>
+#include <SushiRuntime/task/kernel_pointers.hpp>
 
 #include "support/fake_profile_probe.hpp"
 
 using namespace SushiRuntime;
 using namespace SushiRuntime::Internal::Coherence;
 using SushiRuntime::Internal::Graph::InMemoryPlacementMemory;
+using SushiRuntime::Internal::Graph::KernelPointers;
+using SushiRuntime::Internal::Graph::KernelPointerSlot;
 using SushiRuntime::Internal::Graph::Node;
 using SushiRuntime::Internal::Memory::ElementLayout;
 using SushiRuntime::Internal::Memory::ResidencyDirectory;
@@ -61,7 +65,7 @@ namespace
     /** @brief Returns two devices, host_key(1) and host_key(2), each in a pool of its own. */
     std::vector<PartitionDevice> two_devices()
     {
-        return {PartitionDevice{host_key(1), 1, TransferPathID::named("pcie")}, PartitionDevice{host_key(2), 2, TransferPathID::named("pcie")}};
+        return {PartitionDevice{host_key(1), 1, TransferPathID::named("pcie"), nullptr, nullptr}, PartitionDevice{host_key(2), 2, TransferPathID::named("pcie"), nullptr, nullptr}};
     }
 
     /** @brief Holds a writer of a planned buffer and a reader that writes a buffer device 1 owns. */
@@ -138,6 +142,42 @@ namespace
         EXPECT_EQ(built.value().problem.nodes[0].split->axis, 2u);
         EXPECT_EQ(built.value().problem.nodes[0].split->extent, 96u);
         EXPECT_FALSE(built.value().problem.nodes[1].split.has_value());
+        EXPECT_EQ(built.value().split_nodes, 1u);
+    }
+
+    TEST_F(Small_GraphPartitionProblem, ASplitsOperandMapsNameTheBuffersOfTheNodesOperands)
+    {
+        writer_->kernel_pointers_ = std::make_unique<KernelPointers>(
+            std::vector<KernelPointerSlot>{KernelPointerSlot{planned_, nullptr, std::nullopt}}, directory_);
+        auto split = std::make_shared<NodeSplit>();
+        split->extent = 16;
+        split->writes = {OperandMap{0, RangeMap{BandMap{0, 4}}}};
+        split->cost.operations.linear = 3;
+        writer_->declared_split = split;
+
+        const Result<GraphPartitionProblem> built =
+            make_graph_partition_problem(nodes_, memory_, directory_, two_devices());
+
+        ASSERT_TRUE(built.has_value());
+        const PartitionSplit& resolved = *built.value().problem.nodes[0].split;
+        ASSERT_EQ(resolved.writes.size(), 1u);
+        EXPECT_EQ(resolved.writes[0].handle, planned_);
+        EXPECT_EQ(resolved.writes[0].map, (RangeMap{BandMap{0, 4}}));
+        EXPECT_EQ(resolved.cost, split->cost);
+    }
+
+    TEST_F(Small_GraphPartitionProblem, ASplitOverAnOperandPastTheNodesOperandsIsRefused)
+    {
+        auto split = std::make_shared<NodeSplit>();
+        split->extent = 16;
+        split->writes = {OperandMap{1, RangeMap{BandMap{0, 4}}}};
+        writer_->declared_split = split;
+
+        const Result<GraphPartitionProblem> built =
+            make_graph_partition_problem(nodes_, memory_, directory_, two_devices());
+
+        ASSERT_FALSE(built.has_value());
+        EXPECT_EQ(built.error().code, ErrorCode::InvalidArgument);
     }
 
     TEST_F(Small_GraphPartitionProblem, ABorrowedBufferIsLeftOut)

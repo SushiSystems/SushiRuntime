@@ -138,6 +138,15 @@ namespace SushiRuntime
                     return BoundOperands(bound_.data(), layouts_.data(), bound_.size());
                 }
 
+                /** @brief Returns how many slots the table holds. */
+                [[nodiscard]] std::size_t size() const noexcept { return slots_.size(); }
+
+                /** @brief Returns the buffer slot @p position points into. @pre position is below size(). */
+                [[nodiscard]] GlobalHandle handle_of(std::size_t position) const noexcept
+                {
+                    return slots_[position].handle;
+                }
+
                 /** @brief Returns how many bind() calls read no directory, every slot being at home. */
                 [[nodiscard]] std::uint64_t home_binds() const noexcept { return home_binds_; }
 

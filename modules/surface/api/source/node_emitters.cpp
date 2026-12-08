@@ -35,6 +35,7 @@
 #include <iterator>
 #include <memory>
 #include <optional>
+#include <string>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -45,6 +46,8 @@
 #include <SushiRuntime/region/buffer_region.hpp>
 #include <SushiRuntime/report/dispatch_width.hpp>
 #include <SushiRuntime/task/kernel_pointers.hpp>
+#include <SushiRuntime/task/late_bindings.hpp>
+#include <SushiRuntime/task/offload_state.hpp>
 #include <SushiRuntime/task/submit_form.hpp>
 #include <SushiRuntime/task/task_types.hpp>
 #include <SushiRuntime/task/task_work.hpp>
@@ -193,23 +196,184 @@ namespace SushiRuntime
                 return node;
             }
 
-            /** @brief One function per NodeKind, in the order of the enumerators. */
-            constexpr Emitter K_EMITTERS[] = {
-                add_kernel, add_untracked, add_task, add_host,
-                add_state,  add_dynamic,   add_dynamic_state,
+            /** @brief Signature of the function that gives a node of one kind new work. */
+            using Rebinder = void (*)(Node&, const NodeDescription&);
+
+            /** @brief Gives a command-group node the command group of a description. */
+            void rebind_command_group(Node& node, const NodeDescription& description)
+            {
+                node.work = std::get<CommandGroupWork>(description.work);
+            }
+
+            /** @brief Gives a task node the queue body of a description. */
+            void rebind_task(Node& node, const NodeDescription& description)
+            {
+                node.host_work = std::get<QueueWork>(description.work);
+            }
+
+            /** @brief Gives a host node the body of a description. */
+            void rebind_host(Node& node, const NodeDescription& description)
+            {
+                node.native_work = std::get<WorkerWork>(description.work);
+            }
+
+            /** @brief Gives a State rule's node its command group and the live fields of a description. */
+            void rebind_state(Node& node, const NodeDescription& description)
+            {
+                rebind_command_group(node, description);
+                attach_live_fields(node, description.live);
+            }
+
+            /** @brief Gives a late-bound node its command group and the per-step controls of a description. */
+            void rebind_dynamic(Node& node, const NodeDescription& description)
+            {
+                rebind_command_group(node, description);
+                node.bindings_ = engine_controls(description.bindings);
+            }
+
+            /** @brief Gives a late-bound State rule's node its command group, controls and live fields. */
+            void rebind_dynamic_state(Node& node, const NodeDescription& description)
+            {
+                rebind_dynamic(node, description);
+                attach_live_fields(node, description.live);
+            }
+
+            /**
+             * @brief Holds what the library does for one NodeKind: add a node, give it new work,
+             *        and whether a plan may be kept for it.
+             */
+            struct KindRow
+            {
+                Emitter emit;             /**< Adds a node of the kind to a backing graph. */
+                Rebinder rebind;          /**< Gives an added node the work of a description. */
+                std::size_t work_index;   /**< The alternative of NodeDescription::work the kind reads. */
+                bool late;                /**< Whether the kind carries per-step controls. */
+                bool from_state;          /**< Whether the kind takes its regions from state_access. */
             };
 
-            static_assert(std::size(K_EMITTERS) ==
+            /** @brief One row per NodeKind, in the order of the enumerators. */
+            constexpr KindRow K_KINDS[] = {
+                {add_kernel, rebind_command_group, 0, false, false},
+                {add_untracked, rebind_command_group, 0, false, false},
+                {add_task, rebind_task, 1, false, false},
+                {add_host, rebind_host, 2, false, false},
+                {add_state, rebind_state, 0, false, true},
+                {add_dynamic, rebind_dynamic, 0, true, false},
+                {add_dynamic_state, rebind_dynamic_state, 0, true, true},
+            };
+
+            static_assert(std::size(K_KINDS) ==
                               static_cast<std::size_t>(NodeKind::DynamicState) + 1,
-                          "Every NodeKind has one function in K_EMITTERS.");
+                          "Every NodeKind has one row in K_KINDS.");
+
+            /** @brief Returns the row of a kind. */
+            const KindRow& row_of(NodeKind kind) noexcept
+            {
+                return K_KINDS[static_cast<std::size_t>(kind)];
+            }
+
+            /**
+             * @brief Returns whether a described node can be judged by shape: its
+             *        fields are those its kind's row reads and rebinds.
+             */
+            bool judged(const NodeDescription& description) noexcept
+            {
+                const KindRow& row = row_of(description.kind);
+                const bool late = description.bindings != nullptr;
+                const bool from_state = static_cast<bool>(description.state_access);
+                const bool live = description.live.reads != nullptr || description.live.writes != nullptr;
+                return row.work_index == description.work.index() && late == row.late &&
+                       from_state == row.from_state && (!live || row.from_state);
+            }
+
+            /**
+             * @brief Clears what an offload coordinator's prepare() set on a node, so the next
+             *        prepare() decides it again from the work the node now holds.
+             */
+            void forget_offload_decision(Node& node) noexcept
+            {
+                Internal::Graph::OffloadState* offload = node.offload_state();
+                if (offload == nullptr)
+                    return;
+                offload->offloadable = false;
+                offload->payload.reset();
+                offload->rules.reset();
+            }
+
+            /** @brief Returns the regions a described node reads and writes at this build. */
+            void regions_of(const NodeDescription& description, std::vector<BufferRegion>& reads,
+                            std::vector<BufferRegion>& writes)
+            {
+                if (row_of(description.kind).from_state)
+                {
+                    description.state_access(reads, writes);
+                    return;
+                }
+                reads = description.reads;
+                writes = description.writes;
+            }
+
+            /** @brief Returns whether two region lists name the same handles, offsets and lengths. */
+            bool same_regions(const std::vector<BufferRegion>& kept,
+                              const std::vector<BufferRegion>& given) noexcept
+            {
+                if (kept.size() != given.size())
+                    return false;
+                for (std::size_t i = 0; i < kept.size(); ++i)
+                    if (kept[i].base != given[i].base || kept[i].offset != given[i].offset ||
+                        kept[i].length != given[i].length)
+                        return false;
+                return true;
+            }
+
+            /** @brief Returns whether a kept text equals a stamped one; null equals only none. */
+            bool same_text(const std::optional<std::string>& kept, const char* given) noexcept
+            {
+                if (given == nullptr)
+                    return !kept.has_value();
+                return kept.has_value() && *kept == given;
+            }
+
+            /** @brief Returns the kept form of a stamped text. */
+            std::optional<std::string> kept_text(const char* given)
+            {
+                if (given == nullptr)
+                    return std::nullopt;
+                return std::string(given);
+            }
+
+            /** @brief Returns whether a kept split equals a stamped one; none equals only a null split. */
+            bool same_split(const std::optional<NodeSplit>& kept, const NodeSplit* given) noexcept
+            {
+                if (given == nullptr)
+                    return !kept.has_value();
+                return kept.has_value() && *kept == *given;
+            }
+
+            /** @brief Returns whether the stamp parts of a shape equal a stamp. */
+            bool same_stamp(const NodeShape& shape, const NodeStamp& stamp) noexcept
+            {
+                if (shape.parameter_count != stamp.parameter_count)
+                    return false;
+                for (std::size_t i = 0; i < stamp.parameter_count; ++i)
+                    if (shape.parameters[i] != stamp.parameters[i])
+                        return false;
+                return same_text(shape.name, stamp.name) && same_text(shape.origin, stamp.origin) &&
+                       shape.operation == stamp.operation &&
+                       shape.placement_class == stamp.placement_class &&
+                       shape.placement_key == stamp.placement_key &&
+                       shape.determinism == stamp.determinism && shape.cost == stamp.cost &&
+                       shape.orders_after_dependencies == stamp.orders_after_dependencies &&
+                       shape.stamp_width == stamp.width && same_split(shape.split, stamp.split.get());
+            }
         } // namespace
 
         Internal::Graph::Node& add_described_node(Internal::Graph::TaskGraph& backing_graph,
                                                   const NodeDescription& description,
                                                   std::optional<std::uint32_t> registration)
         {
-            const Emitter emit = K_EMITTERS[static_cast<std::size_t>(description.kind)];
-            Internal::Graph::Node& node = emit(backing_graph, description, registration);
+            Internal::Graph::Node& node = row_of(description.kind).emit(backing_graph, description,
+                                                                         registration);
             node.host_form = description.host_form;
             node.submit_form = engine_form(description.submit_form);
             node.kernel_addressing = description.rebindable
@@ -261,6 +425,116 @@ namespace SushiRuntime
                 node.metadata.set_param<std::uint64_t>(static_cast<int>(i), stamp.parameters[i]);
             if (stamp.width != ::SushiRuntime::K_WIDTH_UNKNOWN)
                 node.baked_width = stamp.width;
+        }
+
+        NodeShape shape_of(const NodeDescription& description, const NodeStamp& stamp)
+        {
+            NodeShape shape;
+            shape.judged = judged(description);
+            shape.kind = description.kind;
+            shape.has_host_form = static_cast<bool>(description.host_form);
+            shape.submit_form = description.submit_form;
+            shape.rebindable = description.rebindable;
+            shape.width = description.width;
+            shape.device = description.device;
+            if (shape.judged)
+                regions_of(description, shape.reads, shape.writes);
+            else
+            {
+                shape.reads = description.reads;
+                shape.writes = description.writes;
+            }
+            const Internal::Graph::LateBindings* controls = engine_controls(description.bindings.get());
+            shape.has_bindings = controls != nullptr;
+            if (controls != nullptr)
+            {
+                shape.device_count = controls->device_count;
+                shape.device_count_index = controls->device_count_index;
+                shape.device_base = controls->device_base;
+                shape.device_base_index = controls->device_base_index;
+            }
+            shape.has_live_reads = description.live.reads != nullptr;
+            shape.has_live_writes = description.live.writes != nullptr;
+            shape.pointer_handles = description.pointer_handles;
+            shape.pointer_homes = description.pointer_homes;
+            shape.name = kept_text(stamp.name);
+            shape.origin = kept_text(stamp.origin);
+            shape.operation = stamp.operation;
+            shape.placement_class = stamp.placement_class;
+            shape.placement_key = stamp.placement_key;
+            shape.determinism = stamp.determinism;
+            shape.cost = stamp.cost;
+            shape.orders_after_dependencies = stamp.orders_after_dependencies;
+            shape.stamp_width = stamp.width;
+            shape.parameters = stamp.parameters;
+            shape.parameter_count = stamp.parameter_count;
+            if (stamp.split != nullptr)
+                shape.split = *stamp.split;
+            return shape;
+        }
+
+        bool has_shape(const NodeShape& shape, const NodeDescription& description,
+                       const NodeStamp& stamp, ShapeScratch& scratch)
+        {
+            if (!shape.judged || !judged(description) || shape.kind != description.kind)
+                return false;
+            const Internal::Graph::LateBindings* controls = engine_controls(description.bindings.get());
+            const bool same_controls = controls == nullptr
+                ? !shape.has_bindings
+                : shape.has_bindings && shape.device_count == controls->device_count &&
+                  shape.device_count_index == controls->device_count_index &&
+                  shape.device_base == controls->device_base &&
+                  shape.device_base_index == controls->device_base_index;
+            if (!same_controls || shape.has_live_reads != (description.live.reads != nullptr) ||
+                shape.has_live_writes != (description.live.writes != nullptr))
+                return false;
+            const std::vector<BufferRegion>* reads = &description.reads;
+            const std::vector<BufferRegion>* writes = &description.writes;
+            if (row_of(description.kind).from_state)
+            {
+                // The kept lists' sizes reserve the scratch, so an equal State allocates nothing here.
+                scratch.reads.clear();
+                scratch.writes.clear();
+                scratch.reads.reserve(shape.reads.size());
+                scratch.writes.reserve(shape.writes.size());
+                description.state_access(scratch.reads, scratch.writes);
+                reads = &scratch.reads;
+                writes = &scratch.writes;
+            }
+            return
+                   shape.has_host_form == static_cast<bool>(description.host_form) &&
+                   shape.submit_form == description.submit_form &&
+                   shape.rebindable == description.rebindable &&
+                   shape.width == description.width && shape.device == description.device &&
+                   same_regions(shape.reads, *reads) && same_regions(shape.writes, *writes) &&
+                   shape.pointer_handles == description.pointer_handles &&
+                   shape.pointer_homes == description.pointer_homes &&
+                   same_stamp(shape, stamp);
+        }
+
+        void rebind_described_node(Internal::Graph::Node& node, const NodeDescription& description)
+        {
+            row_of(description.kind).rebind(node, description);
+            node.host_form = description.host_form;
+            node.kernel_pointers_.reset();
+            forget_offload_decision(node);
+        }
+
+        void release_described_work(Internal::Graph::Node& node) noexcept
+        {
+            node.bindings_.reset();
+            forget_offload_decision(node);
+            if (Internal::Graph::OffloadState* offload = node.offload_state())
+            {
+                offload->live_reads.reset();
+                offload->live_writes.reset();
+            }
+            node.work = nullptr;
+            node.host_work = nullptr;
+            node.checked_host_work = nullptr;
+            node.native_work = nullptr;
+            node.host_form = nullptr;
+            node.kernel_pointers_.reset();
         }
     } // namespace Detail
 } // namespace SushiRuntime

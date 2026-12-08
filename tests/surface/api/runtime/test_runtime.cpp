@@ -63,8 +63,35 @@
 #include <SushiLog/log/log_record.hpp>
 #include <SushiLog/log/log_sink.hpp>
 
-#include <SushiRuntime/sushiruntime.hpp>
+#include <SushiRuntime/api/data/buffer.hpp>
+#include <SushiRuntime/api/data/device_index.hpp>
+#include <SushiRuntime/api/graph/graph.hpp>
+#include <SushiRuntime/api/graph/node_options.hpp>
+#include <SushiRuntime/api/graph/plan_view.hpp>
+#include <SushiRuntime/api/graph/run_handle.hpp>
+#include <SushiRuntime/api/runtime/advanced_controls.hpp>
+#include <SushiRuntime/api/runtime/host_runtime_config.hpp>
+#include <SushiRuntime/api/runtime/placement_scope.hpp>
+#include <SushiRuntime/api/runtime/runtime.hpp>
+#include <SushiRuntime/api/runtime/runtime_config.hpp>
+#include <SushiRuntime/api/vocabulary/dependencies.hpp>
+#include <SushiRuntime/core/error.hpp>
+#include <SushiRuntime/core/operation_kind.hpp>
+#include <SushiRuntime/core/placement_class.hpp>
+#include <SushiRuntime/core/result.hpp>
+#include <SushiRuntime/core/work_sharing.hpp>
+#include <SushiRuntime/handle/device_key.hpp>
 #include <SushiRuntime/log/sushiruntime_log_project.hpp>
+#include <SushiRuntime/machine/device_description.hpp>
+#include <SushiRuntime/machine/device_facts.hpp>
+#include <SushiRuntime/machine/device_kind.hpp>
+#include <SushiRuntime/machine/node_label.hpp>
+#include <SushiRuntime/machine/operating_system.hpp>
+#include <SushiRuntime/machine/pin_policy.hpp>
+#include <SushiRuntime/placement/placement_rule.hpp>
+#include <SushiRuntime/placement/placement_rules.hpp>
+#include <SushiRuntime/report/partition_report.hpp>
+#include <SushiRuntime/report/run_report.hpp>
 
 #include "support/buffer_contents.hpp"
 #include "support/host_runtime.hpp"
@@ -1041,4 +1068,12 @@ TEST(Small_RuntimePartitionReport, ARuntimeHoldsNoPartitionYetAndItsReportHasNoR
     EXPECT_TRUE(report.rows.empty());
     EXPECT_FALSE(report.refused);
     EXPECT_EQ(report.to_text(), "partition: step 0 s, measured 0 s, floor 0 s not taken\n");
+}
+
+/** @brief Tests that a runtime starts with work sharing off, so every node runs whole. */
+TEST(Small_Runtime, StartsWithWorkSharingOff)
+{
+    Runtime runtime = Runtime::create_host().value();
+
+    EXPECT_EQ(runtime.work_sharing(), WorkSharing::Off);
 }

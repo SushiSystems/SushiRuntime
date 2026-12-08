@@ -332,6 +332,18 @@ ran during add_\*), then caches it and stitches only the cross-region boundary o
 that did not change is never rebuilt. The returned nodes keep their intra edges and carry their
 in_degree as the region's own pass left it.
 
+### restart
+
+restart() drops every node a build left recorded and did not compile, empties the candidate stacks,
+resets the tracker and sets the registration counter back to zero. The graph then issues the same
+registration indices for the same recording as a newly constructed one. No thread may be recording
+into the graph while it runs.
+
+### record_blocks_allocated
+
+record_blocks_allocated() returns how many blocks of entry records the graph has allocated since it
+was constructed. A second build of the same recording after restart() leaves it unchanged.
+
 ## compiled_graph.hpp
 
 ### rearm: memory the host writes between executions
@@ -390,9 +402,17 @@ under those raw pointers. The check costs one relaxed load and a compare per add
 passes an index, at graph build; nothing reads it at dispatch.
 
 `registration_counter_` is atomic for the same reason. `add_node()`, `add_task()`,
-`add_native()` run on the same lock-free contract as the rest of
-graph construction, so a plain counter would race under concurrent callers. `fetch_add`
+`add_native()` may be called from several threads at once, so a plain counter would race under
+concurrent callers. Pushing a node takes no lock; ordering an access takes the flag of its buffer
+for the length of one index lookup (`modules/engine/dependency_tracking/README.md`). `fetch_add`
 makes each draw atomic and distinct whoever is calling.
+
+The three add functions hand a node's reads and writes to the tracker together, through
+`track_accesses()` and `DependencyTracker::resolve_node()`. The tracker gives the node one position
+in the order of nodes before any access resolves, and every edge runs from the lower position to
+the higher, so nodes recorded from several threads never form a cycle, whatever order their
+accesses reach the buffers in. A node whose access reaches a buffer after a later-placed node's
+becomes that node's predecessor: the edge is added to a node already recorded, before compile().
 
 #### Access regions stay on the node
 
@@ -457,6 +477,21 @@ completion never fires, and the run hangs forever on the sentinel. `compile()` t
 simulates the runtime drain with Kahn's algorithm over a shadow copy of the in-degrees; any
 node left unreached sits in such a cycle. The check is O(N+E), paid once at compile and
 amortised over every replay of the plan.
+
+The shadow in-degrees are a vector of node and count pairs sorted by node address and searched by
+bisection, one allocation per check. The check is skipped when every node is a root. All nodes then
+start the drain at in-degree zero, and a successor's shadow count only falls below zero, so no node
+is pushed twice and the drain always counts every node: the check could not refuse such a graph,
+whatever edges, explicit or boundary, the nodes carry.
+
+#### Entry records
+
+The lifetime and candidate stacks take their `NodeEntry` and `RawNodeEntry` records from two
+`RecordBlocks` lists (`record_blocks/record_blocks.hpp`), blocks of 64 records obtained lock-free. A
+record is never freed while the graph lives. `compile()`, `take_nodes()` and `restart()` rewind
+the lists once the stacks are drained; a drained `NodeEntry` has had its node moved out or
+released, so a reused record holds no node. The design is in
+[`PLAN_BUILD_COST`](../../../docs/design/PLAN_BUILD_COST/README.md).
 
 #### Untracked regions
 

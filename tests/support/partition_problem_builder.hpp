@@ -35,6 +35,7 @@
 #include <vector>
 
 #include <SushiRuntime/device_profile/cost_model.hpp>
+#include <SushiRuntime/machine/range_map.hpp>
 #include <SushiRuntime/partitioning/partition_problem.hpp>
 
 #include "support/fake_profile_probe.hpp"
@@ -56,7 +57,7 @@ namespace SushiRuntime::Internal::Coherence
         for (std::size_t index = 0; index < count; ++index)
         {
             const auto ordinal = static_cast<std::uint32_t>(index + 1);
-            problem.devices.push_back(PartitionDevice{host_key(ordinal), ordinal, TransferPathID::named("pcie")});
+            problem.devices.push_back(PartitionDevice{host_key(ordinal), ordinal, TransferPathID::named("pcie"), nullptr, nullptr});
         }
     }
 
@@ -95,31 +96,20 @@ namespace SushiRuntime::Internal::Coherence
     /**
      * @brief Returns a split of node along axis whose parts read the node's buffers whole and write
      *        the contiguous bytes [bytes * begin / extent, bytes * end / extent) of each written buffer.
+     * @pre The bytes of each buffer the node writes are a multiple of extent.
      */
     [[nodiscard]] inline PartitionSplit sliced_split(const PartitionProblem& problem, std::size_t node,
                                                      std::uint32_t axis, std::uint64_t extent)
     {
-        std::vector<PartitionBuffer> reads;
+        PartitionSplit split;
+        split.axis = axis;
+        split.extent = extent;
         for (const std::size_t buffer : problem.nodes[node].reads)
-            reads.push_back(problem.buffers[buffer]);
-        std::vector<PartitionBuffer> writes;
+            split.reads.push_back(PartitionOperand{problem.buffers[buffer].handle,
+                                                   RangeMap{WholeMap{problem.buffers[buffer].bytes}}});
         for (const std::size_t buffer : problem.nodes[node].writes)
-            writes.push_back(problem.buffers[buffer]);
-        PartitionSplit split{axis, extent};
-        split.regions = [reads, writes, extent](const SplitPart& part)
-        {
-            SplitRegions regions;
-            for (const PartitionBuffer& buffer : reads)
-                regions.reads.push_back(BufferRegion(buffer.handle, 0, static_cast<std::size_t>(buffer.bytes)));
-            for (const PartitionBuffer& buffer : writes)
-            {
-                const std::uint64_t begin = buffer.bytes * part.begin / extent;
-                const std::uint64_t end = buffer.bytes * part.end / extent;
-                regions.writes.push_back(BufferRegion(buffer.handle, static_cast<std::size_t>(begin),
-                                                      static_cast<std::size_t>(end - begin)));
-            }
-            return regions;
-        };
+            split.writes.push_back(PartitionOperand{problem.buffers[buffer].handle,
+                                                    RangeMap{BandMap{0, problem.buffers[buffer].bytes / extent}}});
         return split;
     }
 

@@ -30,6 +30,7 @@
 
 #include "region_coherence.hpp"
 
+#include <cstddef>
 #include <memory>
 #include <optional>
 #include <set>
@@ -42,6 +43,7 @@
 #include <SushiRuntime/coherence/usm_instance_allocator.hpp>
 #include <SushiRuntime/memory/usm_request.hpp>
 #include <SushiRuntime/task/handle_location.hpp>
+#include <SushiRuntime/task/join_device.hpp>
 #include <SushiRuntime/task/kernel_pointers.hpp>
 #include <SushiRuntime/task/node_placement.hpp>
 #include <SushiRuntime/task/usm_placement_memory.hpp>
@@ -76,13 +78,28 @@ namespace SushiRuntime
                         read.insert(handle);
                 return read;
             }
+
+            /** @brief Returns whether a node of @p nodes has a part placed on a worker's device. */
+            bool has_worker_part(const std::vector<sushi_ptr<Internal::Graph::Node>>& nodes)
+            {
+                for (const sushi_ptr<Internal::Graph::Node>& node : nodes)
+                {
+                    if (node->placed_split == nullptr)
+                        continue;
+                    for (const Internal::Graph::SplitDispatchPart& entry : node->placed_split->parts)
+                        if (entry.executor.worker() != nullptr)
+                            return true;
+                }
+                return false;
+            }
         } // namespace
 
         Result<std::optional<Internal::Coherence::CopyPlan>>
         plan_region_coherence(std::vector<sushi_ptr<Internal::Graph::Node>>& nodes,
                               Internal::Execution::RuntimeContext& runtime)
         {
-            if (runtime.devices().count() < 2)
+            // One device needs no copy, but a split with a part on a worker still needs its fold node.
+            if (runtime.devices().count() < 2 && !has_worker_part(nodes))
                 return std::optional<Internal::Coherence::CopyPlan>();
 
             const Internal::Graph::USMPlacementMemory memory(runtime.memory(), runtime.handle_ports().residency_reader);
@@ -111,9 +128,19 @@ namespace SushiRuntime
             Internal::Coherence::DirectoryPlannedNodeFactory factory(
                 runtime.handle_ports().residency_reader, runtime.handle_ports().residency_writer,
                 std::make_shared<Internal::Coherence::USMInstanceAllocator>(runtime.shared_memory()), paths);
+            // A worker's part reads and writes the space of its node's join device, where its output lands.
+            const Internal::Coherence::SpaceOfDevice space_of_part =
+                [](const Internal::Graph::Node& node, const PartExecutor& executor) -> std::optional<MemorySpaceID>
+            {
+                if (const LocalQueue* local = executor.local())
+                    return Internal::Graph::device_memory_space(local->index);
+                const std::optional<std::size_t> joined = Internal::Graph::join_device_of(node);
+                if (!joined)
+                    return std::nullopt;
+                return Internal::Graph::device_memory_space(*joined);
+            };
             Result<Internal::Coherence::CopyPlan> spliced =
-                Internal::Coherence::splice_plan(nodes, space_of, planner, factory,
-                                                 &Internal::Graph::device_memory_space);
+                Internal::Coherence::splice_plan(nodes, space_of, planner, factory, space_of_part);
             if (!spliced)
                 return make_error(std::move(spliced.error()));
             return std::optional<Internal::Coherence::CopyPlan>(std::move(spliced.value()));

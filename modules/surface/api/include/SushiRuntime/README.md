@@ -4,7 +4,7 @@ This folder holds the umbrella header and the `api/` folder.
 
 | Entry | What it holds |
 | --- | --- |
-| `sushiruntime.hpp` | The umbrella. It includes `api/fluent.hpp` and eight headers of `core/`: assertions, errors, results, the operation id, reference counting, the intrusive pointer, spans and the version. |
+| `sushiruntime.hpp` | The umbrella. It includes 46 headers: the fluent API (the 19 of `api/fluent.hpp` and 11 more), and 16 of `core/`. `api/fluent.hpp` is an umbrella too; no module includes either. `modules/surface/api/README.md` lists them. |
 | `api/` | The fluent v1 API, one folder per concern. |
 
 The sub-folders of `api/`, each with its own page:

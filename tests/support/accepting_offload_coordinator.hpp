@@ -36,7 +36,7 @@
 #include <thread>
 #include <vector>
 
-#include <SushiRuntime/sushiruntime.hpp>
+#include <SushiRuntime/placement/placement_rules.hpp>
 #include <SushiRuntime/task/node.hpp>
 #include <SushiRuntime/task/offload_coordinator.hpp>
 #include <SushiRuntime/task/offload_sink.hpp>

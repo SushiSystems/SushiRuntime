@@ -36,7 +36,13 @@
 
 #include <gtest/gtest.h>
 
-#include <SushiRuntime/sushiruntime.hpp>
+#include <SushiRuntime/api/data/buffer.hpp>
+#include <SushiRuntime/api/runtime/host_runtime_config.hpp>
+#include <SushiRuntime/api/runtime/runtime.hpp>
+#include <SushiRuntime/api/vocabulary/dependencies.hpp>
+#include <SushiRuntime/core/clock.hpp>
+#include <SushiRuntime/core/error.hpp>
+#include <SushiRuntime/placement/placement_rules.hpp>
 
 #include "hooked_copy_task.hpp"
 #include "refusing_fill.hpp"

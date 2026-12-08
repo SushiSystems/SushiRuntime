@@ -54,7 +54,7 @@ namespace SushiRuntime
         {
             public:
                 /** @brief Holds the version the writer writes and the reader reads without upgrading. */
-                static constexpr int K_CURRENT_VERSION = 2;
+                static constexpr int K_CURRENT_VERSION = 3;
 
                 /** @brief Holds the oldest version the reader reads and upgrades. */
                 static constexpr int K_OLDEST_VERSION = 1;
@@ -68,8 +68,8 @@ namespace SushiRuntime
                 /**
                  * @brief Returns the profiles that text holds.
                  *
-                 * A version 1 file is upgraded in memory: it has no host links, so each device's
-                 * links stay unmeasured.
+                 * An older file is upgraded in memory one version at a time: version 1 has no host
+                 * links, so they stay unmeasured; version 2 has no power, so none is stated.
                  * @return InvalidArgument for a malformed line, with its number; Unsupported for a
                  *         version this reader does not know, naming both versions.
                  */

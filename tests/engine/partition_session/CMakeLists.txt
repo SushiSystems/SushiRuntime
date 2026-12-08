@@ -12,7 +12,9 @@ sushiruntime_add_module_tests(
         test_graph_partition_problem.cpp
         test_journal_plan_source.cpp
         test_journal_replay.cpp
+        test_linked_executor_source.cpp
         test_live_plan_source.cpp
+        test_part_delivery.cpp
         test_partition_apply.cpp
         test_partition_ledger.cpp
         test_partition_session.cpp

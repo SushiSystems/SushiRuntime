@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -202,6 +203,19 @@ namespace SushiRuntime
                  * @see modules/engine/graph/README.md
                  */
                 std::vector<sushi_ptr<SushiRuntime::Internal::Graph::Node>> take_nodes();
+
+                /**
+                 * @brief Drops what a build left and makes the graph behave as a new one.
+                 * @pre No thread is recording into this graph.
+                 * @see docs/design/PLAN_BUILD_COST/README.md
+                 */
+                void restart();
+
+                /**
+                 * @brief Returns how many record blocks the graph has allocated in its lifetime.
+                 * @see modules/engine/graph/README.md
+                 */
+                [[nodiscard]] std::size_t record_blocks_allocated() const noexcept;
 
             private:
                 struct Impl;

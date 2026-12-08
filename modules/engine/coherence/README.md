@@ -25,6 +25,7 @@ It depends on `core`, `handle`, `log`, `memory`, `region`, `task` and `transfer`
 | `planned_node_factory.hpp` | `PlannedNodeFactory`, the port that turns a step, an effect or a copy's record into a node |
 | `directory_planned_node_factory.hpp` | `DirectoryPlannedNodeFactory`, nodes that resolve through the directory |
 | `plan_splice.hpp` | `splice_plan()` and `SpaceOfNode` |
+| `fold_node.hpp` | `is_fold_node()`, `needs_fold_node()`, `linked_fold_node()`, `make_fold_node()`, `refresh_fold_node()`, `link_fold_node()`: the node that runs a split's fold after its parts |
 | `planned_host_access.hpp` | `PlannedHostAccess`, which mints a planned buffer and moves its bytes to and from the host |
 | `coherence_log_category.hpp` | `K_COHERENCE_LOG_CATEGORY`, the log category of the module |
 
@@ -167,11 +168,29 @@ space, and precedes every later step, effect and node of the buffer. A Leave fol
 every step and record of its buffer. Each edge raises the target's in-degree; the step nodes are
 appended in plan order, then the effect nodes in plan order, then the record nodes in plan order.
 
-`splice_plan()` given a `SpaceOfDevice` plans a cut node as its parts: `NodeAccess::parts` holds each
-part's space, reads and writes, the regions the consumer's `NodeSplit::regions` gave that part,
+`splice_plan()` given a `SpaceOfDevice` plans a cut node as its parts. `SpaceOfDevice` maps a part's
+`PartExecutor` to the space of this machine that receives its writes, or to nothing; a part with no space
+refuses the splice with `InvalidArgument` before any fold node changes. `NodeAccess::parts` holds each
+part's space, reads and writes, the ranges the runs of the split's `OperandMap`s give that part,
 which may be several ranges of one buffer for a strided part. The planner makes every part's reads valid on its space before it
 records any part's writes, since the parts run at once. A later reader on another space then copies
 back only the range each part wrote, and the end of the graph restores the start state as for any node.
+A `JoinKind::None` split needs nothing more: each part's write leaves its range valid on its own space
+only, so a successor on any space gets a copy of every range its space lacks.
+
+### Fold nodes
+
+A fold reads every part's partial on one device after the parts wrote them on theirs, and copies run
+as nodes, so a fold inside the cut node's own dispatch could never get them. `splice_plan()` given a
+`SpaceOfDevice` therefore gives a cut node whose split folds a fold node (`fold_node.hpp`):
+`make_fold_node()` builds it on the queue of the lowest part that runs on this machine (queue 0 when
+every part runs on a worker), reading every byte the node reads or
+writes and writing every byte it writes, with the node's split, kernel pointers and label, no cost
+and `is_planned_step` set. The planner reads it right after the cut node, so the copies of the other
+parts' partials run between the two. Once every planned node is built, `link_fold_node()` hands the
+cut node's successors to the fold node, links the cut node to it and sets the cut node's stage to
+`Parts`; a refused plan leaves the graph as it was. A second splice finds the fold node it linked
+(`linked_fold_node()`) and refreshes it with `refresh_fold_node()`.
 
 ## DirectoryPlannedNodeFactory
 

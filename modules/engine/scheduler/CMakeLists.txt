@@ -16,6 +16,7 @@ sushiruntime_add_module(
         host_node_run.cpp
         split_node_run.cpp
         offload_return.cpp
+        part_ledger.cpp
         pending_work.cpp
         run_state.cpp
         steal_order.cpp

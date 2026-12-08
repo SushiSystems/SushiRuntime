@@ -34,7 +34,9 @@
 
 #include <gtest/gtest.h>
 
-#include <SushiRuntime/sushiruntime.hpp>
+#include <SushiRuntime/api/data/buffer.hpp>
+#include <SushiRuntime/api/graph/dynamic_graph.hpp>
+#include <SushiRuntime/api/vocabulary/dependencies.hpp>
 
 #include "support/host_runtime.hpp"
 

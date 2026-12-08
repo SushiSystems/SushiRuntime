@@ -35,7 +35,12 @@
 
 #include <gtest/gtest.h>
 
-#include <SushiRuntime/sushiruntime.hpp>
+#include <SushiRuntime/api/data/buffer.hpp>
+#include <SushiRuntime/api/data/device_index.hpp>
+#include <SushiRuntime/api/vocabulary/dependencies.hpp>
+#include <SushiRuntime/core/error.hpp>
+#include <SushiRuntime/core/span.hpp>
+#include <SushiRuntime/interop/external_memory.hpp>
 
 #include "support/buffer_contents.hpp"
 #include "support/host_runtime.hpp"

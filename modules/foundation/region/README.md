@@ -31,16 +31,23 @@ whole buffer. The constructor is explicit, so a handle becomes a region only whe
 the type, and no address converts to a region at all. A whole region overlaps any region of the
 same handle, so the overlap test reduces to handle equality.
 
+### end
+
+end() is the one definition of where a region stops: `offset + length`, or the largest
+`std::size_t` for K_WHOLE or a sum that overflows. overlaps(), contains() and the tracker's
+`AccessIndex` all read it, so a region from 16 of length `K_WHOLE - 8` ends at the largest size
+everywhere instead of wrapping to 7 in one place.
+
 ### overlaps
 
 overlaps() is the test the tracker uses to decide ordering: same base and intersecting half-open
-intervals. K_WHOLE is treated as an unbounded upper end, so the comparison never overflows on the
-sentinel. A region with the null handle is not valid() and overlaps nothing, another null-based
+intervals, `[offset, end())`. A region with the null handle is not valid() and overlaps nothing, another null-based
 region included; contains() answers false for it the same way.
 
 ### contains
 
-contains() is true if `r` lies entirely within this region. It lets the tracker stop walking history
+contains() is true if `r` lies entirely within this region, comparing ends through end(). A
+finite region never contains a K_WHOLE one. It lets the tracker stop walking history
 early: once a write that covers the accessed region is found, every earlier access to that range is
 already ordered behind it transitively.
 

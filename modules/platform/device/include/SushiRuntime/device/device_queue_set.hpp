@@ -147,6 +147,12 @@ namespace SushiRuntime
                 [[nodiscard]] sycl::queue& queue(std::size_t index, QueueFlavour flavour);
 
                 /**
+                 * @brief Returns the device one of whose built queues, of any flavour, is queue.
+                 * @return Nothing when no built queue of the set is queue; builds nothing.
+                 */
+                [[nodiscard]] std::optional<std::size_t> device_of(const sycl::queue& queue) const noexcept;
+
+                /**
                  * @brief Returns whether a profiling queue of a device exists; builds nothing.
                  * @return False on a bad index.
                  */

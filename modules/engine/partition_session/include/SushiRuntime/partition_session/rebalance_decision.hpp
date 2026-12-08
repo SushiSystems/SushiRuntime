@@ -31,6 +31,7 @@
 #pragma once
 
 #include <cstdint>
+#include <vector>
 
 #include <SushiRuntime/core/export.hpp>
 #include <SushiRuntime/report/partition_report.hpp>
@@ -60,16 +61,24 @@ namespace SushiRuntime
             bool pair_tried = false;            /**< Whether this plan and its floor were measured against each other. */
         };
 
+        /** @brief Holds the modelled and the measured seconds of one part of a split node over a horizon. */
+        struct PartTiming
+        {
+            double modelled_seconds = 0.0; /**< Seconds the part's model gave before the horizon folded its times. */
+            double measured_seconds = 0.0; /**< Seconds the part took. */
+        };
+
         /**
          * @brief Returns what a horizon does, from the report of the plan in force and what it measured.
          *
-         * A floor on trial is judged first. Then a device whose measured time passes its modelled time by
-         * more than margin replans. Then a plan that is not the floor and measured a step above the floor's
-         * modelled step by more than margin tries the floor, once per pair. A report with no measured
+         * A floor on trial is judged first. Then a device or a part of parts whose measured time passes its
+         * model by more than margin replans. Then a plan that is not the floor and measured a step above the
+         * floor's modelled step by more than margin tries the floor, once per pair. A report with no measured
          * step, or a refused one, keeps the plan. The result is a pure function of its arguments.
          */
         [[nodiscard]] SUSHIRUNTIME_API RebalanceAction decide_rebalance(const PartitionReport& report, double margin,
-                                                       const RebalanceState& state) noexcept;
+                                                                        const RebalanceState& state,
+                                                                        const std::vector<PartTiming>& parts = {}) noexcept;
 
         /** @brief Returns the name of action, one lower-case word, as the placement journal writes it. */
         [[nodiscard]] SUSHIRUNTIME_API const char* to_text(RebalanceAction action) noexcept;

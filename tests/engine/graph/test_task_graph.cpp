@@ -34,6 +34,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -121,6 +122,19 @@ namespace TaskGraphTests
         std::shared_ptr<SushiRuntime::Internal::Graph::LateBindings> late_bindings()
         {
             return std::make_shared<SushiRuntime::Internal::Graph::LateBindings>();
+        }
+
+        /**
+         * @brief Records one fixed sequence of adds into @p graph.
+         * @return The registration index of each node added, in order.
+         */
+        std::vector<std::uint32_t> record_steps(TaskGraph& graph, Buffers& buffers)
+        {
+            const std::uint32_t reserved = graph.reserve_registration();
+            const Node& stamped = graph.add_node(idle_work(), buffers.reads(), buffers.writes(), {}, reserved);
+            const Node& drawn = graph.add_node(idle_work(), buffers.writes(), buffers.reads());
+            const Node& native = graph.add_native(buffers.reads(), buffers.writes(), [] {});
+            return {stamped.registration_index, drawn.registration_index, native.registration_index};
         }
 
         /** @brief Tells whether @p text holds @p part. */
@@ -384,5 +398,95 @@ namespace TaskGraphTests
         const CompiledGraph compiled = graph.compile().value();
         EXPECT_EQ(compiled.all_nodes.size(), 1u);
         EXPECT_EQ(compiled.roots.size(), 1u);
+    }
+
+    /** @brief Tests that restart() after a compiled build issues the indices a new graph issues. */
+    TEST(Small_TaskGraph, RestartAfterACompiledBuildIssuesTheIndicesOfANewGraph)
+    {
+        Buffers buffers;
+        TaskGraph fresh;
+        const std::vector<std::uint32_t> expected = record_steps(fresh, buffers);
+        TaskGraph reused;
+        record_steps(reused, buffers);
+        ASSERT_TRUE(reused.compile().has_value());
+
+        reused.restart();
+
+        EXPECT_EQ(record_steps(reused, buffers), expected);
+    }
+
+    /** @brief Tests that restart() after an abandoned build drops its nodes and issues a new graph's indices. */
+    TEST(Small_TaskGraph, RestartAfterAnAbandonedBuildIssuesTheIndicesOfANewGraph)
+    {
+        Buffers buffers;
+        TaskGraph fresh;
+        const std::vector<std::uint32_t> expected = record_steps(fresh, buffers);
+        TaskGraph reused;
+        record_steps(reused, buffers);
+
+        reused.restart();
+        const std::vector<std::uint32_t> issued = record_steps(reused, buffers);
+        const CompiledGraph compiled = reused.compile().value();
+
+        EXPECT_EQ(issued, expected);
+        EXPECT_EQ(compiled.all_nodes.size(), expected.size()) << "an abandoned node reached the plan";
+    }
+
+    /** @brief Tests that a graph whose nodes share no edge compiles with every node a root. */
+    TEST(Small_TaskGraph, AGraphOfIndependentNodesCompilesWithEveryNodeARoot)
+    {
+        TaskGraph graph;
+        graph.add_node(idle_work());
+        graph.add_node(idle_work());
+        graph.add_node(idle_work());
+
+        const CompiledGraph compiled = graph.compile().value();
+
+        EXPECT_EQ(compiled.all_nodes.size(), 3u);
+        EXPECT_EQ(compiled.roots.size(), 3u);
+    }
+
+    /** @brief Tests that a second build of the same recording after restart() allocates no record block. */
+    TEST(Small_TaskGraph, ASecondBuildOfTheSameRecordingAllocatesNoBlock)
+    {
+        // 200 nodes need more than one block of 64 entries.
+        constexpr std::size_t K_NODES = 200;
+        TaskGraph graph;
+        for (std::size_t i = 0; i < K_NODES; ++i)
+            graph.add_node(idle_work());
+        ASSERT_TRUE(graph.compile().has_value());
+        const std::size_t after_first = graph.record_blocks_allocated();
+        graph.restart();
+
+        for (std::size_t i = 0; i < K_NODES; ++i)
+            graph.add_node(idle_work());
+        ASSERT_TRUE(graph.compile().has_value());
+
+        EXPECT_GT(after_first, 2u);
+        EXPECT_EQ(graph.record_blocks_allocated(), after_first);
+    }
+
+    /** @brief Tests that nodes added from several threads at once all reach the plan with distinct indices. */
+    TEST(Medium_TaskGraph, ConcurrentAddsAllReachThePlanWithDistinctIndices)
+    {
+        constexpr std::size_t K_THREADS = 4;
+        constexpr std::size_t K_NODES_PER_THREAD = 1000;
+        TaskGraph graph;
+        std::vector<std::thread> threads;
+        for (std::size_t t = 0; t < K_THREADS; ++t)
+            threads.emplace_back([&graph] {
+                for (std::size_t i = 0; i < K_NODES_PER_THREAD; ++i)
+                    graph.add_node(idle_work());
+            });
+        for (std::thread& thread : threads)
+            thread.join();
+
+        const CompiledGraph compiled = graph.compile().value();
+
+        std::set<std::uint32_t> indices;
+        for (const auto& node : compiled.all_nodes)
+            indices.insert(node->registration_index);
+        EXPECT_EQ(compiled.all_nodes.size(), K_THREADS * K_NODES_PER_THREAD);
+        EXPECT_EQ(indices.size(), K_THREADS * K_NODES_PER_THREAD) << "two nodes share an index";
     }
 } // namespace TaskGraphTests

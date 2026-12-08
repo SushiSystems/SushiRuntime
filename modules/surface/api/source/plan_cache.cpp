@@ -35,6 +35,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -53,7 +54,9 @@
 #include <SushiRuntime/task/node.hpp>
 
 #include <SushiRuntime/engine_handles/plan_access.hpp>
+#include "node_emitters.hpp"
 #include "recorder_replay.hpp"
+#include "recorder_shape.hpp"
 #include "host_write_watch.hpp"
 #include "graph_partition.hpp"
 #include "region_coherence.hpp"
@@ -72,7 +75,7 @@ namespace SushiRuntime
             /** @brief Names one node of plan and the rule that recorded it. */
             struct RecordedNode
             {
-                const Internal::Graph::Node* node = nullptr; /**< Owned by plan. */
+                Internal::Graph::Node* node = nullptr; /**< Owned by plan. */
                 std::size_t rule = 0; /**< Position of the rule in recording order. */
             };
 
@@ -91,6 +94,24 @@ namespace SushiRuntime
 
             /** @brief Says when the host wrote a buffer of copy_plan; nothing when copy_plan is nothing. */
             std::optional<HostWriteWatch> host_writes;
+
+            /** @brief The shape of each recorded node plan was built from, in recording order. */
+            std::vector<NodeShape> shapes;
+
+            /** @brief The rule of each recorded node plan was built from. */
+            std::vector<std::uint32_t> shape_rules;
+
+            /** @brief The name of each rule plan was built from; none for the default. */
+            std::vector<std::optional<std::string>> rule_names;
+
+            /** @brief Registration index of each rule, as the build stamped it. */
+            std::vector<std::uint32_t> registrations;
+
+            /** @brief The region lists a State rule is compared through; their capacity is kept. */
+            ShapeScratch shape_scratch;
+
+            /** @brief Set by discard(): the nodes hold no work until a reuse gives them some. */
+            bool released = false;
         };
 
         PlanCache::PlanCache() noexcept = default;
@@ -117,9 +138,14 @@ namespace SushiRuntime
                 Internal::ContextAccess::context(context);
             SR_ZONE(runtime.profile_collector(), "plan.build");
             const auto build_started = std::chrono::steady_clock::now();
+            if (reuse(recorder, runtime))
+                return {};
             const char* const reason = rebuild_reason(recorder, runtime);
             auto built = std::make_unique<Detail::PlanCacheState>();
-            TaskGraph backing_graph;
+            if (backing_graph_ == nullptr)
+                backing_graph_ = std::make_unique<TaskGraph>();
+            TaskGraph& backing_graph = *backing_graph_;
+            backing_graph.restart();
             std::vector<std::uint32_t> registrations(recorder.rule_count(),
                                                      TaskGraph::K_NO_REGISTRATION);
             built->recorded.reserve(recorder.node_count());
@@ -186,6 +212,9 @@ namespace SushiRuntime
                 SR_ZONE_FINE(runtime.profile_collector(), "plan.classify");
                 built->plan.chain = Internal::Execution::classify_chain(built->plan, runtime);
             }
+            Detail::RecorderShape::keep_shape(recorder, built->shapes, built->shape_rules,
+                                               built->rule_names);
+            built->registrations = registrations;
             state_ = std::move(built);
             registrations_ = std::move(registrations);
             dirty_ = false;
@@ -198,6 +227,47 @@ namespace SushiRuntime
             return {};
         }
 
+        bool PlanCache::reuse(const Recorder& recorder, Internal::Execution::RuntimeContext& runtime)
+        {
+            if (state_ == nullptr || dirty_)
+                return false;
+            if (state_->placement->generation != runtime.placement()->generation)
+                return false;
+            if (state_->copy_plan && !state_->copy_plan->steady)
+                return false;
+            if (state_->host_writes && state_->host_writes->written(runtime.handle_ports().host_writes))
+                return false;
+            if (partition_ != nullptr && partition_->rebalanced())
+                return false;
+            if (!Detail::RecorderShape::has_shape(recorder, state_->shapes, state_->shape_rules,
+                                                   state_->rule_names, state_->shape_scratch))
+                return false;
+            SR_ZONE_FINE(runtime.profile_collector(), "plan.reuse");
+            Detail::PlanCacheState& kept = *state_;
+            Detail::RecorderShape::rebind(recorder, [&kept](std::size_t position) -> Internal::Graph::Node&
+            {
+                return *kept.recorded[position].node;
+            });
+            kept.plan.rearm();
+            {
+                // rebind cleared what prepare() decided; it decides again from the new work.
+                SR_ZONE_FINE(runtime.profile_collector(), "plan.prepare");
+                runtime.execution_engine().prepare(kept.plan, kept.placement->rules);
+            }
+            {
+                // A new classification drops the recorded step, which holds the old work.
+                SR_ZONE_FINE(runtime.profile_collector(), "plan.classify");
+                kept.plan.chain = Internal::Execution::classify_chain(kept.plan, runtime);
+            }
+            registrations_ = kept.registrations;
+            kept.released = false;
+            built_generation_ = recorder.generation();
+            ++reuses_;
+            SR_LOG_DEBUG(K_API_LOG_CATEGORY, "Plan reused: {} nodes took the work of an equal recording.",
+                         kept.recorded.size());
+            return true;
+        }
+
         const char* PlanCache::rebuild_reason(const Recorder& recorder,
                                               Internal::Execution::RuntimeContext& runtime) const noexcept
         {
@@ -205,6 +275,8 @@ namespace SushiRuntime
                 return "first build, or the plan was discarded";
             if (built_generation_ != recorder.generation())
                 return "the recorder changed";
+            if (state_->released)
+                return "the graph was cleared";
             if (state_->placement->generation != runtime.placement()->generation)
                 return "the placement changed";
             if (state_->copy_plan && !state_->copy_plan->steady)
@@ -218,7 +290,8 @@ namespace SushiRuntime
 
         bool PlanCache::stale(const Recorder& recorder, const ContextHandle& context) const noexcept
         {
-            if (state_ == nullptr || dirty_ || built_generation_ != recorder.generation())
+            if (state_ == nullptr || dirty_ || state_->released ||
+                built_generation_ != recorder.generation())
                 return true;
             // A copy plan that is not steady left the directory where it cannot run again.
             if (state_->copy_plan && !state_->copy_plan->steady)
@@ -287,12 +360,20 @@ namespace SushiRuntime
 
         void PlanCache::discard() noexcept
         {
-            state_.reset();
-            // The partition holds the placed nodes, and with them what their bodies captured.
-            partition_.reset();
+            // The plan stays as a candidate for reuse; nothing a body captured stays with it.
+            if (state_ != nullptr)
+            {
+                for (const Detail::PlanCacheState::RecordedNode& recorded : state_->recorded)
+                {
+                    release_described_work(*recorded.node);
+                    // The recorder's clear() frees the labels these point into.
+                    recorded.node->metadata.name = nullptr;
+                    recorded.node->metadata.origin = nullptr;
+                }
+                state_->plan.chain.recorded.reset();
+                state_->released = true;
+            }
             registrations_.clear();
-            built_generation_ = 0;
-            dirty_ = true;
         }
 
         void PlanCache::take(PlanCache& other) noexcept
@@ -302,6 +383,7 @@ namespace SushiRuntime
             registrations_ = std::exchange(other.registrations_, {});
             built_generation_ = std::exchange(other.built_generation_, 0);
             compiles_ = std::exchange(other.compiles_, 0);
+            reuses_ = std::exchange(other.reuses_, 0);
             coherence_plans_ = std::exchange(other.coherence_plans_, 0);
             dirty_ = std::exchange(other.dirty_, true);
             label_ = std::exchange(other.label_, {});

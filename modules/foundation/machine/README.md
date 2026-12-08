@@ -5,9 +5,11 @@ pin policy a caller sets, the device descriptions and the worker pool a runtime 
 facts a machine states about itself. The
 module is header-only and its headers are installed.
 
-It depends on the C++ standard library, on `core` for `span`, on `handle` and on `region` for the `BufferRegion` a part's regions name. `device_description.hpp`
-includes the SYCL headers for the `sycl::backend` a device description names, and `node_split.hpp`
-for the `sycl::queue` a slice receives; the other headers include no SYCL header.
+It depends on the C++ standard library, on `core` for `span`, `OperationID` and `Result`, and on
+`handle` for the `BoundOperands` a part kernel receives. `device_description.hpp` includes the SYCL
+headers for the `sycl::backend` a device description names, and `part_kernels.hpp` and
+`local_part_kernels.hpp` for the `sycl::queue` a part kernel receives; the other headers, `node_split.hpp`
+among them, include no SYCL header.
 
 ## Public entry points
 
@@ -21,8 +23,18 @@ for the `sycl::queue` a slice receives; the other headers include no SYCL header
 | `operating_system.hpp` | `OperatingSystem`, the system a machine runs |
 | `node_label.hpp` | `NodeLabel`, one `key`/`value` pair a machine reports |
 | `device_facts.hpp` | `DeviceFacts`, a device's kind, name and memory in bytes |
-| `node_split.hpp` | `NodeSplit`, how a node states that it may be cut along one axis |
-| `split_regions.hpp` | `SplitRegions`, the byte regions one part reads and writes, as the consumer states them |
+| `node_split.hpp` | `NodeSplit`, how a node states as data that it may be cut along one axis |
+| `range_map.hpp` | `RangeMap`, the bytes of one operand each part touches, as one of a closed set of forms |
+| `whole_map.hpp`, `band_map.hpp`, `windowed_band_map.hpp`, `panel_map.hpp`, `bounded_band_map.hpp` | The forms of a `RangeMap` |
+| `byte_runs.hpp` | `ByteRuns`, equal runs of bytes at a fixed stride, what a map gives a part |
+| `checked_count.hpp` | `sum_fits()` and `product_fits()`, whether a sum or a product of two counts fits in 64 bits |
+| `operand_map.hpp` | `OperandMap`, a `RangeMap` over one of the node's bound operands |
+| `link_bandwidth.hpp` | `K_MEASUREMENT_WEIGHT` and `weighted_bandwidth()`: the smoothing every measured time and link bandwidth goes through; `WorkerDirectory` and `PartTimeBuckets` both read it |
+| `cost_term.hpp`, `part_cost.hpp` | `CostTerm` and `PartCost`, the operations and bytes of one part, exact in integers |
+| `split_join.hpp` | `JoinKind` and `SplitJoin`, how the parts of a split are joined |
+| `part_kernels.hpp` | `PartKernels`, the seam that runs a registered operation over one part |
+| `local_part_kernels.hpp` | `LocalPartKernels`, the in-process registry of part kernels |
+| `part_executor.hpp` | `PartPlace`, where one part of a split node runs: a place on this machine (`LocalQueue` at dispatch, `LocalDevice` in a plan) or a `WorkerDevice` (worker connection id and device key). `PartExecutor` and `PlannedExecutor` name the two forms; a worker's device is a type of its own, never an index |
 | `split_part.hpp` | `SplitPart`, the range and slice-order place of one part; it includes no SYCL header, so `partitioning` reads it without SYCL |
 | `node_facts.hpp` | `NodeFacts`, the name, system, labels and devices of one machine |
 
@@ -78,20 +90,55 @@ against its own request, because a reservation is only worth something if it act
 
 ### NodeSplit
 
-A node states that it may run in parts with a `NodeSplit` in `NodeOptions::split`: the axis to cut,
-an index the consumer defines, its extent, the regions function that returns each part's
-`SplitRegions`, the slice that runs once per part with that part's
-`SplitPart`, the `sycl::queue` of the part's device, the events the part depends on and the node's
-kernel pointers bound on that device as a `BoundOperands` view, and returns the event of the work it submitted without waiting,
-and an optional combine that joins the parts in slice order. The runtime decides
-how many parts and where each runs; the consumer owns every kernel. `NodeOptions` holds it as a
-`std::shared_ptr<const NodeSplit>`, so a node without a split carries one null pointer and a node
-with one shares the caller's declaration.
+A node states that it may run in parts with a `NodeSplit` in `NodeOptions::split`. Every field is
+data, so two splits compare with `==` and `PlanCache` reuses a plan whose split nodes declare equal
+splits:
 
-The regions are the only place a part's bytes come from. For a `SplitPart` they return the
-`BufferRegion`s the part reads and the ones it writes; a strided slice, such as a column panel of
-a row-major matrix or one panel of each batch, is several contiguous regions, coalesced by the
-consumer. The partitioner prices and the planner moves exactly those bytes, and the runtime holds
-no layout rule of its own. The function is a pure function of the part, and the parts of one
-node write disjoint bytes. Recording a node whose split has no regions function is refused with
-`InvalidArgument`.
+| Field | Holds |
+| --- | --- |
+| `axis`, `extent` | The axis to cut, an index the consumer defines, and its length |
+| `reads`, `writes` | One `OperandMap` per operand a part touches: the operand's position among the node's bound operands and its `RangeMap` |
+| `operation`, `parameters` | The registered operation that runs one part, and the 64-bit words it receives, at most `K_MAX_SPLIT_PARAMETERS` (32) |
+| `grain` | The unit a part's bounds are a multiple of; 1 by default |
+| `cost` | The `PartCost` of one part, or an unstated cost that leaves the node's own share |
+| `join` | `JoinKind::None`, or `JoinKind::Fold` with the operation that folds each part in slice order |
+
+`NodeOptions` holds it as a `std::shared_ptr<const NodeSplit>`, so a node without a split carries one
+null pointer. The runtime decides how many parts there are and where each runs; the consumer
+registers the kernel of each operation. Recording a node whose split names no operation, writes no
+operand, has grain 0, folds with no operation, carries more than `K_MAX_SPLIT_PARAMETERS` parameters,
+or whose bytes or cost over `[0, extent)` pass 2^64 is refused with `InvalidArgument`.
+
+A split has its own cap on parameters, beside a node's `NodeOptions::K_MAX_PARAMETERS` (8). A node's
+parameters are stored inline in an array of 8; a split's live in a `std::vector`, so the cap is a
+refusal bound against a malformed split or frame, not a storage size. It is 32 because the largest
+need stated today is under 16 words: a complex double GEMV needs 545 bits, a GBMV 609. A part sent to
+a worker carries every word; see `modules/extension/wire/README.md`.
+
+### RangeMap
+
+The maps are the only place a part's bytes come from. `region_of()` gives a `SplitPart` its
+`ByteRuns`: `run_count` runs of `run_length` bytes, `run_stride` apart, from `start`. A `WholeMap`
+gives every non-empty part the whole operand; a `BandMap` gives part `[b, e)` the bytes
+`[offset + b * stride, offset + e * stride)`; a `WindowedBandMap` gives one window of each unit, `pitch`
+apart; a `PanelMap` gives the same band of each of `rows` runs, such as a column panel of a row-major
+matrix; a `BoundedBandMap` is a `BandMap` cut at `end`, so the last part of an axis whose last unit
+is short, such as the last leaf of a fold, names no byte past the operand. Every form gives an empty part, and a part of units that hold no byte, `ByteRuns{}`: no run,
+start 0. `fits(extent)` says whether every part of `[0, extent)` gets bytes that fit in 64 bits; the
+largest is the part that ends at `extent`. A new form is a new alternative of `RangeMap::Form`; the code
+that reads a map calls `region_of()` and never branches on the form.
+
+### PartCost
+
+A `CostTerm` prices a part `[b, e)` as `fixed + linear * (e - b) + slope * (b + ... + e - 1)`, in integers
+with no rounding, and 0 for an empty part. No term is negative, so the whole range `[0, extent)`
+counts the most, and `fits(extent)` checks that count alone. `PartCost` holds one term for operations and one for bytes;
+the partitioner prices a part's operations by it when it is stated.
+
+### PartKernels and LocalPartKernels
+
+`PartKernels::submit()` runs one part of a registered operation: it receives the operation, the split's
+parameters, the part, the queue of the part's device, the events the part waits on and the node's
+pointers bound on that device, and returns the event of the work it submitted, or `InvalidArgument`
+for an operation it does not hold. `LocalPartKernels` is the in-process registry, filled with
+`register_kernel()`; a runtime takes one through `AdvancedControls::install_part_kernels()`.

@@ -1,5 +1,5 @@
 /**************************************************************************/
-/* split_regions.hpp                                                      */
+/* dispatch_options.hpp                                                   */
 /**************************************************************************/
 /*                          This file is part of:                         */
 /*                              SushiRuntime                              */
@@ -22,30 +22,37 @@
 /**************************************************************************/
 
 /**
- * @file split_regions.hpp
- * @brief Declares SplitRegions, the bytes one part of a split node reads and writes.
+ * @file dispatch_options.hpp
+ * @brief Declares options_of(), the NodeOptions a registered kernel is handed for a dispatch.
  * @author Mustafa Garip
- * @see modules/foundation/machine/README.md
+ * @see modules/extension/dispatch_executor/README.md
  */
 
 #pragma once
 
-#include <vector>
+#include <cstdint>
 
-#include <SushiRuntime/region/buffer_region.hpp>
+#include <SushiRuntime/api/graph/node_options.hpp>
+#include <SushiRuntime/core/span.hpp>
+#include <SushiRuntime/wire/wire_messages.hpp>
 
 namespace SushiRuntime
 {
-    /**
-     * @brief Holds the bytes one part of a split node reads and writes, as the consumer states them.
-     *
-     * A strided slice is several contiguous regions of one buffer. The runtime prices and moves
-     * exactly these bytes and reads no layout into them.
-     * @see modules/foundation/machine/README.md
-     */
-    struct SplitRegions
+    namespace Distributed
     {
-        std::vector<BufferRegion> reads;  /**< Regions the part reads, coalesced by the consumer. */
-        std::vector<BufferRegion> writes; /**< Regions the part writes; the parts of one node write disjoint bytes. */
-    };
+        /**
+         * @brief Returns the options a kernel is handed for @p dispatch.
+         * @return A value that borrows the name and the parameters of @p dispatch, so it is used before the
+         *         dispatch is destroyed.
+         */
+        [[nodiscard]] inline NodeOptions options_of(const Wire::TaskDispatchMessage& dispatch) noexcept
+        {
+            NodeOptions options;
+            options.name = dispatch.name;
+            options.operation = dispatch.operation;
+            options.parameters =
+                SushiRuntime::span<const std::uint64_t>(dispatch.parameters.data(), dispatch.parameters.size());
+            return options;
+        }
+    } // namespace Distributed
 } // namespace SushiRuntime

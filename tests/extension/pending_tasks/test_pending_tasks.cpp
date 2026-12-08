@@ -633,4 +633,24 @@ namespace PendingTasksTests
     }
 
     INSTANTIATE_TEST_SUITE_P(Rounds, Medium_PendingTasksRace, ::testing::Range(0, K_RACE_ROUNDS));
+
+    TEST(Small_PendingTasks, AReassignedPartsLateChunksFromTheAbandonedDispatchAreRefused)
+    {
+        PendingTasks table;
+        const sushi_ptr<Node> node = make_sushi<Node>();
+        const BufferHandle output = output_of(7, 3);
+        ASSERT_TRUE(table.insert(1, *node, K_WORKER, {&output, 1}, at(milliseconds(0)), std::nullopt,
+                                 PartReturn{nullptr, 1}));
+        const std::optional<PendingTask> abandoned = table.take(1, K_WORKER);
+        ASSERT_TRUE(abandoned.has_value());
+        ASSERT_TRUE(abandoned->part.has_value());
+        EXPECT_EQ(abandoned->part->index, 1u);
+
+        // The part goes out again under a new dispatch id; its output keeps the version the node's parts write.
+        ASSERT_TRUE(table.insert(2, *node, K_OTHER_WORKER, {&output, 1}, at(milliseconds(1)), std::nullopt,
+                                 PartReturn{nullptr, 1}));
+
+        EXPECT_FALSE(table.expects_output(1, K_WORKER, output.id, output.version));
+        EXPECT_TRUE(table.expects_output(2, K_OTHER_WORKER, output.id, output.version));
+    }
 } // namespace PendingTasksTests

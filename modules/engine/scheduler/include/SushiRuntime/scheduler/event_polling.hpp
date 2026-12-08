@@ -53,11 +53,13 @@
 
 namespace SushiRuntime
 {
-    namespace Internal::Graph { class OffloadCoordinator; }
+    namespace Internal::Graph { class OffloadCoordinator; struct Node; }
     namespace Internal::Observability { class ProfilingLedger; }
 
     namespace Internal::Scheduler
     {
+        class PartLedger;
+
         /**
          * @brief Polls hardware events in a lock-free manner.
          */
@@ -202,6 +204,12 @@ namespace SushiRuntime
                 void set_ledger(Internal::Observability::ProfilingLedger* ledger) noexcept;
 
                 /**
+                 * @brief Wires the ledger that takes the record of each part a profiled split node submitted.
+                 * @param parts Owned by the scheduler and outlives the poller; null records no part.
+                 */
+                void set_part_ledger(PartLedger* parts) noexcept;
+
+                /**
                  * @brief Wires the scheduler's run-quiescence latch into the poller.
                  * @param latch Owned by the scheduler and outlives the poller; null unwires it.
                  * @see modules/engine/scheduler/README.md
@@ -259,6 +267,8 @@ namespace SushiRuntime
                 std::atomic<bool> profiling_{false};
                 /** @brief The armed round's event ledger, or null when it does not profile. */
                 std::atomic<Internal::Observability::ProfilingLedger*> ledger_{nullptr};
+                /** @brief Takes the record of each part a profiled split node submitted; null records none. */
+                PartLedger* part_ledger_ = nullptr;
                 /** @brief The SYCL runtime, the port a poller asks by default. */
                 SYCLEventReadiness sycl_readiness_;
                 /** @brief The port every poll asks; never null. */
@@ -341,11 +351,15 @@ namespace SushiRuntime
                             if (profiling)
                                 accumulate_profiling(entry);
 
+                            // A split node completes with its last share; a part on a worker may end later.
+                            const bool completes = ends_last_share(entry.task);
+
                             // Told before successors are released, and only of a task that ran.
-                            if (offload_ != nullptr && entry.executed)
+                            if (completes && offload_ != nullptr && entry.executed)
                                 report_local_completion(entry.task);
 
-                            trigger_successors(entry.task, local_queue);
+                            if (completes)
+                                trigger_successors(entry.task, local_queue);
 
                             if (entry.task)
                                 entry.task->release();
@@ -399,6 +413,13 @@ namespace SushiRuntime
 
             private:
                 /**
+                 * @brief Ends the polled share of a split node and returns whether it was the node's last; true for
+                 *        any other task.
+                 * @see modules/engine/scheduler/README.md
+                 */
+                [[nodiscard]] static bool ends_last_share(SushiRuntime::Internal::Scheduler::Task* task) noexcept;
+
+                /**
                  * @brief Tells the installed coordinator that the pool finished a graph node.
                  * @pre offload_ is not null.
                  * @param task The reaped task; null or a non-graph task is not reported.
@@ -412,6 +433,14 @@ namespace SushiRuntime
                  * @see modules/engine/scheduler/README.md
                  */
                 void accumulate_profiling(const PolledEvent& pe) noexcept;
+
+                /**
+                 * @brief Hands the part ledger one record per part @p node submitted, narrows each part's device
+                 *        pairing by its window, and forgets the parts.
+                 * @param reap_steady_ns Steady reading taken after the node's completion was seen.
+                 */
+                void record_parts(Internal::Graph::Node& node, Internal::Observability::ProfilingLedger& ledger,
+                                  std::uint64_t reap_steady_ns) noexcept;
 
                 /**
                  * @brief Makes runnable every successor a finished task freed.

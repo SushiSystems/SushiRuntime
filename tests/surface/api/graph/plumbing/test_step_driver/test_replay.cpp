@@ -39,8 +39,15 @@
 #include <sycl/sycl.hpp>
 
 #include <SushiLog/log/log_level.hpp>
+#include <SushiRuntime/api/data/buffer.hpp>
+#include <SushiRuntime/api/data/device_index.hpp>
+#include <SushiRuntime/api/data/state.hpp>
+#include <SushiRuntime/api/graph/dynamic_graph.hpp>
+#include <SushiRuntime/api/graph/graph.hpp>
+#include <SushiRuntime/api/runtime/runtime.hpp>
+#include <SushiRuntime/api/vocabulary/dependencies.hpp>
+#include <SushiRuntime/api/vocabulary/dynamic.hpp>
 #include <SushiRuntime/execution/chain_replay.hpp>
-#include <SushiRuntime/sushiruntime.hpp>
 #include <SushiRuntime/test_runner/log_capture.hpp>
 
 #include "run_recorder.hpp"

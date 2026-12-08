@@ -33,7 +33,6 @@
 
 #include <gtest/gtest.h>
 
-#include <SushiRuntime/sushiruntime.hpp>
 #include <SushiRuntime/distributed/cluster.hpp>
 #include <SushiRuntime/in_process_transport/in_process_transport.hpp>
 #include <SushiRuntime/transport/buffer_handle.hpp>

@@ -72,6 +72,27 @@ namespace SushiRuntime
             node.release();
         }
 
+        void TaskScheduler::complete_part(Internal::Graph::Node& node)
+        {
+            if (!node.split_progress.arrive())
+            {
+                node.release();
+                return;
+            }
+            // The last share ended here, so the coordinator hears of the node's completion here.
+            if (parts_->run.offload != nullptr)
+                parts_->run.offload->on_local_completion(node);
+            complete_remote(node);
+        }
+
+        void TaskScheduler::rerun_part(Internal::Graph::Node& node, std::size_t part)
+        {
+            // The part's share stays outstanding until the run queued here is reaped.
+            node.split_progress.queue_rerun(part);
+            submit(&node);
+            node.release();
+        }
+
         void TaskScheduler::fail(Internal::Graph::Node& node, Error error)
         {
             SR_LOG_ERROR(K_SCHEDULER_LOG_CATEGORY,

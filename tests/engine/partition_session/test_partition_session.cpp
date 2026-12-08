@@ -146,7 +146,7 @@ namespace
         const std::shared_ptr<TransferPathTally> copies = parts.copies;
         PartitionSession session(std::move(parts), std::make_unique<LivePlanSource>(
                                                        speed_store({1.0, 2.0}), runtime_factories(),
-                                                       K_DEFAULT_REBALANCE_MARGIN));
+                                                       K_DEFAULT_REBALANCE_MARGIN, WorkSharing::Time));
         // Another graph's copy, counted before this plan, stays in the runtime's tally.
         copies->copied(TransferRecord{"pcie", MemorySpaceID(0), MemorySpaceID(2), 100, TransferPathID::named("pcie")});
         ASSERT_TRUE(session.partition(chain(3, 100, 2)).has_value());
@@ -204,7 +204,7 @@ namespace
     TEST(Small_PartitionSession, AFloorThatMeasuresSlowerGivesThePlanBackAndIsNotTriedAgain)
     {
         PartitionSession session = split_session();
-        const std::vector<DeviceKey> scheduled = session.answer().value().node_devices;
+        const std::vector<PlannedExecutor> scheduled = session.answer().value().node_devices;
 
         measure_step(session, 3.0, {{host_key(1), 0.5}, {host_key(2), 0.5}});
         ASSERT_EQ(session.rebalance(), RebalanceAction::TryFloor);
@@ -266,7 +266,7 @@ namespace
 
         PartitionSession replayed = replay_session(2, recorded.journal().entries());
         ASSERT_TRUE(replayed.partition(independent_nodes(2, 2)).has_value());
-        const std::vector<DeviceKey> first = replayed.answer().value().node_devices;
+        const std::vector<PlannedExecutor> first = replayed.answer().value().node_devices;
 
         // Horizon 1 keeps the plan, whatever it measured.
         measure_step(replayed, 2.5, {{host_key(1), 0.5}, {host_key(2), 2.5}});

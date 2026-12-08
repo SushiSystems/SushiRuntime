@@ -49,13 +49,18 @@ namespace SushiRuntime
             }
         } // namespace
 
+        double CostModel::node_time_on(const DeviceProfile& profile, const NodeCost& cost) noexcept
+        {
+            return seconds_for(static_cast<double>(cost.operations), profile.throughput_for(cost.kind)) +
+                   seconds_for(static_cast<double>(cost.moved_bytes()), profile.memory_bandwidth);
+        }
+
         std::optional<double> CostModel::node_time(const DeviceKey& device, const NodeCost& cost) const
         {
             const DeviceProfile* found = profiles_.find(device);
             if (found == nullptr)
                 return std::nullopt;
-            return seconds_for(static_cast<double>(cost.operations), found->throughput_for(cost.kind)) +
-                   seconds_for(static_cast<double>(cost.moved_bytes()), found->memory_bandwidth);
+            return node_time_on(*found, cost);
         }
 
         std::optional<double> CostModel::transfer_time(const DeviceKey& source, const DeviceKey& destination,

@@ -61,7 +61,13 @@
 #include <SushiRuntime/task/offload_coordinator.hpp>
 #include <SushiRuntime/task/offload_state.hpp>
 #include <SushiRuntime/execution/runtime_context.hpp>
-#include <SushiRuntime/api/fluent.hpp>
+#include <SushiRuntime/api/graph/access.hpp>
+#include <SushiRuntime/api/graph/graph.hpp>
+#include <SushiRuntime/api/graph/recorder.hpp>
+#include <SushiRuntime/api/graph/run_handle.hpp>
+#include <SushiRuntime/api/runtime/runtime.hpp>
+#include <SushiRuntime/api/runtime/runtime_config.hpp>
+#include <SushiRuntime/api/vocabulary/dependencies.hpp>
 #include <SushiRuntime/distributed/buffer_view.hpp>
 #include <SushiRuntime/distributed/cluster.hpp>
 #include <SushiRuntime/in_process_transport/in_process_transport.hpp>
@@ -74,7 +80,6 @@
 #include <SushiRuntime/distributed/worker_agent.hpp>
 #include <SushiRuntime/context_access/context_access.hpp>
 #include <SushiRuntime/device/device_queue_set.hpp>
-#include <SushiRuntime/sushiruntime.hpp>
 #include <SushiLog/log/log_level.hpp>
 #include <SushiLog/log/log_calls.hpp>
 #include <SushiLog/log/log_sink.hpp>
@@ -103,11 +108,13 @@
 #include <SushiRuntime/network_socket/socket.hpp>
 #include <SushiRuntime/offload_coordination/offload_dispatcher.hpp>
 
+#include "support/background_run.hpp"
 #include "support/borrowed_allocation.hpp"
 #include "support/runtime_environment.hpp"
 #include "tcp_fault_proxy.hpp"
 
 using namespace SushiRuntime;
+using TestSupport::BackgroundRun;
 
 /** @brief Tests kernel offload from a master to workers, end to end, on a SYCL device. */
 namespace EndToEndTests
@@ -405,62 +412,6 @@ namespace EndToEndTests
             for (int write = 1; write <= writes; ++write)
                 add_local_fill(graph, "write", buffer, 10.0f * static_cast<float>(write));
         }
-
-        /**
-         * @brief Runs a graph once on its own thread, so a run that never returns fails a test
-         *        by timeout.
-         */
-        class BackgroundRun final
-        {
-            public:
-                /** @brief Starts the run of a graph of either kind that outlives this object. */
-                template <class Runnable>
-                explicit BackgroundRun(Runnable& graph)
-                {
-                    auto done = std::make_shared<std::promise<void>>();
-                    finished_ = done->get_future();
-                    thread_ = std::thread([&graph, done]
-                    {
-                        graph.run().value();
-                        done->set_value();
-                    });
-                }
-
-                /** @brief Joins a run that returned and detaches one that did not. */
-                ~BackgroundRun()
-                {
-                    if (!thread_.joinable())
-                        return;
-
-                    if (finished_.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
-                        thread_.join();
-                    else
-                        thread_.detach();
-                }
-
-                BackgroundRun(const BackgroundRun&) = delete;
-                BackgroundRun& operator=(const BackgroundRun&) = delete;
-                BackgroundRun(BackgroundRun&&) = delete;
-                BackgroundRun& operator=(BackgroundRun&&) = delete;
-
-                /** @brief Returns whether the run returned within K_WAIT, and joins it if so. */
-                [[nodiscard]] bool wait()
-                {
-                    if (finished_.wait_for(K_WAIT) != std::future_status::ready)
-                        return false;
-
-                    if (thread_.joinable())
-                        thread_.join();
-                    return true;
-                }
-
-            private:
-                /// @brief Becomes ready when run() returned.
-                std::future<void> finished_;
-
-                /// @brief The thread that calls run().
-                std::thread thread_;
-        };
 
         /**
          * @brief Runs one real worker: its own runtime and the agent that serves a transport.
@@ -918,7 +869,7 @@ namespace EndToEndTests
         add_vec_add(graph, "vec_add_death", a, b, out);
         ASSERT_TRUE(graph.compile());
         BackgroundRun run(graph);
-        ASSERT_TRUE(run.wait()) << "execute() did not return after the worker fell silent";
+        ASSERT_TRUE(run.succeeded(K_WAIT)) << "execute() did not return after the worker fell silent";
 
         EXPECT_GE(worker.dispatch_count(), 1u) << "the task never reached the worker";
         EXPECT_GE(cluster.redispatched(), 1u);
@@ -977,7 +928,7 @@ namespace EndToEndTests
         ASSERT_EQ(worker.send_stream({output_chunk_frame(dispatch.task_id, current, bytes_of(fresh)),
                                       success_frame(dispatch)}),
                   SendStatus::Queued);
-        ASSERT_TRUE(run.wait()) << "execute() did not return after the worker's result";
+        ASSERT_TRUE(run.succeeded(K_WAIT)) << "execute() did not return after the worker's result";
 
         expect_elements(out.data(), out.count(), [](std::size_t) { return K_FRESH; });
         const ClusterStatistics statistics = cluster.statistics();
@@ -1064,7 +1015,7 @@ namespace EndToEndTests
             << "the output chunk never reached the master";
         worker.kill();
 
-        ASSERT_TRUE(run.wait()) << "execute() did not return after the worker died";
+        ASSERT_TRUE(run.succeeded(K_WAIT)) << "execute() did not return after the worker died";
         EXPECT_GE(cluster.redispatched(), 1u) << "the producer did not run again";
         ASSERT_EQ(out.count(), undisturbed.size());
         EXPECT_EQ(std::memcmp(out.data(), undisturbed.data(), undisturbed.size() * sizeof(float)), 0)
@@ -1115,7 +1066,7 @@ namespace EndToEndTests
             BackgroundRun run(graph);
             ASSERT_TRUE(worker.wait_for_dispatches(1));
             ASSERT_EQ(worker.send_stream(whole_result(worker.dispatch(0))), SendStatus::Queued);
-            ASSERT_TRUE(run.wait()) << "execute() did not return after the result of the worker";
+            ASSERT_TRUE(run.succeeded(K_WAIT)) << "execute() did not return after the result of the worker";
         };
 
         const auto expect_listed_facts = [&](const char* zone)
@@ -1261,7 +1212,7 @@ namespace EndToEndTests
             const Wire::TaskDispatchMessage dispatch = pinned.dispatch(0);
             EXPECT_EQ(dispatch.device_index, 1u) << "the rule's device part picks the GPU";
             ASSERT_EQ(pinned.send_stream(whole_result(dispatch)), SendStatus::Queued);
-            ASSERT_TRUE(run.wait()) << "execute() did not return after the worker's result";
+            ASSERT_TRUE(run.succeeded(K_WAIT)) << "execute() did not return after the worker's result";
             EXPECT_EQ(decoy.dispatch_count(), 0u);
             EXPECT_EQ(cluster.offloaded(), 1u);
         }
@@ -1337,7 +1288,7 @@ namespace EndToEndTests
         EXPECT_EQ(cluster.statistics().held_nodes, 0u);
         EXPECT_EQ(worker.dispatch(0).device_index, 0u) << "a rule with no device part names 0";
         ASSERT_EQ(worker.send_stream(whole_result(worker.dispatch(0))), SendStatus::Queued);
-        ASSERT_TRUE(run.wait()) << "execute() did not return after the worker's result";
+        ASSERT_TRUE(run.succeeded(K_WAIT)) << "execute() did not return after the worker's result";
         EXPECT_EQ(cluster.offloaded(), 1u);
     }
 
@@ -1377,7 +1328,7 @@ namespace EndToEndTests
         ASSERT_TRUE(graph.compile());
         const auto started = std::chrono::steady_clock::now();
         BackgroundRun run(graph);
-        ASSERT_TRUE(run.wait()) << "execute() did not return after the bound passed";
+        ASSERT_TRUE(run.succeeded(K_WAIT)) << "execute() did not return after the bound passed";
 
         EXPECT_GE(std::chrono::steady_clock::now() - started, K_BOUND)
             << "the node ran before its bound passed";
@@ -1576,7 +1527,7 @@ namespace EndToEndTests
                std::chrono::steady_clock::now() < wait_end)
             std::this_thread::yield();
         const auto reaped = std::chrono::steady_clock::now();
-        ASSERT_TRUE(run.wait()) << "the rule's deadline did not take the task back";
+        ASSERT_TRUE(run.succeeded(K_WAIT)) << "the rule's deadline did not take the task back";
 
         ASSERT_GE(cluster.statistics().tasks_reaped_deadline, 1u);
         EXPECT_LT(reaped - dispatched, K_RULE_DEADLINE + K_SLACK)
@@ -1640,7 +1591,7 @@ namespace EndToEndTests
         ASSERT_EQ(answer(0), SendStatus::Queued);
         ASSERT_TRUE(worker.wait_for_dispatches(2)) << "the freed slot did not take the held node";
         ASSERT_EQ(answer(1), SendStatus::Queued);
-        ASSERT_TRUE(run.wait()) << "execute() did not return after the worker's results";
+        ASSERT_TRUE(run.succeeded(K_WAIT)) << "execute() did not return after the worker's results";
 
         EXPECT_EQ(cluster.offloaded(), 2u);
         EXPECT_EQ(cluster.statistics().redispatched, 0u);
@@ -1692,7 +1643,7 @@ namespace EndToEndTests
         ASSERT_TRUE(worker.wait_for_dispatches(1));
         EXPECT_EQ(worker.dispatch(0).device_index, 0u);
         ASSERT_EQ(worker.send_stream(whole_result(worker.dispatch(0))), SendStatus::Queued);
-        ASSERT_TRUE(run.wait()) << "execute() did not return after the worker's result";
+        ASSERT_TRUE(run.succeeded(K_WAIT)) << "execute() did not return after the worker's result";
         EXPECT_EQ(policy->calls(), 1) << "the policy did not decide the node";
     }
 
@@ -1738,7 +1689,7 @@ namespace EndToEndTests
         ASSERT_TRUE(worker.wait_for_dispatches(1)) << "the master kept a node it has no GPU for";
         EXPECT_EQ(worker.dispatch(0).device_index, 1u) << "the worker's GPU is its device 1";
         ASSERT_EQ(worker.send_stream(whole_result(worker.dispatch(0))), SendStatus::Queued);
-        ASSERT_TRUE(run.wait()) << "execute() did not return after the worker's result";
+        ASSERT_TRUE(run.succeeded(K_WAIT)) << "execute() did not return after the worker's result";
         EXPECT_EQ(cluster.offloaded(), 1u);
     }
 
@@ -1798,7 +1749,7 @@ namespace EndToEndTests
         ASSERT_TRUE(worker.wait_for_dispatches(1)) << "the region's node did not reach the worker";
         EXPECT_EQ(worker.dispatch(0).device_index, 1u);
         ASSERT_EQ(worker.send_stream(whole_result(worker.dispatch(0))), SendStatus::Queued);
-        ASSERT_TRUE(run.wait()) << "execute() did not return after the worker's result";
+        ASSERT_TRUE(run.succeeded(K_WAIT)) << "execute() did not return after the worker's result";
         EXPECT_EQ(cluster.offloaded(), 1u);
     }
 
@@ -1844,7 +1795,7 @@ namespace EndToEndTests
         add_vec_add(graph, "vec_add_lost_chunks", a, b, out);
         ASSERT_TRUE(graph.compile());
         BackgroundRun run(graph);
-        ASSERT_TRUE(run.wait()) << "execute() did not return although the worker's pull timed out";
+        ASSERT_TRUE(run.succeeded(K_WAIT)) << "execute() did not return although the worker's pull timed out";
 
         EXPECT_EQ(worker_runs.load(), 0) << "the kernel ran without its inputs";
         EXPECT_GE(worker.statistics().tasks_failed_input_unavailable, 1u);
@@ -2034,7 +1985,7 @@ namespace EndToEndTests
 
         master_context.offload()->stop();
 
-        ASSERT_TRUE(run.wait()) << "the run hung on a node the stopped master still held";
+        ASSERT_TRUE(run.succeeded(K_WAIT)) << "the run hung on a node the stopped master still held";
         expect_sum(out, a, b);
         const ClusterStatistics statistics = cluster.statistics();
         EXPECT_EQ(statistics.offloaded, 1u);
@@ -2078,7 +2029,7 @@ namespace EndToEndTests
         master_context.offload()->stop();
 
         BackgroundRun run(graph);
-        ASSERT_TRUE(run.wait());
+        ASSERT_TRUE(run.succeeded(K_WAIT));
 
         EXPECT_EQ(worker_runs.load(), 0);
         EXPECT_EQ(cluster.offloaded(), 0u);
@@ -2214,7 +2165,7 @@ namespace EndToEndTests
             SCOPED_TRACE(round);
             out.fill(K_UNWRITTEN);
             BackgroundRun run(graph);
-            const bool is_finished = run.wait();
+            const bool is_finished = run.succeeded(K_WAIT);
             const ClusterStatistics seen = cluster.statistics();
             ASSERT_TRUE(is_finished)
                 << "dispatches " << worker.dispatch_count() << ", offloaded " << seen.offloaded
@@ -2410,7 +2361,7 @@ namespace EndToEndTests
             << "detach() removed the coordinator the run in flight reads";
         EXPECT_EQ(cluster.alive_workers(), 0u);
 
-        ASSERT_TRUE(run.wait()) << "the run hung on a node the detached master still held";
+        ASSERT_TRUE(run.succeeded(K_WAIT)) << "the run hung on a node the detached master still held";
         expect_sum(out, a, b);
         EXPECT_EQ(cluster.statistics().redispatched, 1u);
 
@@ -2741,61 +2692,6 @@ namespace FaultInjectionTests
                     });
                 }, options);
         }
-
-        /**
-         * @brief Runs a graph once on its own thread, so a run that never returns is
-         *        reported and not waited for.
-         */
-        class BackgroundRun final
-        {
-            public:
-                /** @brief Starts the run; @p graph outlives this object. */
-                explicit BackgroundRun(Graph& graph)
-                {
-                    auto done = std::make_shared<std::promise<void>>();
-                    finished_ = done->get_future();
-                    thread_ = std::thread([&graph, done]
-                    {
-                        graph.run().value();
-                        done->set_value();
-                    });
-                }
-
-                /** @brief Joins a run that returned and detaches one that did not. */
-                ~BackgroundRun()
-                {
-                    if (!thread_.joinable())
-                        return;
-
-                    if (finished_.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
-                        thread_.join();
-                    else
-                        thread_.detach();
-                }
-
-                BackgroundRun(const BackgroundRun&) = delete;
-                BackgroundRun& operator=(const BackgroundRun&) = delete;
-                BackgroundRun(BackgroundRun&&) = delete;
-                BackgroundRun& operator=(BackgroundRun&&) = delete;
-
-                /** @brief Returns whether the run returned within @p limit, and joins it if so. */
-                [[nodiscard]] bool wait(std::chrono::milliseconds limit)
-                {
-                    if (finished_.wait_for(limit) != std::future_status::ready)
-                        return false;
-
-                    if (thread_.joinable())
-                        thread_.join();
-                    return true;
-                }
-
-            private:
-                /// @brief Becomes ready when execute() returned.
-                std::future<void> finished_;
-
-                /// @brief The thread that calls execute().
-                std::thread thread_;
-        };
 
         /**
          * @brief Runs one real worker: its own runtime and the agent that serves a fabric.

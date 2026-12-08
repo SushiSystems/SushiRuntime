@@ -54,6 +54,9 @@ class DeviceSourcesTest(unittest.TestCase):
             self.root / "tests/surface/api/test_hooks.cpp":
                 K_API_INCLUDE + "\nvoid h(Hooks& hooks) { hooks.add([](std::size_t) {}); }",
             self.root / "tests/surface/api/test_plain.cpp": "int plain() { return set.add(1); }",
+            self.root / "tests/support/api_runtime.hpp": K_API_INCLUDE,
+            self.root / "tests/surface/api/test_supported.cpp":
+                '#include "support/api_runtime.hpp"\nvoid s(Graph& g) { g.add_untracked([](sycl::handler&) {}); }',
         }
 
     def _declare(self, sources: list[str], device: list[str]) -> UnitTree:
@@ -66,8 +69,8 @@ class DeviceSourcesTest(unittest.TestCase):
         return [issue.message for issue in rule(tree)]
 
 
-K_ALL = ["test_recorded.cpp", "test_launched.cpp", "test_hooks.cpp", "test_plain.cpp"]
-K_DEVICE = ["test_recorded.cpp", "test_launched.cpp"]
+K_ALL = ["test_recorded.cpp", "test_launched.cpp", "test_hooks.cpp", "test_plain.cpp", "test_supported.cpp"]
+K_DEVICE = ["test_recorded.cpp", "test_launched.cpp", "test_supported.cpp"]
 
 
 class PassingTreeTest(DeviceSourcesTest):
@@ -84,11 +87,13 @@ class RuleDeviceSourceMissingTest(DeviceSourcesTest):
     """Covers the rule that every unit instantiating a kernel is listed."""
 
     def test_reports_each_unit_that_instantiates_a_kernel_and_is_not_listed(self) -> None:
-        """Names the unit that records a kernel through the API and the unit whose quoted header launches one."""
+        """Names the unit that records a kernel through the API, the unit whose quoted header launches one, and
+        the unit that reaches the API through a header of the test tree."""
         messages = self._messages(rule_device_source_missing, self._declare(K_ALL, []))
-        self.assertEqual(len(messages), 2)
+        self.assertEqual(len(messages), 3)
         self.assertIn("test_recorded.cpp instantiates a kernel recorded through the API", messages[0])
         self.assertIn("test_launched.cpp instantiates launch_helper.hpp -> a kernel launch", messages[1])
+        self.assertIn("test_supported.cpp instantiates a kernel recorded through the API", messages[2])
 
     def test_reads_no_recording_call_in_a_library_source(self) -> None:
         """Reports nothing for a library source that calls add, since only tests and applications record."""

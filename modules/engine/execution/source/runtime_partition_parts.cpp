@@ -36,10 +36,13 @@
 #include <string>
 #include <utility>
 
+#include <SushiRuntime/core/work_sharing.hpp>
 #include <SushiRuntime/machine/device_description.hpp>
 #include <SushiRuntime/machine/device_kind.hpp>
 #include <SushiRuntime/partitioning/floor_partitioner.hpp>
 #include <SushiRuntime/partitioning/list_scheduling_partitioner.hpp>
+#include <SushiRuntime/partitioning/objective_for.hpp>
+#include <SushiRuntime/partitioning/part_time_source.hpp>
 #include <SushiRuntime/task/handle_location.hpp>
 
 namespace SushiRuntime
@@ -101,20 +104,24 @@ namespace SushiRuntime
             {
                 const bool system_memory = listed[index].kind == DeviceKind::CPU || listed[index].integrated;
                 const auto pool = system_memory ? std::uint32_t{0} : static_cast<std::uint32_t>(index + 1);
-                parts.devices.push_back(Coherence::PartitionDevice{listed[index].key, pool,
-                                                                   copy_path_of(index, listed.size(), spaces, paths)});
+                parts.devices.push_back(Coherence::PartitionDevice{
+                    PlannedExecutor(LocalDevice{listed[index].key}), pool, copy_path_of(index, listed.size(), spaces, paths),
+                    nullptr, nullptr});
             }
-            parts.partitioners.scheduler = [](std::shared_ptr<const Coherence::CostModel> costs)
+            parts.profiles = std::make_shared<Coherence::ProfileStore>(std::move(model));
+            // The scheduler sizes parts from the store's measured part times, falling back to the static profile.
+            const std::shared_ptr<const Coherence::PartTimeSource> times = parts.profiles;
+            parts.partitioners.scheduler = [times](std::shared_ptr<const Coherence::CostModel> costs, WorkSharing sharing)
             {
                 return std::unique_ptr<Coherence::Partitioner>(
-                    std::make_unique<Coherence::ListSchedulingPartitioner>(std::move(costs)));
+                    std::make_unique<Coherence::ListSchedulingPartitioner>(std::move(costs), times,
+                                                                    Coherence::objective_for(sharing)));
             };
-            parts.partitioners.floor = [](std::shared_ptr<const Coherence::CostModel> costs)
+            parts.partitioners.floor = [](std::shared_ptr<const Coherence::CostModel> costs, WorkSharing)
             {
                 return std::unique_ptr<Coherence::Partitioner>(
                     std::make_unique<Coherence::FloorPartitioner>(std::move(costs)));
             };
-            parts.profiles = std::make_shared<Coherence::ProfileStore>(std::move(model));
             parts.copies = std::move(copies);
             parts.device_of = make_space_device_resolver(devices);
             return parts;

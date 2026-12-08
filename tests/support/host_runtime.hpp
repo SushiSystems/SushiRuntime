@@ -36,9 +36,10 @@
 
 #include <gtest/gtest.h>
 
+#include <SushiRuntime/api/runtime/host_runtime_config.hpp>
+#include <SushiRuntime/api/runtime/runtime.hpp>
 #include <SushiRuntime/core/clock.hpp>
 #include <SushiRuntime/core/seeded_executor.hpp>
-#include <SushiRuntime/sushiruntime.hpp>
 
 namespace TestSupport
 {

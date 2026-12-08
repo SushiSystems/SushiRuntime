@@ -32,6 +32,7 @@
 
 #include <cstddef>
 #include <utility>
+#include <vector>
 
 #include <SushiRuntime/partition_session/partition_apply.hpp>
 #include <SushiRuntime/partition_session/partition_sessions.hpp>
@@ -49,14 +50,19 @@ namespace SushiRuntime
             using Problem = std::optional<Internal::Coherence::GraphPartitionProblem>;
             Internal::Coherence::PartitionSessions& sessions = runtime.partitioning();
             answered_again_ = false;
-            if (runtime.devices().count() < 2 || (session_ == nullptr && !sessions.is_active()))
+            if (session_ == nullptr && !sessions.is_active())
+                return Problem();
+            // A split needs two executors; a linked worker's devices count as much as the local ones.
+            std::vector<Internal::Coherence::PartitionDevice> executors = sessions.planning_devices();
+            if (executors.size() < 2)
                 return Problem();
             const Internal::Graph::USMPlacementMemory memory(runtime.memory(), runtime.handle_ports().residency_reader);
             Result<Internal::Coherence::GraphPartitionProblem> graph = Internal::Coherence::make_graph_partition_problem(
-                nodes, memory, runtime.handle_ports().residency_reader, sessions.devices(), placed_addresses_);
+                nodes, memory, runtime.handle_ports().residency_reader, std::move(executors), placed_addresses_);
             if (!graph)
                 return make_error(std::move(graph.error()));
-            if (graph.value().planned_buffers == 0)
+            // With no buffer to place and no node to cut, the partitioner has nothing to decide.
+            if (graph.value().planned_buffers == 0 && graph.value().split_nodes == 0)
                 return Problem();
 
             const std::uint64_t hash = Internal::Coherence::problem_hash(graph.value().problem);
@@ -114,7 +120,7 @@ namespace SushiRuntime
                 if (problem.problem.nodes[row].placed || placed_addresses_.count(node) == 0)
                     continue;
                 const std::optional<std::size_t> stated = node->stated_placement();
-                if (!stated || *stated >= devices.size() || !(devices[*stated].key == assignment_.node_devices[row]))
+                if (!stated || *stated >= devices.size() || !(devices[*stated].executor == assignment_.node_devices[row]))
                     moved.insert(node);
             }
             if (!answered_again_)

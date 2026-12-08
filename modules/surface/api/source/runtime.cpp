@@ -296,6 +296,16 @@ namespace SushiRuntime
         return Internal::ContextAccess::context(context_).partitioning().last_report();
     }
 
+    void Runtime::set_work_sharing(WorkSharing sharing)
+    {
+        Internal::ContextAccess::context(context_).set_work_sharing(sharing);
+    }
+
+    WorkSharing Runtime::work_sharing() const
+    {
+        return Internal::ContextAccess::context(context_).partitioning().sharing();
+    }
+
     Result<void> Runtime::wait() const
     {
         Internal::Execution::RuntimeContext& context = Internal::ContextAccess::context(context_);

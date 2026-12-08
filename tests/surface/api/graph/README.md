@@ -62,6 +62,22 @@ and a notify per root. Neither suite asserts anything. That a dependent chain se
 length and that every independent root runs on every step are held by the `Medium_GraphReplay`
 tests at the end of `test_graph.cpp`.
 
+## benchmark_plan_cycle.cpp
+
+`Benchmark_PlanCycle.HostTimePerNodeOfEachCycle` is phase C1 of
+`docs/design/PLAN_BUILD_COST/README.md`. It times four cycles at 1, 16 and 256 nodes and prints the
+host time per node of one iteration:
+
+| Row | What one iteration does |
+| --- | --- |
+| `rerun` | Runs a plan that is already built. |
+| `rebuild` | Calls `Graph::clear()`, records the same launches again, each on its own buffer, and runs. The plan is kept and its nodes take the new work. |
+| `tiles` | As `rebuild_changed`, with each launch writing its own element of one buffer. |
+| `rebuild_changed` | As `rebuild`, with the last rule renamed each iteration, so every iteration builds the plan. |
+
+`rebuild_changed` minus `rerun` is the build cost; `rebuild` minus `rerun` is what a caller that
+records the same work each step pays. The suite asserts nothing.
+
 ## test_device_sized.cpp
 
 The file covers the launches of phase P3 of `docs/design/GRAPH_REPLAY/README.md` (sections D.2 and G): a
@@ -474,8 +490,8 @@ task that stays open for 500 ms unless the second body ends it.
 
 | Test | What it proves |
 | --- | --- |
-| `Medium_RecorderOrderedTask.APromisedTaskIsLaunchedBeforeItsPredecessorEnds` | With `NodeOptions::orders_after_dependencies` on both, the second body runs while the first task's work is open and is handed one event. |
-| `Medium_RecorderOrderedTask.ATaskWithoutThePromiseWaitsForItsPredecessor` | Without the promise the second body runs after the first task's work ended and is handed no event. |
+| `Medium_RecorderOrderedTask.APromisedTaskIsLaunchedBeforeItsPredecessorEnds` | With `NodeOptions::orders_after_dependencies` on both, in the second run of the plan, once both nodes are placed, the second body runs while the first task's work is open and is handed one event. |
+| `Medium_RecorderOrderedTask.ATaskWithoutThePromiseWaitsForItsPredecessor` | Without the promise, in the second run, the second body runs after the first task's work ended and is handed no event. |
 
 ## test_recorder/test_recorder_placement.cpp
 

@@ -32,12 +32,14 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 
 #include <sycl/sycl.hpp>
 
 #include <SushiRuntime/distributed/buffer_view.hpp>
+#include <SushiRuntime/dispatch_executor/dispatch_run.hpp>
 #include <SushiRuntime/distributed/kernel_registry.hpp>
 #include <SushiRuntime/transport/buffer_handle.hpp>
 #include <SushiRuntime/transport/transport.hpp>
@@ -71,13 +73,16 @@ namespace SushiRuntime
          */
         struct DispatchEntry
         {
-            /** @brief Builds the entry of a job whose buffers are pinned. */
-            DispatchEntry(DispatchJob queued, const KernelRegistry::Kernel& registered,
+            /**
+             * @brief Builds the entry of a job whose buffers are pinned.
+             * @param form How the job submits on a queue: a whole task or a part; not null.
+             */
+            DispatchEntry(DispatchJob queued, std::unique_ptr<const DispatchRun> form,
                           std::vector<BufferView> input_views,
                           std::vector<BufferView> output_views) noexcept;
 
             /**
-             * @brief Waits for the tasks before it, runs the kernel, waits for it and copies
+             * @brief Submits the job through its run form after the tasks before it, waits for it and copies
              *        each output; never throws.
              */
             void execute(sycl::queue& queue, const std::vector<sycl::event>& dependencies) noexcept;
@@ -92,8 +97,8 @@ namespace SushiRuntime
             /// @brief The dispatch and where its replies go.
             DispatchJob job;
 
-            /// @brief The kernel of the dispatch's operation.
-            const KernelRegistry::Kernel* kernel;
+            /// @brief How the job submits on a queue, chosen when the entry was built.
+            std::unique_ptr<const DispatchRun> run;
 
             /// @brief The host form of the kernel; null when the operation has only a queue form.
             const KernelRegistry::HostKernel* host_kernel = nullptr;

@@ -34,6 +34,7 @@
 #include <cstddef>
 #include <deque>
 #include <exception>
+#include <memory>
 #include <optional>
 #include <string>
 #include <utility>
@@ -41,6 +42,7 @@
 
 #include <SushiRuntime/log/logger.hpp>
 #include <SushiRuntime/dispatch_executor/dispatch_executor_log_category.hpp>
+#include <SushiRuntime/dispatch_executor/dispatch_run.hpp>
 #include <SushiRuntime/frame_transport/frame_sending.hpp>
 #include <SushiRuntime/wire/wire_frame.hpp>
 
@@ -154,13 +156,13 @@ namespace SushiRuntime
 
                 /** @brief Adds a job whose buffers are pinned; the caller hands its pins on. */
                 [[nodiscard]] DispatchEntry& add(DispatchJob job,
-                                                 const KernelRegistry::Kernel& kernel,
+                                                 std::unique_ptr<const DispatchRun> run,
                                                  std::vector<BufferView> inputs,
                                                  std::vector<BufferView> outputs)
                 {
                     for (const BufferHandle& output : job.dispatch.outputs)
                         written_.push_back(output.id);
-                    return entries_.emplace_back(std::move(job), kernel, std::move(inputs),
+                    return entries_.emplace_back(std::move(job), std::move(run), std::move(inputs),
                                                  std::move(outputs));
                 }
 
@@ -450,8 +452,20 @@ namespace SushiRuntime
             const Wire::TaskDispatchMessage& dispatch = job.dispatch;
             const std::uint64_t task_id = dispatch.task_id;
 
-            const KernelRegistry::Kernel* kernel = kernels_->find(dispatch.operation);
-            const JobVerdict verdict = verdict_of(job, kernel != nullptr);
+            // A part runs through the registry's part kernels, a whole task through its Kernel.
+            const bool runs_whole = dispatch.runs_whole();
+            const KernelRegistry::Kernel* kernel = runs_whole ? kernels_->find(dispatch.operation) : nullptr;
+            const bool kernel_known = runs_whole ? kernel != nullptr : kernels_->has_part_kernel(dispatch.operation);
+            const JobVerdict verdict = verdict_of(job, kernel_known);
+            if (verdict == JobVerdict::UnknownOperation && !runs_whole)
+            {
+                SR_LOG_WARN(K_DISPATCH_EXECUTOR_LOG_CATEGORY, "task {}: this worker has no part kernel for operation {}; "
+                            "reported as part unsupported",
+                            task_id, dispatch.operation.value);
+                settler_.fail(job.from, task_id, job.generation,
+                              Wire::TaskResultStatus::PartUnsupported);
+                return;
+            }
             if (verdict == JobVerdict::UnknownOperation)
             {
                 SR_LOG_WARN(K_DISPATCH_EXECUTOR_LOG_CATEGORY, "task {}: this worker has no kernel for operation {}; reported as "
@@ -459,6 +473,27 @@ namespace SushiRuntime
                             task_id, dispatch.operation.value);
                 settler_.fail(job.from, task_id, job.generation,
                               Wire::TaskResultStatus::UnknownOperation);
+                return;
+            }
+
+            if (!runs_whole && !options_.has_device_queues)
+            {
+                SR_LOG_WARN(K_DISPATCH_EXECUTOR_LOG_CATEGORY,
+                            "task {}: a part runs only on a queue, and this worker's runtime has none; reported as "
+                            "part unsupported",
+                            task_id);
+                settler_.fail(job.from, task_id, job.generation,
+                              Wire::TaskResultStatus::PartUnsupported);
+                return;
+            }
+
+            if (!runs_whole && dispatch.part_first >= dispatch.part_last)
+            {
+                SR_LOG_WARN(K_DISPATCH_EXECUTOR_LOG_CATEGORY,
+                            "task {}: the part [{}, {}) is empty or reversed; reported as kernel failed",
+                            task_id, dispatch.part_first, dispatch.part_last);
+                settler_.fail(job.from, task_id, job.generation,
+                              Wire::TaskResultStatus::KernelFailed);
                 return;
             }
 
@@ -526,8 +561,11 @@ namespace SushiRuntime
                 inputs.push_back(view);
             }
 
-            const KernelRegistry::HostKernel* host_kernel = kernels_->find_host(dispatch.operation);
-            DispatchEntry& entry = batch.add(std::move(job), *kernel, std::move(inputs),
+            const KernelRegistry::HostKernel* host_kernel =
+                runs_whole ? kernels_->find_host(dispatch.operation) : nullptr;
+            std::unique_ptr<const DispatchRun> run =
+                runs_whole ? make_whole_task_run(kernel) : make_part_run(kernels_.get());
+            DispatchEntry& entry = batch.add(std::move(job), std::move(run), std::move(inputs),
                                         std::move(outputs));
             entry.host_kernel = host_kernel;
             entry.pins = pins.hand_on();

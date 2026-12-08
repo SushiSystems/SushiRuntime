@@ -8,11 +8,15 @@ sushiruntime_add_module_tests(
     SOURCES
         compile_offload_coordination_log_category.cpp
         test_handle_ownership.cpp
+        test_device_profile_wire.cpp
         test_held_nodes.cpp
         test_offload_dispatcher.cpp
         test_offload_handles.cpp
         test_producer_table.cpp
         test_rule_placement.cpp
+        test_sink_part_end.cpp
         test_task_description.cpp
         test_task_resubmission.cpp
-        test_worker_directory.cpp)
+        test_worker_directory.cpp
+        test_worker_executor_source.cpp
+        test_worker_part_runner.cpp)

@@ -117,6 +117,9 @@ namespace SushiRuntime
 
                 /// @brief Tasks failed by stop().
                 std::atomic<std::uint64_t> failed_shutting_down_{0};
+
+                /// @brief Parts refused because the worker's runtime has no device queue.
+                std::atomic<std::uint64_t> failed_part_unsupported_{0};
         };
 
     } // namespace Distributed

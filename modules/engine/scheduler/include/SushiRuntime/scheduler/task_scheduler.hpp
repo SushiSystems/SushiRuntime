@@ -47,10 +47,14 @@
 #include <SushiRuntime/scheduler/rebalancer_interfaces.hpp>
 #include <SushiRuntime/scheduler/worker_pool_settings.hpp>
 #include <SushiRuntime/task/offload_sink.hpp>
+#include <SushiRuntime/task/part_record.hpp>
+#include <SushiRuntime/task/part_sink.hpp>
+#include <SushiRuntime/task/remote_part_runner.hpp>
 
 namespace SushiRuntime
 {
     class PlacementRules;
+    class PartKernels;
 
     /** @brief Declares the graph types this header names only by pointer or reference. */
     namespace Internal::Graph
@@ -76,7 +80,8 @@ namespace SushiRuntime
          */
         class SUSHIRUNTIME_API TaskScheduler final : public TelemetryProvider,
                                                      public TaskMigrator,
-                                                     public Internal::Graph::OffloadSink
+                                                     public Internal::Graph::OffloadSink,
+                                                     public Internal::Graph::PartSink
         {
             public:
                 /**
@@ -278,6 +283,29 @@ namespace SushiRuntime
                 void set_offload_coordinator(Internal::Graph::OffloadCoordinator* offload);
 
                 /**
+                 * @brief Installs the part kernels that run the parts of a split node.
+                 * @pre The pool runs no node.
+                 * @param kernels Not owned; null removes the installed ones, and a split node then fails its run.
+                 * @see modules/engine/scheduler/README.md
+                 */
+                void set_part_kernels(const PartKernels* kernels) noexcept;
+
+                /**
+                 * @brief Installs the runner of the parts placed on workers' devices, and binds it to this scheduler.
+                 * @pre The pool runs no node.
+                 * @param runner Not owned; null removes the installed one, and a part on a worker is then refused.
+                 * @see modules/engine/scheduler/README.md
+                 */
+                void set_remote_part_runner(Internal::Graph::RemotePartRunner* runner);
+
+                /**
+                 * @brief Returns the record of every part a profiled split node submitted since the last take, and
+                 *        keeps none; a fold leaves no record.
+                 * @see modules/engine/scheduler/README.md
+                 */
+                [[nodiscard]] std::vector<Internal::Graph::PartRecord> take_part_records();
+
+                /**
                  * @brief Returns how many dispatched nodes a coordinator has taken so far.
                  * @return A lifetime total; diff two readings to measure one run.
                  */
@@ -319,6 +347,21 @@ namespace SushiRuntime
                  * @param node Accepted by the coordinator's try_offload().
                  */
                 void fail(Internal::Graph::Node& node, Error error) override;
+
+                /**
+                 * @brief Ends the share of a part a worker ran; on the node's last share, tells the coordinator of
+                 *        the local completion and completes the node as complete_remote() does.
+                 * @param node Holds the reference the runner took when it sent the part.
+                 * @see modules/engine/scheduler/README.md
+                 */
+                void complete_part(Internal::Graph::Node& node) override;
+
+                /**
+                 * @brief Queues part @p part of the node to run on this machine and drops the runner's reference.
+                 * @param node Holds the reference the runner took when it sent the part.
+                 * @see modules/engine/scheduler/README.md
+                 */
+                void rerun_part(Internal::Graph::Node& node, std::size_t part) override;
 
             private:
                 /** @brief The pieces the scheduler composes (modules/engine/scheduler/README.md). */

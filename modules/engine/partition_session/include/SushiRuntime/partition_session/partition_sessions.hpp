@@ -42,7 +42,9 @@
 
 #include <SushiRuntime/core/export.hpp>
 #include <SushiRuntime/core/result.hpp>
+#include <SushiRuntime/core/work_sharing.hpp>
 #include <SushiRuntime/device_profile/profile_transfer_cost.hpp>
+#include <SushiRuntime/partition_session/linked_executor_source.hpp>
 #include <SushiRuntime/partition_session/partition_session.hpp>
 #include <SushiRuntime/partition_session/partitioner_factory.hpp>
 #include <SushiRuntime/partition_session/placement_journal.hpp>
@@ -65,6 +67,7 @@ namespace SushiRuntime
             SpaceDeviceResolver device_of;                   /**< Names the device of a memory space. */
             double margin = K_DEFAULT_REBALANCE_MARGIN;      /**< How far a measured time may pass its model before a horizon acts. */
             std::optional<std::filesystem::path> journal_base; /**< The device profile file the journals sit beside; nothing keeps them in memory only. */
+            WorkSharing sharing = WorkSharing::Off;           /**< What a live plan minimises; Off plans nothing live. */
         };
 
         /**
@@ -81,14 +84,36 @@ namespace SushiRuntime
                 /** @brief Builds the registry from its parts. */
                 explicit PartitionSessions(PartitionSessionsParts parts);
 
-                /** @brief Returns whether a session may plan: the profiles and a scheduler are set, or a journal waits to be replayed. */
+                /**
+                 * @brief Returns whether a session may plan: sharing is on and the profiles and a scheduler are set,
+                 *        or a journal waits to be replayed.
+                 */
                 [[nodiscard]] bool is_active() const;
+
+                /** @brief Sets what a live plan minimises; Off turns live planning off, and every node runs whole. */
+                void set_sharing(WorkSharing sharing);
+
+                /** @brief Returns what a live plan minimises; Off when sharing is off. */
+                [[nodiscard]] WorkSharing sharing() const;
 
                 /** @brief Returns the devices of the runtime, device i at index i. */
                 [[nodiscard]] const std::vector<PartitionDevice>& devices() const noexcept
                 {
                     return parts_.devices;
                 }
+
+                /**
+                 * @brief Sets the source of the executors of other machines a plan may cut parts onto; null sets none.
+                 *
+                 * The source must outlive this object or be replaced first.
+                 */
+                void set_linked_executors(std::shared_ptr<const LinkedExecutorSource> source);
+
+                /**
+                 * @brief Returns the executors a plan is made over: the runtime's devices, device i at index i, then,
+                 *        while sharing is on, the executors the linked source lists now.
+                 */
+                [[nodiscard]] std::vector<PartitionDevice> planning_devices() const;
 
                 /** @brief Returns the runtime's profiles. */
                 [[nodiscard]] ProfileStore& profiles() noexcept
@@ -137,11 +162,17 @@ namespace SushiRuntime
                                                                         std::uint64_t occurrence);
 
             private:
-                /// @brief The parts the sessions are opened with.
+                /** @brief Returns whether a new session plans live; the caller holds mutex_. */
+                [[nodiscard]] bool plans_live() const;
+
+                /// @brief The parts the sessions are opened with; sharing is guarded by mutex_.
                 PartitionSessionsParts parts_;
 
                 /// @brief Guards the members below.
                 mutable std::mutex mutex_;
+
+                /// @brief Lists the executors of other machines; null lists none.
+                std::shared_ptr<const LinkedExecutorSource> linked_;
 
                 /// @brief Journals waiting to be replayed, by the problem hash of their first entry, in the order kept.
                 std::map<std::uint64_t, std::deque<std::vector<PlacementJournalEntry>>> replays_;

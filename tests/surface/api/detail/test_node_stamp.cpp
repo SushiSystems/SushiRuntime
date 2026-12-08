@@ -31,15 +31,20 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include <gtest/gtest.h>
 #include <sycl/sycl.hpp>
 
-#include <SushiRuntime/sushiruntime.hpp>
 #include <SushiRuntime/api/detail/node_stamp.hpp>
+#include <SushiRuntime/api/runtime/runtime.hpp>
+#include <SushiRuntime/api/vocabulary/dependencies.hpp>
+#include <SushiRuntime/core/operation_id.hpp>
+#include <SushiRuntime/machine/node_split.hpp>
 
 #include "support/host_runtime.hpp"
 
@@ -95,29 +100,96 @@ INSTANTIATE_TEST_SUITE_P(
                       ParameterRow{"OnePastTheLimit", NodeOptions::K_MAX_PARAMETERS + 1, true, 0}),
     row_name);
 
-/** @brief Tests that a split without a regions function is refused with InvalidArgument. */
-TEST(Small_NodeSplitRefusal, ASplitWithoutRegionsIsRefused)
+namespace
 {
-    auto split = std::make_shared<NodeSplit>();
-    split->extent = 8;
-    split->slice = [](const SplitPart&, sycl::queue&, span<const sycl::event>, BoundOperands) { return sycl::event(); };
-    NodeOptions options;
-    options.split = split;
+    /** @brief Returns a split that keeps every rule: a named operation, one written operand, grain 1. */
+    NodeSplit admitted_split()
+    {
+        NodeSplit split;
+        split.extent = 8;
+        split.operation = "stamp.part"_op;
+        split.writes = {OperandMap{0, RangeMap{BandMap{0, 4}}}};
+        return split;
+    }
 
-    const std::optional<Error> refused = Detail::split_refusal(options, 0);
+    /** @brief Names one rule of a split and the change that breaks it. */
+    struct SplitRuleRow
+    {
+        const char* rule;                       /**< The rule the change breaks. */
+        std::function<void(NodeSplit&)> breaks; /**< Breaks that rule alone. */
+    };
 
-    ASSERT_TRUE(refused.has_value());
-    EXPECT_EQ(refused->code, ErrorCode::InvalidArgument);
+    /** @brief Returns one row per rule split_refusal() holds a split to. */
+    std::vector<SplitRuleRow> split_rule_rows()
+    {
+        return {
+            {"no operation", [](NodeSplit& s) { s.operation = OperationID{}; }},
+            {"no written operand", [](NodeSplit& s) { s.writes.clear(); }},
+            {"grain zero", [](NodeSplit& s) { s.grain = 0; }},
+            {"fold with no operation", [](NodeSplit& s) { s.join = SplitJoin{JoinKind::Fold, OperationID{}}; }},
+            {"too many parameters",
+             [](NodeSplit& s) { s.parameters.assign(K_MAX_SPLIT_PARAMETERS + 1, 0); }},
+        };
+    }
+} // namespace
+
+/** @brief Tests that a split breaking any one rule is refused with InvalidArgument. */
+TEST(Small_NodeSplitRefusal, ASplitBreakingAnyOneRuleIsRefused)
+{
+    for (const SplitRuleRow& row : split_rule_rows())
+    {
+        auto split = std::make_shared<NodeSplit>(admitted_split());
+        row.breaks(*split);
+        NodeOptions options;
+        options.split = split;
+
+        const std::optional<Error> refused = Detail::split_refusal(options, 0);
+
+        ASSERT_TRUE(refused.has_value()) << row.rule;
+        EXPECT_EQ(refused->code, ErrorCode::InvalidArgument) << row.rule;
+    }
 }
 
-/** @brief Tests that a split whose regions function is set is admitted. */
-TEST(Small_NodeSplitRefusal, ASplitWithRegionsIsAdmitted)
+/** @brief Tests that a split whose bytes or cost pass 2^64 over its extent is refused. */
+TEST(Small_NodeSplitRefusal, ASplitWhoseBytesOrCostOverflowIsRefused)
 {
-    auto split = std::make_shared<NodeSplit>();
-    split->extent = 8;
-    split->regions = [](const SplitPart&) { return SplitRegions{}; };
+    const std::vector<SplitRuleRow> rows = {
+        {"written band past 2^64", [](NodeSplit& s) { s.writes = {OperandMap{0, RangeMap{BandMap{0, 1ull << 62}}}}; }},
+        {"read panel past 2^64",
+         [](NodeSplit& s) { s.reads = {OperandMap{1, RangeMap{PanelMap{0, 4, 1ull << 62, 8}}}}; }},
+        {"linear cost past 2^64", [](NodeSplit& s) { s.cost.operations = CostTerm{0, 1ull << 62, 0}; }},
+        {"slope cost past 2^64", [](NodeSplit& s) { s.cost.bytes = CostTerm{0, 0, 1ull << 60}; }},
+    };
+    for (const SplitRuleRow& row : rows)
+    {
+        auto split = std::make_shared<NodeSplit>(admitted_split());
+        row.breaks(*split);
+        NodeOptions options;
+        options.split = split;
+
+        const std::optional<Error> refused = Detail::split_refusal(options, 0);
+
+        ASSERT_TRUE(refused.has_value()) << row.rule;
+        EXPECT_EQ(refused->code, ErrorCode::InvalidArgument) << row.rule;
+    }
+}
+
+/** @brief Tests that a split keeping every rule is admitted. */
+TEST(Small_NodeSplitRefusal, ASplitKeepingEveryRuleIsAdmitted)
+{
     NodeOptions options;
-    options.split = split;
+    options.split = std::make_shared<NodeSplit>(admitted_split());
+
+    EXPECT_FALSE(Detail::split_refusal(options, 0).has_value());
+}
+
+/** @brief Tests that a split carrying K_MAX_SPLIT_PARAMETERS words, past a node's own cap, is admitted. */
+TEST(Small_NodeSplitRefusal, ASplitAtTheSplitParameterCapIsAdmitted)
+{
+    NodeSplit split = admitted_split();
+    split.parameters.assign(K_MAX_SPLIT_PARAMETERS, 0);
+    NodeOptions options;
+    options.split = std::make_shared<NodeSplit>(split);
 
     EXPECT_FALSE(Detail::split_refusal(options, 0).has_value());
 }

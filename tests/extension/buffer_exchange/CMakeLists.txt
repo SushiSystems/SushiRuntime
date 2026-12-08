@@ -6,5 +6,7 @@
 sushiruntime_add_module_tests(
     MODULE buffer_exchange
     SOURCES
+        compile_output_landing.cpp
         test_buffer_exchange.cpp
+        test_part_output_landing.cpp
         test_shared_buffers.cpp)

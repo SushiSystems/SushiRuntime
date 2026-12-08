@@ -459,16 +459,35 @@ namespace SushiRuntime
                     }
                 }
 
-                // A node the partitioner cut runs as its parts, each on its own device (modules/engine/scheduler/README.md).
+                // A part a worker gave back runs here alone; its reap ends its share (modules/engine/scheduler/README.md).
+                if (node && node->placed_split && node->split_progress.has_reruns())
+                {
+                    const std::optional<std::size_t> part = node->split_progress.take_rerun();
+                    const Result<sycl::event> rerun =
+                        part ? rerun_split_part(*node, devices_, run_.part_kernels, *part)
+                             : Result<sycl::event>(make_error(Error{ErrorCode::InvalidArgument,
+                                                                    "a split node was queued to run a part again, "
+                                                                    "but no part was waiting."}));
+                    if (!rerun)
+                    {
+                        abort_run(name_failure(*task, rerun.error()));
+                        return;
+                    }
+                    events.push(dispatched_event(rerun.value(), true, task, node, false, 0, K_HOST_DEVICE_INDEX, {}, 0));
+                    return;
+                }
+
                 if (node && node->placed_split)
                 {
-                    const Result<void> split = run_split_node(*node, devices_);
+                    const Result<sycl::event> split =
+                        run_split_node(*node, devices_, run_.part_kernels, run_.remote_parts, profiling);
                     if (!split)
                     {
                         abort_run(name_failure(*task, split.error()));
                         return;
                     }
-                    events.push(completed_host_event(task));
+                    // The worker polls the node's one event and never waits on it (modules/engine/scheduler/README.md).
+                    events.push(dispatched_event(split.value(), true, task, node, false, 0, K_HOST_DEVICE_INDEX, {}, 0));
                     return;
                 }
 

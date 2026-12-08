@@ -34,7 +34,6 @@
 #include <gtest/gtest.h>
 #include <sycl/sycl.hpp>
 
-#include <SushiRuntime/sushiruntime.hpp>
 #include <SushiRuntime/api/vocabulary/dependencies.hpp>
 
 #include "support/host_runtime.hpp"

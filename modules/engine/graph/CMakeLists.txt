@@ -8,5 +8,5 @@ sushiruntime_add_module(
     SYCL
     SOURCES compiled_graph.cpp task_graph.cpp
     DEPENDS core log observability task region report profile
-    PRIVATE_DEPENDS dependency_tracking
+    PRIVATE_DEPENDS dependency_tracking record_blocks
     EXTERNAL SushiLog::text)

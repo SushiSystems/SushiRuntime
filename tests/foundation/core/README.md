@@ -401,3 +401,8 @@ OperationKind, the consumer-named class of work a node's operations belong to.
 | `Small_OperationKind.AKindIsTheHashOfItsName` | A kind is the FNV-1a hash of its name, the literal included. |
 | `Small_OperationKind.DistinctNamesGiveDistinctKinds` | Distinct names give distinct kinds, and kinds order by their hash. |
 | `Small_OperationKind.IsAFourByteValue` | A kind is a four-byte trivially copyable value. |
+
+## test_work_sharing.cpp
+
+`Small_WorkSharing.IsOneByteWithOffAsZero`: `WorkSharing` has `std::uint8_t` as its underlying type,
+as SushiBLAS codes against it, and `Off` is 0.

@@ -15,6 +15,7 @@ sushiruntime_add_module_tests(
         test_coherence_planner/test_randomized_equivalence.cpp
         test_copy_plan.cpp
         test_directory_planned_node_factory.cpp
+        test_fold_node.cpp
         test_logical_time_eviction.cpp
         test_pin_set.cpp
         test_plan_hash.cpp

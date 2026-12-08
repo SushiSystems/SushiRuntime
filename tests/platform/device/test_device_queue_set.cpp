@@ -655,3 +655,24 @@ TEST(Medium_DeviceQueueSetBuild, ASecondRequestForABuiltFlavourLogsNothing)
 
     EXPECT_TRUE(capture.records().empty());
 }
+
+/** @brief Tests that device_of finds a device from its in-order queue, not only its plain one. */
+TEST(Medium_DeviceQueueSetBuild, DeviceOfFindsTheDeviceOfAnInOrderQueue)
+{
+    InMemorySet built({0, 0});
+
+    const sycl::queue& in_order = built.set.queue(1, QueueFlavour{true, false});
+
+    EXPECT_EQ(built.set.device_of(in_order), std::optional<std::size_t>{1});
+}
+
+/** @brief Tests that device_of answers nothing for a queue the set did not build. */
+TEST(Medium_DeviceQueueSetBuild, DeviceOfAQueueTheSetDidNotBuildIsNothing)
+{
+    InMemorySet built({0});
+    InMemorySet other({0});
+
+    const sycl::queue& foreign = other.set.queue(0);
+
+    EXPECT_EQ(built.set.device_of(foreign), std::nullopt);
+}

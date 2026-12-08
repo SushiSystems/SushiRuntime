@@ -385,7 +385,7 @@ destroyed.
 `add_run_observer()` and `observe_runs()` take an optional `TimingGate`, a pointer to a function that
 answers whether the observer wants timing now; null means always, which is what the public
 `Runtime::add_run_observer()` passes. wants_device_timing() is true while an ungated observer is added,
-the gate of any gated one is open, or a profile file is set and a plan was partitioned, and notify_run() skips an observer whose gate is closed. The answer is
+the gate of any gated one is open, or a plan was partitioned while a profile file is set or sharing is on, and notify_run() skips an observer whose gate is closed. The answer is
 still read once, when a run is armed. The profiler parts add their observers behind the gate
 `Collector::sources_wanted`, so a session that is paused, or not open, costs the runtime no device timing.
 A gate is read again when an observation is delivered: one that has closed since the run was armed receives
@@ -687,7 +687,7 @@ is set, else the bytes (`source/runtime_transfer_cost.hpp`); `create()` loads it
 an unreadable file. With the path set and no file, `create()` first measures every device
 (`source/runtime_profile_measurement.hpp`) with `DeviceProfileProbe` and two internal probe kernels
 (`source/runtime_probe_kernels.hpp`), writes the file by a temporary file and a rename, and prices
-by it. `eviction_policy()` is the context's `LogicalTimeEviction`; `partitioning()` its `PartitionSessions` (`source/runtime_partition_parts.hpp`), which opens one `PartitionSession` per graph over a `ProfileStore` of that `CostModel`, with factories that build a `ListSchedulingPartitioner` and a `FloorPartitioner`; with a profile file set, each graph's placement journal sits beside the file (`modules/engine/partition_session/README.md`, "Placement journal").
+by it. `eviction_policy()` is the context's `LogicalTimeEviction`; `partitioning()` its `PartitionSessions` (`source/runtime_partition_parts.hpp`), which opens one `PartitionSession` per graph over a `ProfileStore` of that `CostModel`, with factories that build a `ListSchedulingPartitioner` and a `FloorPartitioner`; with a profile file set, each graph's placement journal sits beside the file (`modules/engine/partition_session/README.md`, "Placement journal"). The registry starts with sharing off, so no graph is partitioned live with or without a profile file, and a registry rebuilt at create keeps the switch. `set_work_sharing()` sets it: `WorkSharing::Time` or `Energy` turns live planning on, `Off` turns it off; the scheduler factory sizes splits from the store's measured part times. Turning it on while the store holds no model, the case with no profile file, runs `measure_runtime_profiles()` with the probe kernels above and seeds the store: each device the probe can time gets its pool, memory bandwidth, base throughput and host links, every kind takes the base throughput, no device has a stated power, and a device the probe cannot time gets no profile and receives no node. A failed measurement is logged and leaves every node whole.
 The coherence hook of the composer and of `PlanCache` reads all four from the context, so neither builds its own.
 
 `add_file_space()` takes the lowest id a removed file space left vacant, else the next index, so an
@@ -791,7 +791,7 @@ coordinator, or null, releases the share after the engine holds the new address.
 never names a concrete coordinator: `modules/extension/distributed/README.md` describes the one the
 distributed layer installs. A plan offloads only when the engine prepared it while that
 coordinator was installed: `ExecutionEngine::prepare()`, which the fluent `Graph` calls on each
-plan it compiles.
+plan it compiles. Part kernels follow the same shape: `install_part_kernels()` co-owns a `PartKernels` and hands its address to the engine's `PartKernelHost` (`part_kernel_host.hpp`), which only `SchedulerExecutionEngine` implements, forwarding to `TaskScheduler::set_part_kernels()`; a host context holds none. `part_kernels()` returns the address, null before any install, and another install, or null, releases the share after the engine holds the new address. A split node that runs with none installed fails with `InvalidArgument`.
 
 ## Designs
 

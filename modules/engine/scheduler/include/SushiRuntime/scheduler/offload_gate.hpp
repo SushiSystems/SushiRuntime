@@ -93,6 +93,10 @@ namespace SushiRuntime
                     if (outcome.is_aborting())
                         return false;
 
+                    // A split node queued to run a part a worker gave back runs that part here.
+                    if (node.split_progress.has_reruns())
+                        return false;
+
                     if (!coordinator_->try_offload(node))
                         return false;
 

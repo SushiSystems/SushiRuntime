@@ -54,10 +54,10 @@ namespace SushiRuntime
     {
         /**
          * @brief Returns tasks a removal of PendingTasks handed out to the scheduler.
-         *
          * Per task, in order: bump its outputs in the shared buffers, forget its transfer progress,
          * lower its worker's inflight count, pass the node to OffloadSink::resubmit(). An
          * exception out of the sink is caught without a rethrow, logged, and the node released.
+         * A task that runs a part bumps nothing and goes to its PartReturn's PartEnd, to run on this machine.
          * @return The number of tasks handled, for the redispatched counter.
          */
         SUSHIRUNTIME_API std::size_t resubmit_tasks(SushiRuntime::span<PendingTask> tasks,

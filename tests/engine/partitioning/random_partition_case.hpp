@@ -153,10 +153,10 @@ namespace SushiRuntime::Internal::Coherence
                                                                const PartitionAssignment& assignment)
     {
         std::vector<std::size_t> placement;
-        for (const DeviceKey& key : assignment.node_devices)
+        for (const PlannedExecutor& key : assignment.node_devices)
         {
             std::size_t device = 0;
-            while (!(model.device_key(device) == key))
+            while (!(model.executor(device) == key))
                 ++device;
             placement.push_back(device);
         }

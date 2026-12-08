@@ -50,6 +50,7 @@
 #include <SushiRuntime/task/offload_coordinator.hpp>
 #include <SushiRuntime/execution/execution_engine.hpp>
 #include <SushiRuntime/execution/runtime_context.hpp>
+#include <SushiRuntime/partition_session/partition_sessions.hpp>
 #include <SushiRuntime/api/runtime/runtime.hpp>
 #include <SushiRuntime/context_access/context_access.hpp>
 #include <SushiRuntime/link_security/handshake.hpp>
@@ -79,8 +80,10 @@ namespace SushiRuntime
                 if (Internal::Graph::OffloadCoordinator* installed = context.offload())
                     installed->stop();
 
-                // The directory forgets the coordinator before the context can destroy it.
+                // The directory and the sessions forget the coordinator before the context can destroy it.
                 context.handle_ports().retirement.set_retire_observer(nullptr);
+                context.partitioning().set_linked_executors(nullptr);
+                context.install_remote_parts(nullptr);
                 context.install_offload(nullptr);
             }
 
@@ -263,6 +266,12 @@ namespace SushiRuntime
             context.handle_ports().retirement.set_retire_observer(&state->coordinator);
 
             auto attachment = std::make_shared<State::Attachment>(state);
+            // While sharing is on, a plan may cut parts onto the devices of the alive workers.
+            context.partitioning().set_linked_executors(std::shared_ptr<const Internal::Coherence::LinkedExecutorSource>(
+                attachment, &state->coordinator.linked_executors()));
+            // A part cut onto a worker's device goes out through the coordinator's runner.
+            context.install_remote_parts(std::shared_ptr<Internal::Graph::RemotePartRunner>(
+                attachment, &state->coordinator.part_runner()));
             context.install_offload(std::shared_ptr<Internal::Graph::OffloadCoordinator>(
                 std::move(attachment), &state->coordinator));
 

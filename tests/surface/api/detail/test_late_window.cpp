@@ -35,9 +35,9 @@
 #include <gtest/gtest.h>
 #include <sycl/sycl.hpp>
 
-#include <SushiRuntime/sushiruntime.hpp>
 #include <SushiRuntime/api/detail/device_fault.hpp>
 #include <SushiRuntime/api/detail/late_window.hpp>
+#include <SushiRuntime/api/vocabulary/dynamic.hpp>
 
 #include "description_runner.hpp"
 

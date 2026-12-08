@@ -46,7 +46,6 @@
 #include <SushiRuntime/measurement/measurement.hpp>
 #include <SushiRuntime/profiling/register_profiler_parts.hpp>
 #include <SushiRuntime/report/run_observer.hpp>
-#include <SushiRuntime/sushiruntime.hpp>
 #include <SushiRuntime/report/recording_observer.hpp>
 
 #include "test_register_profiler_parts/profiled_pipelines.hpp"

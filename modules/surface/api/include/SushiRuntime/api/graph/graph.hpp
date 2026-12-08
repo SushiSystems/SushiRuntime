@@ -61,6 +61,7 @@ namespace SushiRuntime
 
         /** @brief Grants the node event record tests a friend seam onto the graph's plan. */
         struct NodeEventRecordsTestAccess;
+        struct PlanLabelsTestAccess;
     } // namespace Detail
 
     /**
@@ -128,8 +129,8 @@ namespace SushiRuntime
             [[nodiscard]] const Recorder& recorder() const noexcept { return recorder_; }
 
             /**
-             * @brief Forgets every rule and frees the compiled plan with every operand its
-             *        task bodies captured, so the graph can be recorded afresh.
+             * @brief Forgets every rule and frees every operand the compiled plan's task bodies
+             *        captured; an equal recording made next runs on the kept plan.
              * @pre No step started with run_async() on this graph is pending.
              */
             void clear()
@@ -177,6 +178,12 @@ namespace SushiRuntime
             using PlanCache::compile_count;
 
             /**
+             * @brief Returns how many runs kept the plan for a recording of equal shape, made
+             *        after clear(), and ran its nodes with the new work.
+             */
+            using PlanCache::reuse_count;
+
+            /**
              * @brief Returns how many plan builds ran the coherence planner; a build on a runtime
              *        with two devices or more plans the copies its nodes need.
              *
@@ -202,6 +209,7 @@ namespace SushiRuntime
             friend class Detail::StepDriver<Graph>;
             friend struct Detail::RegistrationIndexTestAccess;
             friend struct Detail::NodeEventRecordsTestAccess;
+            friend struct Detail::PlanLabelsTestAccess;
 
             /** @brief Error text of a run started with nothing recorded. */
             static constexpr const char* K_NOTHING_TO_RUN = "Graph has no rule to run.";

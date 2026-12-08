@@ -30,13 +30,19 @@
 
 #include <SushiRuntime/scheduler/event_polling.hpp>
 
+#include <exception>
+
+#include <SushiRuntime/core/operation_kind.hpp>
 #include <SushiRuntime/log/logger.hpp>
 #include <SushiRuntime/observability/event_timestamps.hpp>
 #include <SushiRuntime/observability/profiling_ledger.hpp>
 #include <SushiRuntime/observability/steady_time.hpp>
+#include <SushiRuntime/scheduler/part_ledger.hpp>
 #include <SushiRuntime/scheduler/scheduler_log_category.hpp>
 #include <SushiRuntime/task/node.hpp>
 #include <SushiRuntime/task/offload_coordinator.hpp>
+#include <SushiRuntime/task/part_record.hpp>
+#include <SushiRuntime/task/split_dispatch.hpp>
 
 namespace SushiRuntime
 {
@@ -64,6 +70,14 @@ namespace SushiRuntime
         void EventPolling::set_ledger(Internal::Observability::ProfilingLedger* ledger) noexcept
         {
             ledger_.store(ledger, std::memory_order_release);
+        }
+
+        /**
+         * @brief Wires the ledger that takes the record of each part a profiled split node submitted.
+         */
+        void EventPolling::set_part_ledger(PartLedger* parts) noexcept
+        {
+            part_ledger_ = parts;
         }
 
         /**
@@ -118,6 +132,16 @@ namespace SushiRuntime
             return stall_drives_.exchange(0, std::memory_order_relaxed);
         }
 
+        bool EventPolling::ends_last_share(Task* task) noexcept
+        {
+            if (task == nullptr || !task->is_graph_node())
+                return true;
+            auto* node = static_cast<Internal::Graph::Node*>(task);
+            if (node->placed_split == nullptr)
+                return true;
+            return node->split_progress.arrive();
+        }
+
         /**
          * @brief Tells the installed coordinator that the pool finished a graph node.
          */
@@ -144,6 +168,8 @@ namespace SushiRuntime
                 ? static_cast<SushiRuntime::Internal::Graph::Node*>(pe.task) : nullptr;
             if (node != nullptr && !node->has_timing_row())
                 return;
+            if (node != nullptr && !node->submitted_parts.empty())
+                record_parts(*node, *ledger, Internal::Observability::steady_now_ns());
 
             Internal::Observability::EventTimestamps times;
             const bool have_start_end = pe.has_event && Internal::Observability::read_dispatch_timestamps(pe.event, pe.handed_over, times);
@@ -178,6 +204,50 @@ namespace SushiRuntime
             facts.device_index = pe.device_index;
             facts.submit_thread = pe.submit_thread;
             ledger->record(facts, Internal::Observability::DispatchTimes{pe.submit_steady_ns, times.start_ns, times.end_ns});
+        }
+
+        /**
+         * @brief Records each part a split node submitted, on the clocks the device pairing converts.
+         */
+        void EventPolling::record_parts(Internal::Graph::Node& node, Internal::Observability::ProfilingLedger& ledger,
+                                        std::uint64_t reap_steady_ns) noexcept
+        {
+            const OperationKind kind = node.metadata.cost ? node.metadata.cost->kind : OperationKinds::K_GENERIC;
+            for (const Internal::Graph::SubmittedPart& submitted : node.submitted_parts)
+            {
+                Internal::Observability::EventTimestamps times;
+                // A part is not a dispatch of the node's timing row, so an unreadable part counts as no drop.
+                if (!Internal::Observability::read_event_timestamps(submitted.event, times))
+                    continue;
+                // Only a part on a queue of this machine has an event whose clock the device pairing converts.
+                const LocalQueue* local = submitted.executor.local();
+                if (local == nullptr)
+                    continue;
+                const std::uint32_t device = static_cast<std::uint32_t>(local->index);
+                ledger.narrow_pairing(device, Internal::Observability::DispatchWindow{
+                    submitted.submit_ns, times.start_ns, times.end_ns, reap_steady_ns});
+                if (part_ledger_ == nullptr)
+                    continue;
+                Internal::Graph::PartRecord record;
+                record.device_index = device;
+                record.kind = kind;
+                record.operations = node.declared_split != nullptr
+                                        ? node.declared_split->cost.operations_of(submitted.part)
+                                        : 0;
+                record.submit_ns = submitted.submit_ns;
+                record.start_ns = times.start_ns;
+                record.end_ns = times.end_ns;
+                try
+                {
+                    part_ledger_->record(record);
+                }
+                catch (const std::exception& error)
+                {
+                    SR_LOG_WARN(K_SCHEDULER_LOG_CATEGORY, "The record of a part of node '{}' was not kept: {}; the "
+                                "partitioner does not learn from this part.", node.name(), error.what());
+                }
+            }
+            node.submitted_parts.clear();
         }
 
     } // namespace Internal::Scheduler

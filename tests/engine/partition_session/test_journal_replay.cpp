@@ -67,9 +67,9 @@ namespace
     }
 
     /** @brief Returns the node devices each entry replays to, in journal order. */
-    std::vector<std::vector<DeviceKey>> replayed_placements(const std::vector<PlacementJournalEntry>& entries)
+    std::vector<std::vector<PlannedExecutor>> replayed_placements(const std::vector<PlacementJournalEntry>& entries)
     {
-        std::vector<std::vector<DeviceKey>> placements;
+        std::vector<std::vector<PlannedExecutor>> placements;
         for (const PlacementJournalEntry& entry : entries)
             placements.push_back(replay_placement(entry, independent_nodes(3, 3), runtime_factories()).value().node_devices);
         return placements;

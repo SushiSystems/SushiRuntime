@@ -68,6 +68,8 @@
 #include <SushiRuntime/machine/device_filter.hpp>
 #include <SushiRuntime/memory/handle_ports.hpp>
 #include <SushiRuntime/memory/usm_request.hpp>
+#include <SushiRuntime/partition_session/partition_sessions.hpp>
+#include <SushiRuntime/partitioning/split_objective.hpp>
 #include <SushiRuntime/profile/profile.hpp>
 #include <SushiRuntime/report/recording_observer.hpp>
 #include <SushiRuntime/report/run_observer.hpp>
@@ -950,6 +952,39 @@ namespace TransferCostTests
         EXPECT_EQ(context.error().code, SushiRuntime::ErrorCode::InvalidArgument);
     }
 } // namespace TransferCostTests
+
+namespace WorkSharingTests
+{
+    using namespace SushiRuntime::Internal::Execution;
+
+    TEST(Medium_RuntimeContextWorkSharing, WithNoProfileFileSharingOffPlansNothing)
+    {
+        auto context = RuntimeContext::create();
+        ASSERT_TRUE(context.has_value()) << context.error().message;
+
+        EXPECT_EQ((*context)->partitioning().sharing(), SushiRuntime::WorkSharing::Off);
+        EXPECT_FALSE((*context)->partitioning().is_active());
+    }
+
+    TEST(Medium_RuntimeContextWorkSharing, SharingOnWithNoProfileFileSeedsTheStoreFromTheProbeAndPlansLive)
+    {
+        SushiRuntime::DeviceFilter cpu_only;
+        cpu_only.include_gpu = false;
+        cpu_only.include_accelerator = false;
+        auto context = RuntimeContext::create(cpu_only, nullptr, nullptr, RuntimeSettings{});
+        if (!context.has_value() && context.error().code == SushiRuntime::ErrorCode::Unsupported)
+            GTEST_SKIP() << "No SYCL CPU device: " << context.error().message;
+        ASSERT_TRUE(context.has_value()) << context.error().message;
+        ASSERT_EQ((*context)->partitioning().profiles().model(), nullptr);
+
+        (*context)->set_work_sharing(SushiRuntime::WorkSharing::Time);
+
+        const auto model = (*context)->partitioning().profiles().model();
+        ASSERT_NE(model, nullptr);
+        EXPECT_NE(model->profile((*context)->devices().devices().front().key), nullptr);
+        EXPECT_TRUE((*context)->partitioning().is_active());
+    }
+} // namespace WorkSharingTests
 
 namespace HandlePortTests
 {

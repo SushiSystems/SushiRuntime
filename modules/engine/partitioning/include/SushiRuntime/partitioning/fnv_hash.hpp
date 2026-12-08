@@ -33,6 +33,7 @@
 #include <cstdint>
 
 #include <SushiRuntime/handle/device_key.hpp>
+#include <SushiRuntime/machine/part_executor.hpp>
 
 namespace SushiRuntime
 {
@@ -81,6 +82,25 @@ namespace SushiRuntime
             for (const std::uint8_t byte : key.hardware_id)
                 hash.fold(byte);
             hash.fold(key.ordinal);
+        }
+
+        /** @brief Holds the word folded before a worker's device, which no backend value equals. */
+        constexpr std::uint64_t K_WORKER_DEVICE_MARK = 0xFFFFFFFFFFFFFF01ULL;
+
+        /**
+         * @brief Folds executor into hash: a device of this machine as its key alone, a worker's device as
+         *        K_WORKER_DEVICE_MARK, the worker and the key, so a plan of this machine hashes as it always did.
+         */
+        inline void fold_executor(FNVHash& hash, const PlannedExecutor& executor) noexcept
+        {
+            if (const WorkerDevice* remote = executor.worker())
+            {
+                hash.fold(K_WORKER_DEVICE_MARK);
+                hash.fold(remote->worker);
+                fold_device_key(hash, remote->device);
+                return;
+            }
+            fold_device_key(hash, executor.local()->device);
         }
     } // namespace Internal::Coherence
 } // namespace SushiRuntime

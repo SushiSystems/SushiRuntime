@@ -35,7 +35,6 @@
 #include <gtest/gtest.h>
 #include <sycl/sycl.hpp>
 
-#include <SushiRuntime/sushiruntime.hpp>
 #include <SushiRuntime/api/vocabulary/coupled.hpp>
 
 #include "support/host_runtime.hpp"

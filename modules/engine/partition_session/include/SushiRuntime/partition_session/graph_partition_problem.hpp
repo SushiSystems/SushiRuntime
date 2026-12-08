@@ -52,6 +52,7 @@ namespace SushiRuntime
             PartitionProblem problem;          /**< What the partitioner reads. */
             std::vector<Graph::Node*> nodes;   /**< Graph node of each problem node, in recording order. */
             std::size_t planned_buffers = 0;   /**< Buffers of the problem with no stated device. */
+            std::size_t split_nodes = 0;       /**< Nodes of the problem that declare a split. */
         };
 
         /**

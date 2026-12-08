@@ -173,6 +173,17 @@ a second scheduled run is refused; an idle change is taken only from an idle mar
 Compiles `offload_host.hpp` alone. `OffloadHost` holds no logic of its own; the scheduler engine's
 offload tests and `RuntimeContext::install_offload()` cover what it carries.
 
+## compile_part_kernel_host.cpp
+
+Compiles `part_kernel_host.hpp` alone. `PartKernelHost` holds no logic of its own; the split run of
+`test_graph_partition.cpp`, through `AdvancedControls::install_part_kernels()`, covers what it carries.
+
+## compile_remote_part_host.cpp
+
+Compiles `remote_part_host.hpp` alone. `RemotePartHost` holds no logic of its own; `Cluster::attach()`
+installs a runner through `RuntimeContext::install_remote_parts()`, and the runner's own tests cover what
+it carries.
+
 ## compile_host_reachable_memory.cpp
 
 Compiles `host_reachable_memory.hpp` alone. The port holds no logic; `test_host_step_plan.cpp`
@@ -209,6 +220,10 @@ made with `guard_device_memory` and none when it is not. `Medium_RuntimeContextD
 `Medium_RuntimeContextTransferCost` covers `transfer_cost()`: with no profile file, or a path where no
 file is, a copy costs its bytes; with a profile file it costs the path's latency plus its bytes over
 the path's bandwidth; and a file that cannot be read refuses the create with `InvalidArgument`.
+
+`Medium_RuntimeContextWorkSharing` covers `set_work_sharing()`: a context with no profile file starts
+with sharing off and its registry is not active; on a CPU-only context with no file, turning `Time` on
+seeds the store with a probe-measured profile of the first device and the registry becomes active.
 
 The rest of the file covers the profiling queue of `RuntimeContext::devices()`, sections A and F2 of
 the g1 node event records design spec in the version history, built as task 3 of

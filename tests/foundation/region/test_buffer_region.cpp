@@ -186,3 +186,17 @@ TEST(Small_BufferRegion, ARegionContainsWhatLiesEntirelyInside)
         {"an inner part does not hold the part around it", inner, low, false},
     });
 }
+
+/** @brief Tests that a region whose end overflows a size overlaps a region inside it. */
+TEST(Small_BufferRegion, ARegionWhoseEndOverflowsOverlapsARegionInsideIt)
+{
+    const BufferRegion overflowing(first_allocation, 16, BufferRegion::K_WHOLE - 8);
+    const BufferRegion inside(first_allocation, 20, 4);
+
+    EXPECT_EQ(overflowing.end(), BufferRegion::K_WHOLE);
+    expect_overlaps({
+        {"the overflowing region with a part inside it", overflowing, inside, true},
+        {"a part inside with the overflowing region", inside, overflowing, true},
+    });
+    expect_contains({{"the overflowing region holds a part inside it", overflowing, inside, true}});
+}

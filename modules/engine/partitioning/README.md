@@ -7,7 +7,7 @@ include no SYCL header, and the module is compiled without SYCL. It is an intern
 headers reach the modules that name it and the tests, and are never installed. Its names are in
 `SushiRuntime::Internal::Coherence`.
 
-It depends on `core`, `handle`, `machine` (for `split_part.hpp` only), `report` and
+It depends on `core`, `handle`, `machine` (for `split_part.hpp` and `part_executor.hpp` only), `report` and
 `device_profile`.
 
 ## Public entry points
@@ -18,7 +18,16 @@ It depends on `core`, `handle`, `machine` (for `split_part.hpp` only), `report` 
 | `partition_problem.hpp` | `PartitionProblem`, `PartitionNode`, `PartitionBuffer`, `PartitionEdge` and `PartitionDevice` |
 | `buffer_range.hpp` | `BufferRange`, the bytes `[begin, end)` of one buffer |
 | `partition_assignment.hpp` | `PartitionAssignment`, the device of each node, the parts of each split node and the home of each planned buffer, with `PlannedSplit`, `PlannedSplitPart` and `BufferRange` |
-| `split_sizing.hpp` | `size_split()` and `SizedPart`: an axis cut into parts sized by device speed, at most one per device |
+| `split_sizing.hpp` | `size_split()`, `SizedPart` and `SplitExecutor`: an axis cut into parts sized by speed, at most one per device |
+| `executor_link.hpp` | `ExecutorLink` and `MeasuredLink`: the time a transfer to an executor on another machine takes |
+| `part_time_source.hpp` | `PartTimeSource`, the port that gives each executor's speed curve and launch latency |
+| `static_part_times.hpp` | `static_curve()` and `StaticPartTimes`, part times from the static profile alone |
+| `speed_curve.hpp` | `SpeedCurve` and `SpeedPoint`: seconds by size, interpolated between measured sizes |
+| `part_time_buckets.hpp` | `PartTimeBuckets` and `K_BUCKET_WEIGHT`: the measured time of each device and kind at power-of-two size buckets, and each device's launch latency |
+| `split_objective.hpp` | `SplitObjective`, `ExecutorBusy` and `SplitOutcome`: the port that prices a plan under a setting and judges a cut |
+| `time_objective.hpp` | `TimeObjective`, which takes a cut that shortens the step |
+| `energy_objective.hpp` | `EnergyObjective` and `energy_of()`, which take a cut that lowers the modelled energy |
+| `objective_for.hpp` | `objective_for()`, the objective of each `WorkSharing` setting; null for `Off` |
 | `split_expansion.hpp` | `expand_splits()`, `planned_splits()` and `SplitExpansion`: a split node as one placed node per part, and the byte ranges each part reads and writes |
 | `partition_refusal.hpp` | `PartitionRefusal` and `PoolShortfall`, a refusal with the shortfall per pool |
 | `partitioner.hpp` | `Partitioner`, the port that shares a graph across devices |
@@ -94,7 +103,11 @@ with their declared size, edges, devices with their pool and copy path) and retu
 
 A `PartitionNode` whose `split` holds an extent of two or more may run as parts.
 `ListSchedulingPartitioner` takes a declared split when the node fits no pool whole, and otherwise
-when the cut shortens the modelled step; `Splitting::Off` keeps every node whole. Nodes are tried
+when its `SplitObjective` accepts it; a null objective, the one `objective_for(WorkSharing::Off)` gives,
+keeps every node whole. The partitioner takes the objective and a `PartTimeSource` by constructor; the
+one-argument constructor uses `StaticPartTimes` and `TimeObjective`. A new objective is a new
+`SplitObjective` type and a case in `objective_for()`; the partitioner does not change. A `PartitionDevice` with a link is an executor on another machine,
+sized by the same code as a local one. Nodes are tried
 in recording order and a cut is kept only when it lowers the step time of the best plan so far,
 which starts as the plan of the graph with its nodes whole, so a plan with splits is never
 modelled slower than that plan or its floor. A consumer-placed node is never cut.
@@ -103,37 +116,65 @@ modelled slower than that plan or its floor. A consumer-placed node is never cut
   time `CostModel` gives the whole node there. Shares are whole numbers rounded down, the remainder
   goes to the fastest device (the first of equals), a device with no share gets no part, and parts
   follow `DeviceKey` order.
+- The overload of `size_split()` that takes a grain and one `SplitExecutor` per executor sizes the
+  parts so their modelled finish times are equal. A part of n units finishes at the executor's launch
+  plus n times its transfer per unit plus `SpeedCurve::seconds(n)`; the common finish time is found
+  by 100 bisection steps, each executor's share by 100 more. An executor whose share computes in less
+  than its launch and transfer is dropped, the one with the smallest share first, and the rest are
+  sized again. Each cut is then rounded to a multiple of the grain and the last cut is the extent, so
+  the parts sum to it. With constant speeds and no launch or transfer the shares are the proportional
+  ones above. `ListSchedulingPartitioner` calls this overload with the split's grain, its `PartCost`
+  (a trapezoid `slope` term is balanced by work), each executor's curve and launch from its
+  `PartTimeSource` and the link of each remote `PartitionDevice`.
+- `SpeedCurve` holds measured sizes and their seconds. Between two it interpolates linearly; below
+  the smallest and above the largest it takes that point's rate. `SpeedCurve::constant()` is the
+  curve of one rate, and `scaled()` reads it over a coarser unit, from operations to rows.
+- `PartTimeBuckets` keeps, per device and kind, the seconds per operation of each bucket: bucket b
+  holds dispatches of 2^b to 2^(b+1) - 1 operations and sits at 2^b. The first sample sets a bucket
+  and each later one moves it `K_BUCKET_WEIGHT`, which is `K_MEASUREMENT_WEIGHT` of `machine` (0.25), of the way; launch latency per device is
+  weighted the same way.
+- `TimeObjective` prices a plan by its step and takes a shorter one. `EnergyObjective` prices it by
+  `energy_of()`, the sum of power times busy time, and takes a smaller one. An energy that
+  cannot be summed because a busy executor has no stated power counts as infinite, so such an
+  executor is never preferred.
 - `expand_splits()` replaces the node with one node per part, placed on the part's device, costing
-  its share of the operations. Its read and written bytes are the sums of the ranges the split's
-  `regions` function returns for that part, and those ranges become its `read_ranges` and
+  the operations the split's `PartCost` gives the part, or its share of the node's operations when
+  that cost is all zero. Its read and written bytes are the sums of the ranges the split's operand
+  maps give that part, one range per run of each map's `ByteRuns`, and those ranges become its `read_ranges` and
   `write_ranges`, so the step prices a part by the bytes it reads that its pool lacks, not by a
   share of the edge; a whole node gets its buffers whole. It writes a buffer of its own per written buffer
-  that holds the bytes its regions name there, so capacity counts only those bytes. An edge into
+  that holds the bytes its maps name there, so capacity counts only those bytes. An edge into
   the node reaches every part whole; an edge out of it carries the bytes the part's writes leave in
   the buffers the reader reads, at most the edge's bytes. A later reader of a buffer the parts wrote
   reads their slices in its place, so each slice is live until its last reader. The expanded problem
   is scheduled like any other.
-- `planned_splits()` gives the assignment one `PlannedSplit` per cut node: per part the device, the
-  `SplitPart`, and the ranges the split's `regions` returns for it, read and written, verbatim and
-  in their order; a `BufferRegion::K_WHOLE` length ends at the buffer's declared size. The runtime
-  holds no layout rule: a strided part, such as a column panel of a row-major matrix, arrives as
-  several ranges from the consumer. The written ranges of one node are disjoint, as the consumer
-  promises; reads may overlap. A node whose split has no `regions` function is never cut.
+- `planned_splits()` gives the assignment one `PlannedSplit` per cut node: per part its `PlannedExecutor` (a `LocalDevice` of this
+  machine; the partitioner places no part on a worker yet), the
+  `SplitPart`, and the ranges the split's operand maps give it, read and written, in operand order
+  and one per run. A strided part, such as a block of columns of the rows a part cuts, is a
+  `WindowedBandMap` whose runs are exact. The written ranges of one node are disjoint, as the
+  consumer promises; reads may overlap. A node whose split writes no operand is never cut.
   `node_devices` names the first part's device for a cut node.
 
 The step drivers, the composer and the copy planner do not read `splits` yet; a cut node runs as
 parts through `Internal::Graph::dispatch_split()` (`engine/task`) once they do.
 
+`PartitionSplit` holds the split as `make_graph_partition_problem()` resolves it: each `OperandMap`
+of the node's `NodeSplit` becomes a `PartitionOperand`, the buffer handle of that operand with its
+`RangeMap`, and the split's `PartCost` is kept. It holds no callable, so a problem is a plain value.
+
 ## Hashes
 
 `problem_hash()` folds every field of a `PartitionProblem` into one FNV-1a value, through the same
-`FNVHash` and `fold_device_key()` that `plan_hash()` and `assignment_hash()` use. A split's
-`regions` function is opaque, so the hash folds the regions it returns for the whole axis and for
-the equal cut into one part per listed device: D + 1 calls per split node. The parts the
-partitioner asks for depend on the cost model, which the hash does not see; a layout change that
-shows in none of these probes is not caught. The API's
+`FNVHash` and `fold_device_key()` that `plan_hash()` and `assignment_hash()` use. A split is
+folded through the `ByteRuns` its operand maps give the whole axis and the equal cut into one part
+per listed device, D + 1 probes per split node, then its `PartCost` terms. The parts the
+partitioner asks for depend on the cost model, which the hash does not see. The API's
 `GraphPartition` runs the partitioner again only when that hash changed, and takes the session's
 answer again when the generation of the graph's own `PartitionSession` moved for the same hash.
+It partitions whenever `PartitionSessions::planning_devices()` lists two or more executors, local
+devices and the devices of linked workers alike, so a master with one device and one worker cuts a
+split between them.
 
 ## PartitionReportBuilder
 

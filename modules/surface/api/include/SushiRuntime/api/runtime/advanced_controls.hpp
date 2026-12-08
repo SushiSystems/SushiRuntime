@@ -32,6 +32,7 @@
 
 #include <cstddef>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -39,7 +40,9 @@
 #include <sycl/sycl.hpp>
 
 #include <SushiRuntime/api/data/buffer.hpp>
+#include <SushiRuntime/api/data/device_index.hpp>
 #include <SushiRuntime/machine/device_description.hpp>
+#include <SushiRuntime/machine/part_kernels.hpp>
 
 #include <SushiRuntime/api/runtime/runtime_config.hpp>
 #include <SushiRuntime/context/context_handle.hpp>
@@ -88,6 +91,14 @@ namespace SushiRuntime
              */
             [[nodiscard]] SUSHIRUNTIME_API sycl::queue& queue(DeviceIndex device) const;
 
+            /**
+             * @brief Returns the device whose work runs on queue, which may be any queue the
+             *        runtime built for it: plain, in order or profiling.
+             * @return Nothing when the runtime built no such queue.
+             * @see modules/surface/api/include/SushiRuntime/api/runtime/README.md
+             */
+            [[nodiscard]] SUSHIRUNTIME_API std::optional<DeviceIndex> device_of(const sycl::queue& queue) const;
+
             /** @brief Returns whether the background thermal rebalancer is running. */
             [[nodiscard]] SUSHIRUNTIME_API bool is_rebalancer_enabled() const;
 
@@ -125,6 +136,16 @@ namespace SushiRuntime
              */
             SUSHIRUNTIME_API void
             install_offload(std::shared_ptr<Internal::Graph::OffloadCoordinator> coordinator) const;
+
+            /**
+             * @brief Installs the part kernels the parts of this runtime's split nodes run through; null removes them.
+             * @param kernels Co-owned while installed; a runtime starts with none. An
+             *        LocalPartKernels needs no network.
+             * @pre No run of this runtime is in flight.
+             * @see modules/surface/api/include/SushiRuntime/api/runtime/README.md
+             */
+            SUSHIRUNTIME_API void
+            install_part_kernels(std::shared_ptr<const PartKernels> kernels) const;
 
             /**
              * @brief Installs the observer every transfer path of this runtime reports its copies to; null removes it.

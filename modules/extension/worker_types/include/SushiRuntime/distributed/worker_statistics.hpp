@@ -45,8 +45,9 @@ namespace SushiRuntime
             std::uint64_t tasks_failed_kernel = 0;            /**< Kernels that threw. */
             std::uint64_t tasks_failed_output_allocation = 0; /**< Outputs that did not fit. */
             std::uint64_t tasks_failed_input_unavailable = 0; /**< Inputs that never arrived. */
-            std::uint64_t tasks_failed_unknown_operation = 0; /**< Operations with no kernel. */
+            std::uint64_t tasks_failed_unknown_operation = 0; /**< Whole tasks whose operation has no kernel. */
             std::uint64_t tasks_failed_shutting_down = 0;     /**< Tasks failed by stop(). */
+            std::uint64_t tasks_failed_part_unsupported = 0;  /**< Parts refused for want of a device queue or a part kernel. */
             std::uint64_t cache_bytes = 0;                    /**< Bytes the cache holds. */
             std::uint64_t cache_evictions = 0;                /**< Buffers the cache dropped. */
             std::uint64_t registrations = 0;                  /**< WELCOME frames accepted. */

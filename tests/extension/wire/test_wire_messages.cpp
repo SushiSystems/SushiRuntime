@@ -114,9 +114,34 @@ namespace
         return decoded;
     }
 
+    /** @brief Returns the key of the HELLO's device: CUDA, a UUID of bytes A0..AF, ordinal 3. */
+    DeviceKey golden_device_key()
+    {
+        DeviceKey key;
+        key.backend = DeviceBackend::CUDA;
+        key.id_kind = HardwareIDKind::UUID;
+        for (std::size_t index = 0; index < key.hardware_id.size(); ++index)
+            key.hardware_id[index] = static_cast<std::uint8_t>(0xA0 + index);
+        key.ordinal = 3;
+        return key;
+    }
+
+    /** @brief Returns the profile of the HELLO's device: 256 bytes, 16 reserved, 2 B/s, 1 op/s, one kind, 4 W. */
+    HelloDeviceProfile golden_device_profile()
+    {
+        HelloDeviceProfile profile;
+        profile.capacity_bytes = 0x100;
+        profile.reserve_bytes = 0x10;
+        profile.memory_bandwidth = 2.0;
+        profile.base_throughput = 1.0;
+        profile.throughputs = {HelloThroughput{0x11223344u, 0.5}};
+        profile.power_watts = 4.0;
+        return profile;
+    }
+
     /**
      * @brief Returns the HELLO payload: nonce 00..1F, "b1", "node", Linux, one GPU "gpu0" of
-     *        8 GiB, one label rack=r4.
+     *        8 GiB with golden_device_key() and golden_device_profile(), one label rack=r4.
      */
     Bytes golden_hello()
     {
@@ -130,6 +155,16 @@ namespace
             0x01, 0x00, 0x00, 0x00,
             0x01, 0x04, 0x00, 0x67, 0x70, 0x75, 0x30,
             0x00, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00,
+            0x02, 0x01,
+            0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5, 0xA6, 0xA7, 0xA8, 0xA9, 0xAA, 0xAB, 0xAC, 0xAD, 0xAE, 0xAF,
+            0x03, 0x00, 0x00, 0x00,
+            0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x10, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x40,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xF0, 0x3F,
+            0x01, 0x00, 0x00, 0x00,
+            0x44, 0x33, 0x22, 0x11, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xE0, 0x3F,
+            0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x10, 0x40,
             0x01, 0x00, 0x00, 0x00,
             0x04, 0x00, 0x72, 0x61, 0x63, 0x6B,
             0x02, 0x00, 0x72, 0x34,
@@ -207,7 +242,10 @@ namespace
                             0x0A0B0C0Du);
     }
 
-    /** @brief Returns the TASK_DISPATCH payload: task 42, two parameters, three handles, device 2 */
+    /**
+     * @brief Returns the TASK_DISPATCH payload: task 42, two parameters, three handles, device 2, part [4, 12),
+     *        whose output at position 2 takes two runs of 32 bytes from byte 16, 64 bytes apart.
+     */
     Bytes golden_task_dispatch()
     {
         return bytes_of({
@@ -232,6 +270,14 @@ namespace
             0x01, 0x00, 0x00, 0x00,
             0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
             0x02, 0x00, 0x00, 0x00,
+            0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x0C, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x01, 0x00, 0x00, 0x00,
+            0x02, 0x00, 0x00, 0x00,
+            0x10, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x20, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
         });
     }
 
@@ -369,7 +415,7 @@ namespace
     /** @brief Decodes a frame header after one of its bytes is replaced. */
     FrameStatus header_status_with_byte(std::size_t offset, unsigned value, FrameHeader& out)
     {
-        Bytes header = bytes_of({ 0x53, 0x52, 0x44, 0x50, 0x05, 0x00, 0x0E, 0x00, 0x08, 0x00,
+        Bytes header = bytes_of({ 0x53, 0x52, 0x44, 0x50, 0x06, 0x00, 0x0E, 0x00, 0x08, 0x00,
                                   0x00, 0x00 });
         header[offset] = static_cast<std::byte>(value);
         return decode_frame_header(view_of(header), out);
@@ -393,7 +439,8 @@ TEST(Small_WireFormat, GoldenBytes_Hello)
     message.build_id = "b1";
     message.node_name = "node";
     message.operating_system = OperatingSystem::Linux;
-    message.devices = { HelloDevice{ DeviceKind::GPU, "gpu0", 0x0000000200000000ull } };
+    message.devices = { HelloDevice{ DeviceKind::GPU, "gpu0", 0x0000000200000000ull, golden_device_key(),
+                                     golden_device_profile() } };
     message.labels = { HelloLabel{ "rack", "r4" } };
 
     const Bytes golden = golden_hello();
@@ -406,6 +453,13 @@ TEST(Small_WireFormat, GoldenBytes_Hello)
     EXPECT_EQ(decoded.devices[0].kind, DeviceKind::GPU);
     EXPECT_EQ(decoded.devices[0].name, "gpu0");
     EXPECT_EQ(decoded.devices[0].memory_bytes, 0x0000000200000000ull);
+    EXPECT_EQ(decoded.devices[0].key, golden_device_key());
+    EXPECT_EQ(decoded.devices[0].profile.capacity_bytes, 0x100u);
+    EXPECT_EQ(decoded.devices[0].profile.reserve_bytes, 0x10u);
+    EXPECT_EQ(decoded.devices[0].profile.memory_bandwidth, 2.0);
+    EXPECT_EQ(decoded.devices[0].profile.base_throughput, 1.0);
+    EXPECT_EQ(decoded.devices[0].profile.throughputs, golden_device_profile().throughputs);
+    EXPECT_EQ(decoded.devices[0].profile.power_watts, std::optional<double>(4.0));
     ASSERT_EQ(decoded.labels.size(), 1u);
     EXPECT_EQ(decoded.labels[0].key, "rack");
     EXPECT_EQ(decoded.labels[0].value, "r4");
@@ -419,8 +473,8 @@ TEST(Small_WireFormat, HelloWithTwoDevicesAndTwoLabelsDecodes)
     message.build_id = "b1";
     message.node_name = "node";
     message.operating_system = OperatingSystem::Windows;
-    message.devices = { HelloDevice{ DeviceKind::CPU, "cpu0", 0x100000000ull },
-                        HelloDevice{ DeviceKind::Accelerator, "", 0 } };
+    message.devices = { HelloDevice{ DeviceKind::CPU, "cpu0", 0x100000000ull, DeviceKey{}, {} },
+                        HelloDevice{ DeviceKind::Accelerator, "", 0, DeviceKey{}, {} } };
     message.labels = { HelloLabel{ "role", "trainer" }, HelloLabel{ "gpu", "" } };
 
     Bytes encoded;
@@ -530,23 +584,21 @@ TEST(Small_WireFormat, GoldenBytes_TaskDispatch)
     message.task_id = 42;
     message.operation = OperationID(0xCAFEF00Du);
     message.name = "axpy";
-    message.parameter_count = 2;
-    message.parameters[0] = 0x4004000000000000ull;
-    message.parameters[1] = 9;
+    message.parameters = { 0x4004000000000000ull, 9 };
     message.inputs = { BufferHandle{ known_handle(), 3, 256 },
                        BufferHandle{ TestSupport::made_up_handle(2), 1, 512 } };
     message.outputs = { BufferHandle{ TestSupport::made_up_handle(3), 1, 128 } };
     message.device_index = 2;
+    message.part_first = 4;
+    message.part_last = 12;
+    message.part_outputs = { PartOutput{ 2, ByteRuns{ 16, 32, 64, 2 } } };
 
     const Bytes golden = golden_task_dispatch();
     const TaskDispatchMessage decoded = expect_golden(message, golden);
     EXPECT_EQ(decoded.task_id, 42u);
     EXPECT_EQ(decoded.operation.value, 0xCAFEF00Du);
     EXPECT_EQ(decoded.name, "axpy");
-    EXPECT_EQ(decoded.parameter_count, 2u);
-    EXPECT_EQ(decoded.parameters[0], 0x4004000000000000ull);
-    EXPECT_EQ(decoded.parameters[1], 9u);
-    EXPECT_EQ(decoded.parameters[2], 0u);
+    EXPECT_EQ(decoded.parameters, (std::vector<std::uint64_t>{ 0x4004000000000000ull, 9 }));
     ASSERT_EQ(decoded.inputs.size(), 2u);
     EXPECT_EQ(decoded.inputs[0].id, known_handle());
     EXPECT_EQ(decoded.inputs[0].version, 3u);
@@ -559,27 +611,175 @@ TEST(Small_WireFormat, GoldenBytes_TaskDispatch)
     EXPECT_EQ(decoded.outputs[0].version, 1u);
     EXPECT_EQ(decoded.outputs[0].size_bytes, 128u);
     EXPECT_EQ(decoded.device_index, 2u);
+    EXPECT_EQ(decoded.part_first, 4u);
+    EXPECT_EQ(decoded.part_last, 12u);
+    ASSERT_EQ(decoded.part_outputs.size(), 1u);
+    EXPECT_EQ(decoded.part_outputs[0], (PartOutput{ 2, ByteRuns{ 16, 32, 64, 2 } }));
+    EXPECT_FALSE(decoded.runs_whole());
+}
+
+namespace
+{
+    /** @brief Returns a part dispatch of one 128-byte output at position 0 whose runs are @p runs. */
+    TaskDispatchMessage part_dispatch_writing(const ByteRuns& runs)
+    {
+        TaskDispatchMessage message;
+        message.task_id = 3;
+        message.operation = OperationID(5);
+        message.outputs = { BufferHandle{ TestSupport::made_up_handle(3), 1, 128 } };
+        message.part_first = 0;
+        message.part_last = 4;
+        message.part_outputs = { PartOutput{ 0, runs } };
+        return message;
+    }
+
+    /** @brief Encodes @p message and returns the status of decoding it again. */
+    CodecStatus round_trip_status(const TaskDispatchMessage& message)
+    {
+        Bytes payload;
+        EXPECT_EQ(message.encode(payload), CodecStatus::Ok);
+        TaskDispatchMessage decoded;
+        return TaskDispatchMessage::decode(view_of(payload), decoded).status;
+    }
+} // namespace
+
+/** @brief Tests that a part's runs that end past their output's size are refused on decode. */
+TEST(Small_WireFormat, APartOutputWhoseRunsPassTheBufferIsRefused)
+{
+    EXPECT_EQ(round_trip_status(part_dispatch_writing(ByteRuns{ 64, 32, 64, 2 })), CodecStatus::OutOfRange);
+}
+
+/** @brief Tests that a part output declaring more runs than K_MAX_PART_RUNS is refused on decode. */
+TEST(Small_WireFormat, APartOutputOverTheRunCapIsRefused)
+{
+    EXPECT_EQ(round_trip_status(part_dispatch_writing(ByteRuns{ 0, 1, 1, K_MAX_PART_RUNS + 1 })), CodecStatus::OutOfRange);
+}
+
+/** @brief Tests that overlapping runs, a stride below the run length, are refused on decode. */
+TEST(Small_WireFormat, OverlappingPartRunsAreRefused)
+{
+    EXPECT_EQ(round_trip_status(part_dispatch_writing(ByteRuns{ 0, 32, 16, 2 })), CodecStatus::OutOfRange);
+}
+
+/** @brief Tests that a part names one part output per output, and a whole task names none. */
+TEST(Small_WireFormat, PartOutputsMatchTheOutputsOfAPartAndAreAbsentFromAWholeTask)
+{
+    TaskDispatchMessage missing = part_dispatch_writing(ByteRuns{ 0, 32, 32, 2 });
+    missing.part_outputs.clear();
+    EXPECT_EQ(round_trip_status(missing), CodecStatus::OutOfRange);
+
+    TaskDispatchMessage whole = part_dispatch_writing(ByteRuns{ 0, 32, 32, 2 });
+    whole.part_first = 0;
+    whole.part_last = 0;
+    EXPECT_EQ(round_trip_status(whole), CodecStatus::OutOfRange);
+
+    EXPECT_EQ(round_trip_status(part_dispatch_writing(ByteRuns{ 0, 32, 32, 2 })), CodecStatus::Ok);
+}
+
+namespace
+{
+    /** @brief Returns the words 1 to @p count, each its own position plus one. */
+    std::vector<std::uint64_t> counted_words(std::size_t count)
+    {
+        std::vector<std::uint64_t> words(count);
+        for (std::size_t index = 0; index < count; ++index)
+            words[index] = index + 1;
+        return words;
+    }
+
+    /**
+     * @brief Returns @p message encoded with @p count parameters written over its count byte, so the
+     *        frame carries more words than encode() allows.
+     */
+    Bytes payload_with_parameters(TaskDispatchMessage message, std::size_t count)
+    {
+        message.parameters.clear();
+        Bytes payload;
+        EXPECT_EQ(message.encode(payload), CodecStatus::Ok);
+        // The count byte follows the task id (8), the operation (4) and the empty name's length (2).
+        const std::size_t count_at = 14;
+        payload[count_at] = static_cast<std::byte>(count);
+        Bytes words;
+        for (const std::uint64_t word : counted_words(count))
+            for (std::size_t shift = 0; shift < 64; shift += 8)
+                words.push_back(static_cast<std::byte>((word >> shift) & 0xFFu));
+        payload.insert(payload.begin() + count_at + 1, words.begin(), words.end());
+        return payload;
+    }
+} // namespace
+
+/** @brief Tests that a part dispatch carrying K_MAX_PART_DISPATCH_PARAMETERS words round-trips in order. */
+TEST(Small_WireFormat, APartDispatchAtTheSplitCapRoundTripsEveryWordInOrder)
+{
+    TaskDispatchMessage message = part_dispatch_writing(ByteRuns{ 0, 32, 32, 2 });
+    message.parameters = counted_words(K_MAX_PART_DISPATCH_PARAMETERS);
+    Bytes payload;
+    ASSERT_EQ(message.encode(payload), CodecStatus::Ok);
+
+    TaskDispatchMessage decoded;
+    ASSERT_EQ(TaskDispatchMessage::decode(view_of(payload), decoded).status, CodecStatus::Ok);
+
+    EXPECT_EQ(decoded.parameters, counted_words(K_MAX_PART_DISPATCH_PARAMETERS));
+}
+
+/** @brief Tests that a part dispatch one word past K_MAX_PART_DISPATCH_PARAMETERS is refused on decode. */
+TEST(Small_WireFormat, APartDispatchPastTheSplitCapIsRefused)
+{
+    const Bytes payload = payload_with_parameters(part_dispatch_writing(ByteRuns{ 0, 32, 32, 2 }),
+                                                  K_MAX_PART_DISPATCH_PARAMETERS + 1);
+    TaskDispatchMessage decoded;
+
+    EXPECT_EQ(TaskDispatchMessage::decode(view_of(payload), decoded).status, CodecStatus::OutOfRange);
+}
+
+/** @brief Tests that a whole-task dispatch one word past K_MAX_DISPATCH_PARAMETERS is refused on decode. */
+TEST(Small_WireFormat, AWholeTaskDispatchPastTheNodeCapIsRefused)
+{
+    TaskDispatchMessage whole;
+    whole.task_id = 7;
+    whole.operation = OperationID(5);
+    const Bytes payload = payload_with_parameters(whole, K_MAX_DISPATCH_PARAMETERS + 1);
+    TaskDispatchMessage decoded;
+
+    EXPECT_EQ(TaskDispatchMessage::decode(view_of(payload), decoded).status, CodecStatus::OutOfRange);
+}
+
+/** @brief Tests that a TASK_DISPATCH with no range round-trips as a task that runs whole. */
+TEST(Small_WireFormat, ATaskDispatchWithNoRangeRunsWhole)
+{
+    TaskDispatchMessage message;
+    message.task_id = 7;
+    message.operation = OperationID(5);
+    Bytes payload;
+    ASSERT_EQ(message.encode(payload), CodecStatus::Ok);
+
+    TaskDispatchMessage decoded;
+    decoded.part_last = 99;
+    ASSERT_EQ(TaskDispatchMessage::decode(view_of(payload), decoded).status, CodecStatus::Ok);
+
+    EXPECT_TRUE(decoded.runs_whole());
 }
 
 /**
- * @brief Tests the whole TASK_DISPATCH frame at version 5: the header, then a payload that names
+ * @brief Tests the whole TASK_DISPATCH frame at version 6: the header, then a payload that names
  *        its first input by a GlobalHandle of two little-endian words.
  */
-TEST(Small_WireFormat, TaskDispatchFrameAtVersionFiveCarriesTheGlobalHandle)
+TEST(Small_WireFormat, TaskDispatchFrameAtVersionSixCarriesTheGlobalHandle)
 {
     TaskDispatchMessage message;
     message.task_id = 42;
     message.operation = OperationID(0xCAFEF00Du);
     message.name = "axpy";
-    message.parameter_count = 2;
-    message.parameters[0] = 0x4004000000000000ull;
-    message.parameters[1] = 9;
+    message.parameters = { 0x4004000000000000ull, 9 };
     message.inputs = { BufferHandle{ known_handle(), 3, 256 },
                        BufferHandle{ TestSupport::made_up_handle(2), 1, 512 } };
     message.outputs = { BufferHandle{ TestSupport::made_up_handle(3), 1, 128 } };
     message.device_index = 2;
+    message.part_first = 4;
+    message.part_last = 12;
+    message.part_outputs = { PartOutput{ 2, ByteRuns{ 16, 32, 64, 2 } } };
 
-    Bytes expected = bytes_of({ 0x53, 0x52, 0x44, 0x50, 0x05, 0x00, 0x07, 0x00, 0x83, 0x00,
+    Bytes expected = bytes_of({ 0x53, 0x52, 0x44, 0x50, 0x06, 0x00, 0x07, 0x00, 0xBB, 0x00,
                                 0x00, 0x00 });
     const Bytes payload = golden_task_dispatch();
     expected.insert(expected.end(), payload.begin(), payload.end());
@@ -590,7 +790,7 @@ TEST(Small_WireFormat, TaskDispatchFrameAtVersionFiveCarriesTheGlobalHandle)
 
     FrameHeader header;
     ASSERT_EQ(decode_frame_header(view_of(frame), header), FrameStatus::Ok);
-    EXPECT_EQ(header.version, 5u);
+    EXPECT_EQ(header.version, 6u);
     EXPECT_EQ(header.payload_length, payload.size());
 
     TaskDispatchMessage decoded;
@@ -626,6 +826,20 @@ TEST(Small_WireFormat, GoldenBytes_TaskAccepted)
     const Bytes golden = golden_task_accepted();
     const TaskAcceptedMessage decoded = expect_golden(message, golden);
     EXPECT_EQ(decoded.task_id, 42u);
+}
+
+/** @brief Tests that a TASK_RESULT carries PartUnsupported, the status of a part a worker cannot run. */
+TEST(Small_WireFormat, TaskResultCarriesPartUnsupported)
+{
+    TaskResultMessage message;
+    message.task_id = 7;
+    message.status = TaskResultStatus::PartUnsupported;
+    Bytes payload;
+    ASSERT_EQ(message.encode(payload), CodecStatus::Ok);
+
+    TaskResultMessage decoded;
+    ASSERT_EQ(TaskResultMessage::decode(view_of(payload), decoded).status, CodecStatus::Ok);
+    EXPECT_EQ(decoded.status, TaskResultStatus::PartUnsupported);
 }
 
 /** @brief Tests the TASK_RESULT bytes. */
@@ -865,12 +1079,12 @@ namespace
          [] { return decode_with_byte<RejectMessage>(golden_reject(), 0, 5); }, 0},
         {"GoodbyeReasonFour",
          [] { return decode_with_byte<GoodbyeMessage>(golden_goodbye(), 0, 4); }, 0},
-        {"DispatchParameterCountNine",
-         [] { return decode_with_byte<TaskDispatchMessage>(golden_task_dispatch(), 18, 9); }, 18},
+        {"DispatchParameterCountThirtyThree",
+         [] { return decode_with_byte<TaskDispatchMessage>(golden_task_dispatch(), 18, 33); }, 18},
         {"TaskResultStatusZero",
          [] { return decode_with_byte<TaskResultMessage>(golden_task_result(), 8, 0); }, 8},
-        {"TaskResultStatusSeven",
-         [] { return decode_with_byte<TaskResultMessage>(golden_task_result(), 8, 7); }, 8},
+        {"TaskResultStatusEight",
+         [] { return decode_with_byte<TaskResultMessage>(golden_task_result(), 8, 8); }, 8},
         {"ChunkPurposeThree",
          [] { return decode_with_byte<BufferChunkMessage>(golden_buffer_chunk(), 0, 3); }, 0},
         {"AbortReasonThree",
@@ -949,7 +1163,7 @@ INSTANTIATE_TEST_SUITE_P(Rows, Small_WireHeaderRange, ::testing::ValuesIn(K_HEAD
 /** @brief Tests that a payload of exactly the frame limit passes the header check. */
 TEST(Small_WireFormat, APayloadOfExactlyTheFrameLimitIsAccepted)
 {
-    const Bytes largest = bytes_of({ 0x53, 0x52, 0x44, 0x50, 0x05, 0x00, 0x0B, 0x00, 0x00,
+    const Bytes largest = bytes_of({ 0x53, 0x52, 0x44, 0x50, 0x06, 0x00, 0x0B, 0x00, 0x00,
                                      0x00, 0x10, 0x00 });
     FrameHeader header;
 
@@ -959,7 +1173,7 @@ TEST(Small_WireFormat, APayloadOfExactlyTheFrameLimitIsAccepted)
 /** @brief Tests that a payload one byte over the frame limit is refused. */
 TEST(Small_WireFormat, APayloadOneByteOverTheFrameLimitIsTooLong)
 {
-    const Bytes too_long = bytes_of({ 0x53, 0x52, 0x44, 0x50, 0x05, 0x00, 0x0B, 0x00, 0x01,
+    const Bytes too_long = bytes_of({ 0x53, 0x52, 0x44, 0x50, 0x06, 0x00, 0x0B, 0x00, 0x01,
                                       0x00, 0x10, 0x00 });
     FrameHeader header;
 
@@ -1153,7 +1367,7 @@ namespace
         {"HelloDeviceName",
          [](Bytes& out) {
              HelloMessage message;
-             message.devices = { HelloDevice{ DeviceKind::GPU, K_LONG_TEXT, 0 } };
+             message.devices = { HelloDevice{ DeviceKind::GPU, K_LONG_TEXT, 0, DeviceKey{}, {} } };
              return message.encode(out);
          }},
         {"HelloLabelKey",

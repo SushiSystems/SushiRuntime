@@ -8,6 +8,7 @@ sushiruntime_add_module(
     SYCL
     SOURCES
         cost_model.cpp
+        default_profile.cpp
         device_profile_file.cpp
         device_profile_probe.cpp
         dispatch_observation.cpp
@@ -19,6 +20,7 @@ sushiruntime_add_module(
         core
         handle
         log
+        machine
         memory
         report
         transfer)

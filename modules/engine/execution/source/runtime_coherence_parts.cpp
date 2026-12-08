@@ -30,6 +30,7 @@
 
 #include "runtime_coherence_parts.hpp"
 
+#include <optional>
 #include <utility>
 
 #include <SushiRuntime/memory/system_memory_probe.hpp>
@@ -59,6 +60,8 @@ namespace SushiRuntime
                 make_partition_parts(devices, spaces.views, paths.views, std::move(model), path_tally);
             if (!journal_base.empty())
                 parts.journal_base = journal_base;
+            // A runtime starts with sharing off, and a rebuilt registry keeps the switch of the one it replaces.
+            parts.sharing = partitioning != nullptr ? partitioning->sharing() : WorkSharing::Off;
             partitioning = std::make_unique<Coherence::PartitionSessions>(std::move(parts));
         }
 

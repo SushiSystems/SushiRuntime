@@ -35,6 +35,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <string>
@@ -56,6 +57,7 @@
 #include <SushiRuntime/task/ready_sink.hpp>
 #include <SushiRuntime/task/region_link.hpp>
 #include <SushiRuntime/task/small_event_vector.hpp>
+#include <SushiRuntime/task/split_progress.hpp>
 #include <SushiRuntime/task/submit_form.hpp>
 #include <SushiRuntime/task/task.hpp>
 #include <SushiRuntime/task/task_types.hpp>
@@ -233,6 +235,20 @@ namespace SushiRuntime
             std::shared_ptr<const PlacedSplit> placed_split;
 
             /**
+             * @brief The parts the last profiled dispatch of a split node submitted, read once at its reap; empty
+             *        for any other node and for a fold node.
+             * @see modules/engine/task/README.md
+             */
+            std::vector<SubmittedPart> submitted_parts;
+
+            /**
+             * @brief Counts the shares of the current dispatch of a split node and holds the parts a worker gave
+             *        back; unused on any other node.
+             * @see modules/engine/task/README.md
+             */
+            SplitProgress split_progress;
+
+            /**
              * @brief Says what a recorded command graph may keep of this node's submission.
              * @see docs/design/GRAPH_REPLAY/README.md
              */
@@ -330,6 +346,38 @@ namespace SushiRuntime
                 while (!successor_list.compare_exchange_weak(old_head, new_node, 
                                                               std::memory_order_release, 
                                                               std::memory_order_relaxed));
+            }
+
+            /**
+             * @brief Makes @p heir the predecessor of every successor of this node, in this node's place, and
+             *        leaves this node with none.
+             *
+             * Each successor keeps its in-degree: one predecessor stands where another stood.
+             * @pre Neither node has been dispatched; only one thread changes either node's successors.
+             * @see modules/engine/task/README.md
+             */
+            void hand_successors_to(Node& heir)
+            {
+                const std::int32_t count = std::min(inline_successor_count.load(std::memory_order_acquire),
+                                                    K_MAX_INLINE_SUCCESSORS);
+                for (std::int32_t index = 0; index < count; ++index)
+                    if (inline_successors[index] != nullptr)
+                        heir.add_successor(inline_successors[index]);
+                SuccessorNode* spilled = successor_list.exchange(nullptr, std::memory_order_acq_rel);
+                while (spilled != nullptr)
+                {
+                    SuccessorNode* const next = spilled->next;
+                    if (spilled->target != nullptr)
+                        heir.add_successor(spilled->target);
+                    delete spilled;
+                    spilled = next;
+                }
+                std::fill(std::begin(inline_successors), std::end(inline_successors), nullptr);
+                inline_successor_count.store(0, std::memory_order_release);
+                heir.region.boundary_successors.insert(heir.region.boundary_successors.end(),
+                                                       region.boundary_successors.begin(),
+                                                       region.boundary_successors.end());
+                region.boundary_successors.clear();
             }
 
             /**

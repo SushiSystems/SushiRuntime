@@ -36,6 +36,7 @@
 #include <utility>
 
 #include <SushiRuntime/api/detail/node_spec.hpp>
+#include <SushiRuntime/api/detail/recorded_nodes.hpp>
 #include <SushiRuntime/api/graph/recorder.hpp>
 #include <SushiRuntime/context_access/context_access.hpp>
 #include <SushiRuntime/device/device_queue_set.hpp>
@@ -66,11 +67,12 @@ namespace SushiRuntime
             static void replay(const Recorder& recorder, Internal::Graph::TaskGraph& target,
                                Visit&& visit)
             {
+                const RecordedNodes recorded = recorder.recorded_nodes();
                 std::uint32_t stamped = NodeSpec::K_NO_RULE;
                 std::optional<std::uint32_t> reserved;
-                for (std::size_t node = 0; node < recorder.specs_.size(); ++node)
+                for (std::size_t node = 0; node < recorded.specs.size(); ++node)
                 {
-                    const NodeSpec& spec = recorder.specs_[node];
+                    const NodeSpec& spec = recorded.specs[node];
                     if (spec.rule != stamped)
                     {
                         stamped = spec.rule;
@@ -78,12 +80,12 @@ namespace SushiRuntime
                     }
                     Internal::Graph::Node& added =
                         add_described_node(target, spec.description, reserved);
-                    target.name_last_node(recorder.rule_names_[spec.rule]);
+                    target.name_last_node(recorded.rule_names[spec.rule]);
                     apply_stamp(spec.stamp, added);
                     if (!spec.description.pointer_handles.empty())
                     {
                         Internal::Execution::RuntimeContext& context =
-                            Internal::ContextAccess::context(recorder.context_);
+                            Internal::ContextAccess::context(recorded.context);
                         attach_kernel_pointers(added, spec.description, context.handle_ports().residency_reader,
                                                context.devices().count());
                     }

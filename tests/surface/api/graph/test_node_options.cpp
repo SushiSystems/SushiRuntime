@@ -36,7 +36,17 @@
 
 #include <gtest/gtest.h>
 
-#include <SushiRuntime/sushiruntime.hpp>
+#include <SushiRuntime/api/graph/access.hpp>
+#include <SushiRuntime/api/graph/device_sized.hpp>
+#include <SushiRuntime/api/graph/node_options.hpp>
+#include <SushiRuntime/api/graph/recorder.hpp>
+#include <SushiRuntime/api/runtime/runtime.hpp>
+#include <SushiRuntime/api/vocabulary/dependencies.hpp>
+#include <SushiRuntime/api/vocabulary/late_count.hpp>
+#include <SushiRuntime/core/error.hpp>
+#include <SushiRuntime/core/operation_id.hpp>
+#include <SushiRuntime/core/operation_kind.hpp>
+#include <SushiRuntime/region/buffer_region.hpp>
 
 #include "run_recorder.hpp"
 #include "support/host_runtime.hpp"

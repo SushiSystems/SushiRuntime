@@ -40,6 +40,7 @@
 #include <SushiRuntime/core/result.hpp>
 #include <SushiRuntime/core/sushi_ptr.hpp>
 #include <SushiRuntime/handle/memory_space_id.hpp>
+#include <SushiRuntime/machine/part_executor.hpp>
 #include <SushiRuntime/task/node.hpp>
 
 namespace SushiRuntime
@@ -49,16 +50,18 @@ namespace SushiRuntime
         /** @brief Returns the space a node runs on, or nothing for a node the planner leaves alone. */
         using SpaceOfNode = std::function<std::optional<MemorySpaceID>(const Graph::Node&)>;
 
-        /** @brief Returns the space of a device index; a split node's parts name their devices by index. */
-        using SpaceOfDevice = std::function<MemorySpaceID(std::size_t)>;
+        /**
+         * @brief Returns the space of this machine where a part of a node reads and writes, or nothing when no
+         *        space of this machine receives the part's writes.
+         */
+        using SpaceOfDevice = std::function<std::optional<MemorySpaceID>(const Graph::Node&, const PartExecutor&)>;
 
         /**
-         * @brief Plans the coherence of nodes and adds the planned nodes and their edges.
-         *
-         * A step follows its node's predecessors and precedes later users of its instances (README).
-         * @param nodes Nodes whose edges are baked; gains the planned nodes.
-         * @param space_of_device Space of a cut node's part's device; empty plans every node whole.
-         * @return The spliced plan, or the error the planner or the factory gave; nodes is then unchanged.
+         * @brief Plans the coherence of nodes and adds the planned nodes, their edges and the fold nodes (README).
+         * @param nodes Nodes whose edges are baked; gains the planned nodes and the fold nodes.
+         * @param space_of_device Space of a cut node's part's executor; empty plans every node whole.
+         * @return The plan; InvalidArgument for a part with no space or a folding node with no join device; or
+         *         the planner's or factory's error.
          */
         [[nodiscard]] SUSHIRUNTIME_API Result<CopyPlan> splice_plan(std::vector<sushi_ptr<Graph::Node>>& nodes,
                                                const SpaceOfNode& space_of, CoherencePlanner& planner,

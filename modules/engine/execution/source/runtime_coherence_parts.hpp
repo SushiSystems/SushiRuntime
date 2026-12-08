@@ -72,7 +72,9 @@ namespace SushiRuntime
 
             /**
              * @brief Builds the registry that opens each graph's partition session over model, replacing the one held.
-             * @param model Null plans nothing live.
+             *
+             * The new registry keeps the sharing switch of the one it replaces; the first starts with sharing off.
+             * @param model Null plans nothing live until the store is seeded.
              * @param journal_base The profile file each graph's placement journal sits beside; empty keeps them in memory.
              */
             void start_partitioning(const Device::DeviceQueueSet& devices,

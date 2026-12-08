@@ -35,7 +35,11 @@
 
 #include <gtest/gtest.h>
 
-#include <SushiRuntime/sushiruntime.hpp>
+#include <SushiRuntime/api/graph/access.hpp>
+#include <SushiRuntime/api/graph/node_options.hpp>
+#include <SushiRuntime/api/graph/recorder.hpp>
+#include <SushiRuntime/api/graph/region.hpp>
+#include <SushiRuntime/api/vocabulary/dependencies.hpp>
 
 #include "support/runtime_environment.hpp"
 

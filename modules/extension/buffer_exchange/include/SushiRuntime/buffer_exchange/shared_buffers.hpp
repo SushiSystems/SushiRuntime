@@ -126,18 +126,22 @@ namespace SushiRuntime
                 /**
                  * @brief Copies bytes out of a buffer while it is at exactly @p version.
                  * @param out Its size is the number of bytes wanted; 0 only checks.
+                 * @param device The device whose instance is read; nothing reads the lowest device that holds one.
                  */
                 [[nodiscard]] BufferAccessStatus read(GlobalHandle id, std::uint32_t version,
                                                       std::uint64_t offset,
-                                                      SushiRuntime::span<std::byte> out) const;
+                                                      SushiRuntime::span<std::byte> out,
+                                                      std::optional<std::size_t> device = std::nullopt) const;
 
                 /**
                  * @brief Copies bytes into a buffer while it is at exactly @p version; the
                  *        second half of the output fence. The version does not change.
+                 * @param device The device whose instance is written; nothing writes the lowest device that holds one.
                  */
                 [[nodiscard]] BufferAccessStatus write(GlobalHandle id, std::uint32_t version,
                                                        std::uint64_t offset,
-                                                       SushiRuntime::span<const std::byte> in);
+                                                       SushiRuntime::span<const std::byte> in,
+                                                       std::optional<std::size_t> device = std::nullopt);
 
             private:
                 /** @brief Holds which buffer an entry is and its current wire handle. */
@@ -148,10 +152,11 @@ namespace SushiRuntime
                 };
 
                 /**
-                 * @brief Returns the host address of an entry's instance, or null for none.
+                 * @brief Returns the host address of an entry's instance on @p device, or on the lowest device that
+                 *        holds one when @p device is empty; null for none.
                  * @pre The mutex is held.
                  */
-                [[nodiscard]] void* address_of(const Entry& entry) const noexcept;
+                [[nodiscard]] void* address_of(const Entry& entry, std::optional<std::size_t> device) const noexcept;
 
                 /// @brief Finds where an instance lives; outlives the set.
                 const HandleResolver& resolver_;

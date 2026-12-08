@@ -37,156 +37,14 @@
 
 #include <SushiRuntime/wire/wire_frame.hpp>
 
+#include <SushiRuntime/buffer_exchange/output_landing.hpp>
+
+#include "whole_output_landing.hpp"
+
 namespace SushiRuntime
 {
     namespace Distributed
     {
-        /**
-         * @brief Holds the next expected offset of every incoming transfer, by task and buffer.
-         *
-         * It has no lock of its own; BufferExchange calls it under its mutex. A task's
-         * transfers share one vector, so a chunk after the task's first allocates nothing.
-         */
-        class OutputTransferTable final
-        {
-            public:
-                /** @brief Names where one chunk lands and who sent it. */
-                struct Step
-                {
-                    std::uint64_t task_id = 0;    /**< The task the bytes belong to. */
-                    GlobalHandle id;            /**< The buffer the bytes go into. */
-                    PeerID from;                  /**< The connection the chunk arrived on. */
-                    std::uint64_t size_bytes = 0; /**< The whole size the chunk declares. */
-                    std::uint64_t offset = 0;     /**< The position of the chunk's first byte. */
-                    std::uint64_t end = 0;        /**< The position after the chunk's last byte. */
-                    bool last = false;            /**< Whether the chunk closes the transfer. */
-                };
-
-                /**
-                 * @brief Moves a transfer forward by one chunk: offset 0 starts it over, the
-                 *        next expected offset continues it, anything else discards it.
-                 * @return Applied or Completed when the chunk is in order; Gap, or Malformed
-                 *         for a size that differs from the transfer's, with the transfer gone.
-                 */
-                [[nodiscard]] ChunkStatus advance(const Step& step)
-                {
-                    if (step.offset == 0)
-                    {
-                        std::vector<Transfer>& transfers = by_task_[step.task_id];
-                        auto transfer = find(transfers, step.id);
-                        if (transfer == transfers.end())
-                            transfer = transfers.insert(transfers.end(), Transfer{});
-
-                        *transfer =
-                            Transfer{step.id, step.from, step.size_bytes, step.end, step.last};
-                        return step.last ? ChunkStatus::Completed : ChunkStatus::Applied;
-                    }
-
-                    const auto task = by_task_.find(step.task_id);
-                    if (task == by_task_.end())
-                        return ChunkStatus::Gap;
-
-                    const auto transfer = find(task->second, step.id);
-                    if (transfer == task->second.end())
-                        return ChunkStatus::Gap;
-
-                    if (transfer->size_bytes != step.size_bytes)
-                    {
-                        erase(task, transfer);
-                        return ChunkStatus::Malformed;
-                    }
-                    if (transfer->from != step.from || transfer->next_offset != step.offset)
-                    {
-                        erase(task, transfer);
-                        return ChunkStatus::Gap;
-                    }
-
-                    transfer->next_offset = step.end;
-                    transfer->whole = step.last;
-                    return step.last ? ChunkStatus::Completed : ChunkStatus::Applied;
-                }
-
-                /** @brief Forgets one transfer, if it is known. */
-                void discard(std::uint64_t task_id, GlobalHandle id) noexcept
-                {
-                    const auto task = by_task_.find(task_id);
-                    if (task == by_task_.end())
-                        return;
-
-                    const auto transfer = find(task->second, id);
-                    if (transfer != task->second.end())
-                        erase(task, transfer);
-                }
-
-                /**
-                 * @brief Forgets a task and returns whether each of its outputs arrived whole,
-                 *        at the size the output was dispatched with.
-                 */
-                [[nodiscard]] bool
-                take_task(std::uint64_t task_id,
-                          SushiRuntime::span<const BufferHandle> outputs) noexcept
-                {
-                    const auto task = by_task_.find(task_id);
-                    if (task == by_task_.end())
-                        return outputs.empty();
-
-                    bool whole = true;
-                    for (const BufferHandle& output : outputs)
-                    {
-                        const auto transfer = find(task->second, output.id);
-                        whole = whole && transfer != task->second.end() && transfer->whole &&
-                                transfer->size_bytes == output.size_bytes;
-                    }
-                    by_task_.erase(task);
-                    return whole;
-                }
-
-                /** @brief Forgets every transfer of a task. */
-                void forget_task(std::uint64_t task_id) noexcept
-                {
-                    by_task_.erase(task_id);
-                }
-
-            private:
-                /** @brief Holds how far one buffer of one task has come. */
-                struct Transfer
-                {
-                    GlobalHandle id;             /**< The buffer being written. */
-                    PeerID from;                   /**< The connection that started it. */
-                    std::uint64_t size_bytes = 0;  /**< The size its first chunk declared. */
-                    std::uint64_t next_offset = 0; /**< The only offset accepted besides 0. */
-                    bool whole = false;            /**< Whether its latest chunk was the last. */
-                };
-
-                /** @brief Names the transfers of one task. */
-                using Transfers = std::vector<Transfer>;
-
-                /** @brief Names the tasks that have a transfer. */
-                using Tasks = std::unordered_map<std::uint64_t, Transfers>;
-
-                /** @brief Returns the transfer of a buffer, or the end of the vector. */
-                [[nodiscard]] static Transfers::iterator find(Transfers& transfers,
-                                                              GlobalHandle id) noexcept
-                {
-                    return std::find_if(transfers.begin(), transfers.end(),
-                                        [id](const Transfer& transfer)
-                                        {
-                                            return transfer.id == id;
-                                        });
-                }
-
-                /** @brief Removes one transfer, and its task when that was the task's last. */
-                void erase(Tasks::iterator task, Transfers::iterator transfer) noexcept
-                {
-                    task->second.erase(transfer);
-                    if (task->second.empty())
-                        by_task_.erase(task);
-                }
-
-                /// @brief Transfers in progress, by the id of their task.
-                Tasks by_task_;
-        };
-
         namespace
         {
             /**
@@ -202,12 +60,14 @@ namespace SushiRuntime
                      * @brief Builds the source of one buffer version.
                      * @param buffers Outlives the source, as do the two counters.
                      * @param wanted The id and version asked for, with the buffer's size.
+                     * @param device The device whose instance is read; nothing for the lowest that holds one.
                      */
                     PullSource(const SharedBuffers& buffers, const BufferHandle& wanted,
                                std::uint32_t chunk_bytes, std::atomic<std::uint64_t>& chunks_sent,
-                               std::atomic<std::uint64_t>& transfers_aborted)
+                               std::atomic<std::uint64_t>& transfers_aborted,
+                               std::optional<std::size_t> device)
                         : buffers_(buffers), wanted_(wanted), chunk_bytes_(chunk_bytes),
-                          chunks_sent_(chunks_sent), transfers_aborted_(transfers_aborted)
+                          chunks_sent_(chunks_sent), transfers_aborted_(transfers_aborted), device_(device)
                     {
                         prefix_.reserve(Wire::BufferChunkMessage::K_PREFIX_BYTES);
                     }
@@ -239,7 +99,7 @@ namespace SushiRuntime
 
                         const BufferAccessStatus status = buffers_.read(
                             wanted_.id, wanted_.version, offset_,
-                            {frame.payload.data() + prefix_.size(), length});
+                            {frame.payload.data() + prefix_.size(), length}, device_);
                         if (status == BufferAccessStatus::Stale)
                             return abort(frame, Wire::AbortReason::Stale);
                         if (status != BufferAccessStatus::Ok)
@@ -299,59 +159,32 @@ namespace SushiRuntime
 
                     /// @brief Whether the final frame has been produced.
                     bool finished_ = false;
+
+                    /// @brief The device whose instance is read; nothing for the lowest that holds one.
+                    std::optional<std::size_t> device_;
             };
-
-            /**
-             * @brief Returns why an output chunk is refused before any byte moves, or nothing.
-             *
-             * A chunk at offset 0 is also compared with the size SharedBuffers holds; a later
-             * chunk is compared with its transfer's size by OutputTransferTable::advance().
-             */
-            [[nodiscard]] std::optional<ChunkStatus>
-            refusal_of(const SharedBuffers& buffers, const Wire::BufferChunkMessage& chunk,
-                       bool last_chunk)
-            {
-                if (chunk.purpose != Wire::ChunkPurpose::TaskOutput)
-                    return ChunkStatus::Malformed;
-
-                const std::uint64_t size_bytes = chunk.handle.size_bytes;
-                if (chunk.offset > size_bytes || chunk.data.size() > size_bytes - chunk.offset)
-                    return ChunkStatus::Malformed;
-
-                if (last_chunk && chunk.offset + chunk.data.size() != size_bytes)
-                    return ChunkStatus::Malformed;
-
-                if (chunk.offset != 0)
-                    return std::nullopt;
-
-                const std::optional<BufferHandle> current = buffers.lookup(chunk.handle.id);
-                if (!current)
-                    return ChunkStatus::Gone;
-
-                if (current->size_bytes != size_bytes)
-                    return ChunkStatus::Malformed;
-
-                return std::nullopt;
-            }
-
-            /** @brief Returns the chunk status that reports a write SharedBuffers refused. */
-            [[nodiscard]] ChunkStatus refused_write(BufferAccessStatus status) noexcept
-            {
-                if (status == BufferAccessStatus::Stale)
-                    return ChunkStatus::Stale;
-                if (status == BufferAccessStatus::Gone)
-                    return ChunkStatus::Gone;
-                return ChunkStatus::Malformed;
-            }
         } // namespace
 
         BufferExchange::BufferExchange(SharedBuffers& buffers, std::uint32_t chunk_bytes)
-            : buffers_(buffers), chunk_bytes_(chunk_bytes),
-              transfers_(std::make_unique<OutputTransferTable>())
+            : buffers_(buffers), chunk_bytes_(chunk_bytes), whole_(std::make_unique<WholeOutputLanding>())
         {
         }
 
         BufferExchange::~BufferExchange() = default;
+
+        LandingContext BufferExchange::context() noexcept
+        {
+            return LandingContext{buffers_, mutex_, chunks_received_, stale_writebacks_};
+        }
+
+        void BufferExchange::declare_landing(std::uint64_t task_id, std::unique_ptr<OutputLanding> landing)
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            if (landing == nullptr)
+                routes_.erase(task_id);
+            else
+                routes_[task_id] = std::shared_ptr<OutputLanding>(std::move(landing));
+        }
 
         std::unique_ptr<FrameSource> BufferExchange::serve_pull(GlobalHandle id,
                                                                 std::uint32_t version)
@@ -364,66 +197,62 @@ namespace SushiRuntime
             wanted.version = version;
             wanted.size_bytes = current ? current->size_bytes : 0;
 
+            // An input a landing names is read from the instance its coherence plan made valid.
+            std::optional<std::size_t> device;
+            {
+                std::lock_guard<std::mutex> lock(mutex_);
+                for (const auto& route : routes_)
+                {
+                    device = route.second->input_device(id, version);
+                    if (device)
+                        break;
+                }
+            }
             return std::make_unique<PullSource>(buffers_, wanted, chunk_bytes_, chunks_sent_,
-                                                transfers_aborted_);
+                                                transfers_aborted_, device);
+        }
+
+        std::shared_ptr<OutputLanding> BufferExchange::landing_of(std::uint64_t task_id) const
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            const auto route = routes_.find(task_id);
+            return route == routes_.end() ? nullptr : route->second;
+        }
+
+        std::shared_ptr<OutputLanding> BufferExchange::release_landing(std::uint64_t task_id) noexcept
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            const auto route = routes_.find(task_id);
+            if (route == routes_.end())
+                return nullptr;
+            std::shared_ptr<OutputLanding> landing = std::move(route->second);
+            routes_.erase(route);
+            return landing;
         }
 
         ChunkStatus BufferExchange::apply_output_chunk(PeerID from,
                                                        const Wire::BufferChunkMessage& chunk,
                                                        bool last_chunk)
         {
-            const std::uint64_t task_id = chunk.task_id;
-            const GlobalHandle id = chunk.handle.id;
-
-            std::optional<ChunkStatus> refusal = refusal_of(buffers_, chunk, last_chunk);
-            if (!refusal)
-            {
-                OutputTransferTable::Step step;
-                step.task_id = task_id;
-                step.id = id;
-                step.from = from;
-                step.size_bytes = chunk.handle.size_bytes;
-                step.offset = chunk.offset;
-                step.end = chunk.offset + chunk.data.size();
-                step.last = last_chunk;
-
-                ChunkStatus progress = ChunkStatus::Gap;
-                {
-                    std::lock_guard<std::mutex> lock(mutex_);
-                    progress = transfers_->advance(step);
-                }
-                if (progress != ChunkStatus::Applied && progress != ChunkStatus::Completed)
-                    return progress;
-
-                const BufferAccessStatus written =
-                    buffers_.write(id, chunk.handle.version, chunk.offset, chunk.data);
-                if (written == BufferAccessStatus::Ok)
-                {
-                    chunks_received_.fetch_add(1, std::memory_order_relaxed);
-                    return progress;
-                }
-
-                refusal = refused_write(written);
-                if (*refusal == ChunkStatus::Stale)
-                    stale_writebacks_.fetch_add(1, std::memory_order_relaxed);
-            }
-
-            std::lock_guard<std::mutex> lock(mutex_);
-            transfers_->discard(task_id, id);
-            return *refusal;
+            // The registered landing is held here, so a forget_task() on another thread cannot free it mid-call.
+            const std::shared_ptr<OutputLanding> landing = landing_of(chunk.task_id);
+            LandingContext lent = context();
+            return (landing ? *landing : *whole_).apply(lent, from, chunk, last_chunk);
         }
 
         bool BufferExchange::finish_task(std::uint64_t task_id,
                                          SushiRuntime::span<const BufferHandle> outputs)
         {
-            std::lock_guard<std::mutex> lock(mutex_);
-            return transfers_->take_task(task_id, outputs);
+            const std::shared_ptr<OutputLanding> landing = release_landing(task_id);
+            LandingContext lent = context();
+            return (landing ? *landing : *whole_).finish(lent, task_id, outputs);
         }
 
         void BufferExchange::forget_task(std::uint64_t task_id) noexcept
         {
-            std::lock_guard<std::mutex> lock(mutex_);
-            transfers_->forget_task(task_id);
+            const std::shared_ptr<OutputLanding> landing = release_landing(task_id);
+            LandingContext lent = context();
+            (landing ? *landing : *whole_).forget(lent, task_id);
         }
 
         BufferExchangeStatistics BufferExchange::statistics() const noexcept

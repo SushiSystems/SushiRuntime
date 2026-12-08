@@ -52,6 +52,7 @@
 #include <SushiRuntime/partition_session/partition_sessions.hpp>
 #include <SushiRuntime/partition_session/placement_journal.hpp>
 #include <SushiRuntime/task/offload_coordinator.hpp>
+#include <SushiRuntime/machine/part_kernels.hpp>
 #include <SushiRuntime/report/transfer_observer.hpp>
 
 namespace SushiRuntime
@@ -69,6 +70,15 @@ namespace SushiRuntime
     sycl::queue& AdvancedControls::queue(DeviceIndex device) const
     {
         return Internal::ContextAccess::context(context_).devices().queue(device.value());
+    }
+
+    std::optional<DeviceIndex> AdvancedControls::device_of(const sycl::queue& queue) const
+    {
+        const std::optional<std::size_t> device =
+            Internal::ContextAccess::context(context_).devices().device_of(queue);
+        if (!device)
+            return std::nullopt;
+        return DeviceIndex{*device};
     }
 
     bool AdvancedControls::is_rebalancer_enabled() const
@@ -99,6 +109,11 @@ namespace SushiRuntime
     void AdvancedControls::install_offload(std::shared_ptr<Internal::Graph::OffloadCoordinator> coordinator) const
     {
         Internal::ContextAccess::context(context_).install_offload(std::move(coordinator));
+    }
+
+    void AdvancedControls::install_part_kernels(std::shared_ptr<const PartKernels> kernels) const
+    {
+        Internal::ContextAccess::context(context_).install_part_kernels(std::move(kernels));
     }
 
     void AdvancedControls::install_transfer_observer(

@@ -62,6 +62,7 @@ namespace SushiRuntime
             constexpr const char* K_END_KEY = "end";
             constexpr const char* K_HOST_TO_DEVICE_KEY = "host_to_device";
             constexpr const char* K_DEVICE_TO_HOST_KEY = "device_to_host";
+            constexpr const char* K_POWER_KEY = "power_watts";
 
             /**
              * @brief Upgrades a version 1 set to version 2.
@@ -69,6 +70,16 @@ namespace SushiRuntime
              * Version 1 has no host links, so every device keeps its links unmeasured.
              */
             [[nodiscard]] DeviceProfileSet upgrade_from_version_1(DeviceProfileSet profiles)
+            {
+                return profiles;
+            }
+
+            /**
+             * @brief Upgrades a version 2 set to version 3.
+             *
+             * Version 2 has no power line, so no device states its power.
+             */
+            [[nodiscard]] DeviceProfileSet upgrade_from_version_2(DeviceProfileSet profiles)
             {
                 return profiles;
             }
@@ -169,7 +180,9 @@ namespace SushiRuntime
                             return line_error<DeviceProfileSet>(ErrorCode::InvalidArgument, number + 1,
                                                                 "device block without end");
                         if (version_ == 1)
-                            return upgrade_from_version_1(std::move(profiles_));
+                            profiles_ = upgrade_from_version_1(std::move(profiles_));
+                        if (version_ <= 2)
+                            profiles_ = upgrade_from_version_2(std::move(profiles_));
                         return std::move(profiles_);
                     }
 
@@ -193,6 +206,8 @@ namespace SushiRuntime
                             return take_path(number, words);
                         if (version_ >= 2 && (key == K_HOST_TO_DEVICE_KEY || key == K_DEVICE_TO_HOST_KEY))
                             return take_host_link(number, words);
+                        if (version_ >= 3 && key == K_POWER_KEY)
+                            return take_power(number, words);
                         return take_scalar(number, words);
                     }
 
@@ -304,6 +319,19 @@ namespace SushiRuntime
                         return std::nullopt;
                     }
 
+                    /** @brief Reads the optional power line. */
+                    [[nodiscard]] std::optional<Error> take_power(std::size_t number,
+                                                                  const std::vector<std::string>& words)
+                    {
+                        if (words.size() != 2)
+                            return fault(number, "'power_watts' takes one value");
+                        const std::optional<double> watts = parse_measure(words[1]);
+                        if (!watts || profile_.power_watts)
+                            return fault(number, "'power_watts' is repeated or not a number");
+                        profile_.power_watts = *watts;
+                        return std::nullopt;
+                    }
+
                     /** @brief Reads one of the four scalar lines. */
                     [[nodiscard]] std::optional<Error> take_scalar(std::size_t number,
                                                                    const std::vector<std::string>& words)
@@ -398,6 +426,8 @@ namespace SushiRuntime
                 if (profile.device_to_host)
                     stream << K_DEVICE_TO_HOST_KEY << ' ' << profile.device_to_host->bandwidth << ' '
                            << profile.device_to_host->latency << '\n';
+                if (profile.power_watts)
+                    stream << K_POWER_KEY << ' ' << *profile.power_watts << '\n';
                 stream << K_END_KEY << '\n';
             }
             return stream.str();

@@ -141,10 +141,7 @@ namespace SushiRuntime
                 message.name.assign(name.substr(0, Wire::K_MAX_DISPATCH_NAME_BYTES));
 
                 const std::size_t count = used_parameter_count(metadata);
-                message.parameter_count = static_cast<std::uint8_t>(count);
-                message.parameters.fill(0);
-                for (std::size_t index = 0; index < count; ++index)
-                    message.parameters[index] = metadata.params[index];
+                message.parameters.assign(metadata.params, metadata.params + count);
             }
 
             /** @brief Returns the calling thread's scratch. */

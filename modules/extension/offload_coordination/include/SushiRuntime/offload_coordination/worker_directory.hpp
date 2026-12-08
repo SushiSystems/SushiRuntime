@@ -139,6 +139,17 @@ namespace SushiRuntime
             std::size_t device_index = 0;               /**< Its device; set when Picked. */
         };
 
+        /** @brief Holds one device of an alive worker that runs parts, as list_devices() gives it. */
+        struct WorkerDeviceEntry
+        {
+            PeerID worker;                      /**< The worker. */
+            std::size_t device_index = 0;       /**< Index of the device in the worker's HELLO. */
+            DeviceFacts facts;                  /**< Kind, name, memory and key from that HELLO. */
+            Wire::HelloDeviceProfile profile;   /**< The static profile it reported; empty when it reported none. */
+            std::uint32_t rtt_micros = 0;       /**< Round trip of the worker's last PONG in microseconds. */
+            double bytes_per_second = 0.0;      /**< Weighted bandwidth of its output transfers; 0 before one. */
+        };
+
         /**
          * @brief Keeps one session per connected peer: handshake state, kernels, liveness, load.
          *
@@ -212,6 +223,16 @@ namespace SushiRuntime
 
                 /** @brief Records the round trip and the free memory a PONG reports. */
                 void note_pong(PeerID peer, std::uint32_t rtt_micros, std::uint64_t free_mem);
+
+                /**
+                 * @brief Records one output chunk of bytes a worker sent at now; the last chunk of a transfer
+                 *        weighs the transfer's bandwidth into the worker's.
+                 *
+                 * The first chunk opens the transfer and its own bytes are not counted, since the time they
+                 * took to cross is not seen. A transfer of one chunk measures nothing.
+                 */
+                void note_output_chunk(PeerID peer, std::uint64_t bytes, bool last,
+                                       std::chrono::steady_clock::time_point now);
 
                 /** @brief Records the queue depth and the cache size a HEARTBEAT reports. */
                 void note_heartbeat(PeerID peer, std::uint32_t queue_depth,
@@ -287,6 +308,23 @@ namespace SushiRuntime
                               std::vector<WorkerSnapshot>& out) const;
 
                 /**
+                 * @brief Appends one entry per device of every alive worker that still runs parts.
+                 */
+                void list_devices(std::vector<WorkerDeviceEntry>& out) const;
+
+                /** @brief Returns the index in @p worker's HELLO of the device @p key names, or nothing. */
+                [[nodiscard]] std::optional<std::size_t> device_index(PeerID worker, const DeviceKey& key) const;
+
+                /**
+                 * @brief Stops listing @p worker's devices in list_devices() until it registers again; a worker
+                 *        whose engine runs no part is refused parts for the rest of its session.
+                 */
+                void refuse_parts(PeerID worker);
+
+                /** @brief Returns whether @p worker is registered, alive and not refused parts. */
+                [[nodiscard]] bool runs_parts(PeerID worker) const;
+
+                /**
                  * @brief Marks every worker not alive, as a lost peer is, and wakes every waiter.
                  *
                  * From here on pick() returns nothing, supports() is false for every operation
@@ -338,6 +376,15 @@ namespace SushiRuntime
                     /** @brief The nonce the master answered that HELLO with. */
                     HandshakeNonce master_nonce{};
 
+                    /** @brief The device profiles of the last HELLO, in device order. */
+                    std::vector<Wire::HelloDeviceProfile> pending_profiles;
+
+                    /** @brief The device profiles of the proven HELLO, in device order. */
+                    std::vector<Wire::HelloDeviceProfile> profiles;
+
+                    /** @brief Whether list_devices() lists the worker's devices; refuse_parts() clears it. */
+                    bool runs_parts = true;
+
                     /** @brief The operations from PROOF. */
                     std::vector<OperationID> operations;
 
@@ -349,6 +396,15 @@ namespace SushiRuntime
 
                     /** @brief The round trip of the last PONG in microseconds. */
                     std::uint32_t rtt_micros = 0;
+
+                    /** @brief The weighted bandwidth of the transfers the worker sent; 0 before one. */
+                    double bytes_per_second = 0.0;
+
+                    /** @brief When the output transfer in progress opened; empty when none is. */
+                    std::optional<std::chrono::steady_clock::time_point> transfer_started;
+
+                    /** @brief Bytes of the transfer in progress after its first chunk. */
+                    std::uint64_t transfer_bytes = 0;
 
                     /** @brief The queue depth of the last HEARTBEAT. */
                     std::uint32_t queue_depth = 0;

@@ -36,7 +36,21 @@
 
 #include <gtest/gtest.h>
 
-#include <SushiRuntime/sushiruntime.hpp>
+#include <SushiRuntime/api/data/buffer.hpp>
+#include <SushiRuntime/api/data/state.hpp>
+#include <SushiRuntime/api/graph/graph.hpp>
+#include <SushiRuntime/api/graph/node_options.hpp>
+#include <SushiRuntime/api/graph/plan_view.hpp>
+#include <SushiRuntime/api/runtime/runtime.hpp>
+#include <SushiRuntime/api/vocabulary/dependencies.hpp>
+#include <SushiRuntime/core/determinism.hpp>
+#include <SushiRuntime/core/error.hpp>
+#include <SushiRuntime/core/operation_id.hpp>
+#include <SushiRuntime/core/operation_kind.hpp>
+#include <SushiRuntime/core/placement_class.hpp>
+#include <SushiRuntime/core/span.hpp>
+#include <SushiRuntime/handle/global_handle.hpp>
+#include <SushiRuntime/machine/node_split.hpp>
 
 #include "support/host_runtime.hpp"
 
@@ -277,8 +291,8 @@ TEST_F(Small_PlanView, ANodeThatDeclaresASplitRecordsIt)
     auto split = std::make_shared<NodeSplit>();
     split->axis = 0;
     split->extent = K_WIDTH;
-    split->regions = [](const SplitPart&) { return SplitRegions{}; };
-    split->slice = [](const SplitPart&, sycl::queue&, span<const sycl::event>, BoundOperands) { return sycl::event(); };
+    split->operation = "plan_view.part"_op;
+    split->writes = {OperandMap{0, RangeMap{BandMap{0, sizeof(Word)}}}};
     NodeOptions splittable;
     splittable.split = split;
     graph.add(K_WIDTH, Reads(), Writes(target), [words](std::size_t i) { words[i] += 1u; },

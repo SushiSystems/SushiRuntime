@@ -35,7 +35,6 @@
 #include <gtest/gtest.h>
 #include <sycl/sycl.hpp>
 
-#include <SushiRuntime/sushiruntime.hpp>
 #include <SushiRuntime/api/detail/emit_task.hpp>
 #include <SushiRuntime/handle/global_handle.hpp>
 

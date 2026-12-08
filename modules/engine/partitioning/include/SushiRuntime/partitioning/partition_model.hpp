@@ -31,6 +31,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <vector>
 
@@ -48,10 +49,10 @@ namespace SushiRuntime
         /**
          * @brief Prices a placement in modelled seconds and counts its bytes per pool.
          *
-         * A placement holds one device index per node. Devices are the profiled ones in DeviceKey
-         * order. A pool's usable bytes are the largest any of its devices' profiles gives, so a shared pool counts
-         * once. A step runs the nodes in recording order; an edge between two pools waits for the
-         * copy over the source device's path.
+         * A placement holds one device index per node; devices are the profiled executors in executor
+         * order. An executor reached through a link runs only the nodes fixed to it, the parts of a split. A pool holds the most usable bytes any member's profile gives. A step runs the nodes in
+         * recording order; an edge between two pools waits for its copy, priced by a path profile on
+         * this machine and by the link of each executor on another.
          */
         class SUSHIRUNTIME_API PartitionModel
         {
@@ -102,10 +103,32 @@ namespace SushiRuntime
                     return pool_ids_.size();
                 }
 
-                /** @brief Returns the key of device. */
-                [[nodiscard]] const DeviceKey& device_key(std::size_t device) const
+                /** @brief Returns the executor of device. */
+                [[nodiscard]] const PlannedExecutor& executor(std::size_t device) const
                 {
                     return devices_[device];
+                }
+
+                /** @brief Returns the profile that prices device: the one its worker reported, or the cost model's. */
+                [[nodiscard]] const DeviceProfile& profile(std::size_t device) const
+                {
+                    return *profiles_[device];
+                }
+
+                /**
+                 * @brief Returns whether device may take a node that is not fixed to it, or a buffer's home.
+                 *
+                 * An executor reached through a link takes only the nodes fixed to it: the parts of a split.
+                 */
+                [[nodiscard]] bool takes_whole_nodes(std::size_t device) const
+                {
+                    return links_[device] == nullptr;
+                }
+
+                /** @brief Returns the devices that take whole nodes, in device order. */
+                [[nodiscard]] const std::vector<std::size_t>& whole_node_devices() const noexcept
+                {
+                    return whole_node_devices_;
                 }
 
                 /** @brief Returns the pool index of device. */
@@ -166,6 +189,15 @@ namespace SushiRuntime
                 [[nodiscard]] double copy_time(std::size_t source_device, std::size_t target_device,
                                                std::uint64_t bytes) const;
 
+                /** @brief Returns the link that reaches device; null for a device of this machine. */
+                [[nodiscard]] const std::shared_ptr<const ExecutorLink>& link(std::size_t device) const
+                {
+                    return links_[device];
+                }
+
+                /** @brief Returns the seconds bytes take on the link that reaches device; zero for a device of this machine. */
+                [[nodiscard]] double link_time(std::size_t device, std::uint64_t bytes) const;
+
                 /** @brief Returns the modelled seconds of an edge's declared bytes; ranks read it, steps do not. */
                 [[nodiscard]] double edge_time(std::size_t edge, std::size_t source_device,
                                                std::size_t target_device) const;
@@ -208,6 +240,10 @@ namespace SushiRuntime
                 [[nodiscard]] bool fits(const std::vector<std::size_t>& placement) const;
 
             private:
+                /** @brief Returns the seconds of bytes from source_device to target_device in two pools. */
+                [[nodiscard]] double crossing_time(std::size_t source_device, std::size_t target_device,
+                                                   std::uint64_t bytes) const;
+
                 /** @brief Builds an empty model over problem. */
                 PartitionModel(const PartitionProblem& problem, const CostModel& costs)
                     : problem_(&problem), costs_(&costs)
@@ -221,11 +257,20 @@ namespace SushiRuntime
                 /// @brief The cost model that prices copies.
                 const CostModel* costs_;
 
-                /// @brief Profiled devices in DeviceKey order.
-                std::vector<DeviceKey> devices_;
+                /// @brief Profiled executors in executor order.
+                std::vector<PlannedExecutor> devices_;
+
+                /// @brief Profile of each device; each points into the problem or the cost model.
+                std::vector<const DeviceProfile*> profiles_;
+
+                /// @brief Devices that take whole nodes, in device order.
+                std::vector<std::size_t> whole_node_devices_;
 
                 /// @brief Copy path of each device.
                 std::vector<TransferPathID> copy_paths_;
+
+                /// @brief Link of each device; null for a device of this machine.
+                std::vector<std::shared_ptr<const ExecutorLink>> links_;
 
                 /// @brief Pool index of each device.
                 std::vector<std::size_t> device_pool_;

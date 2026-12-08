@@ -23,7 +23,7 @@
 
 /**
  * @file handshake.cpp
- * @brief Implements the nonce and the two proofs of the protocol v5 handshake.
+ * @brief Implements the nonce and the two proofs of the protocol v6 handshake.
  * @author Mustafa Garip
  */
 

@@ -23,7 +23,7 @@
 
 /**
  * @file split_sizing.hpp
- * @brief Declares SizedPart and size_split(), which cut an axis into parts sized by device speed.
+ * @brief Declares SizedPart, SplitExecutor and size_split(), which cut an axis into parts sized by speed.
  * @see modules/engine/partitioning/README.md
  * @author Mustafa Garip
  */
@@ -32,10 +32,14 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 #include <SushiRuntime/core/export.hpp>
+#include <SushiRuntime/machine/part_cost.hpp>
 #include <SushiRuntime/machine/split_part.hpp>
+#include <SushiRuntime/partitioning/executor_link.hpp>
+#include <SushiRuntime/partitioning/speed_curve.hpp>
 
 namespace SushiRuntime
 {
@@ -58,5 +62,25 @@ namespace SushiRuntime
          */
         [[nodiscard]] SUSHIRUNTIME_API std::vector<SizedPart> size_split(std::uint32_t axis, std::uint64_t extent,
                                                         const std::vector<double>& device_times);
+
+        /** @brief Holds what size_split() knows of one executor: its time by size, its launch and its link. */
+        struct SplitExecutor
+        {
+            SpeedCurve time;                          /**< Seconds by operations; empty when it cannot run the node. */
+            double launch_seconds = 0.0;              /**< Seconds before a part's first operation runs. */
+            std::shared_ptr<const ExecutorLink> link; /**< Carries a part's bytes to the executor; null for this machine. */
+        };
+
+        /**
+         * @brief Cuts [0, extent) of axis into at most one part per executor so the modelled finish times are equal.
+         *
+         * A part finishes at launch + link time of its bytes + curve time of its operations, so a trapezoid
+         * balances work. A part computing in less than its launch and transfer is dropped; cuts fall on
+         * multiples of grain (0 counts as 1). README "Splitting" gives the rest.
+         * @return The parts in executor order; empty when extent is zero or no executor can run the node.
+         */
+        [[nodiscard]] SUSHIRUNTIME_API std::vector<SizedPart> size_split(std::uint32_t axis, std::uint64_t extent,
+                                                                         std::size_t grain, const PartCost& cost,
+                                                                         const std::vector<SplitExecutor>& executors);
     } // namespace Internal::Coherence
 } // namespace SushiRuntime

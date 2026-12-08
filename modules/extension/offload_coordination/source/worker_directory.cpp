@@ -32,8 +32,11 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
+#include <cstdint>
 #include <utility>
 
+#include <SushiRuntime/machine/link_bandwidth.hpp>
 #include <SushiRuntime/placement/placement_target_matching.hpp>
 #include <SushiRuntime/task/node.hpp>
 
@@ -73,7 +76,7 @@ namespace SushiRuntime
                 facts.devices.reserve(hello.devices.size());
                 for (const Wire::HelloDevice& device : hello.devices)
                     facts.devices.push_back(
-                        DeviceFacts{device.kind, std::string(device.name), device.memory_bytes});
+                        DeviceFacts{device.kind, std::string(device.name), device.memory_bytes, device.key});
 
                 return facts;
             }
@@ -159,6 +162,9 @@ namespace SushiRuntime
 
             session.name.assign(hello.node_name);
             session.pending_facts = to_facts(hello);
+            session.pending_profiles.clear();
+            for (const Wire::HelloDevice& device : hello.devices)
+                session.pending_profiles.push_back(device.profile);
             session.build_id.assign(hello.build_id);
             session.worker_nonce = worker_nonce;
             session.master_nonce = master_nonce;
@@ -214,6 +220,8 @@ namespace SushiRuntime
 
                 // Only a proven HELLO replaces the facts kept under the name.
                 session.facts = &(facts_by_name_[session.name] = std::move(session.pending_facts));
+                session.profiles = std::move(session.pending_profiles);
+                session.runs_parts = true;
                 session.max_jobs = proof.max_jobs;
                 session.last_frame = now;
                 session.phase = Phase::Registered;
@@ -243,6 +251,32 @@ namespace SushiRuntime
 
             position->second.rtt_micros = rtt_micros;
             position->second.free_mem = free_mem;
+        }
+
+        void WorkerDirectory::note_output_chunk(PeerID peer, std::uint64_t bytes, bool last,
+                                                std::chrono::steady_clock::time_point now)
+        {
+            const std::lock_guard<std::mutex> lock(mutex_);
+            const auto position = sessions_.find(peer.value);
+            if (position == sessions_.end() || position->second.phase != Phase::Registered)
+                return;
+
+            Session& session = position->second;
+            if (!session.transfer_started)
+            {
+                session.transfer_started = now;
+                session.transfer_bytes = 0;
+            }
+            else
+            {
+                session.transfer_bytes += bytes;
+            }
+            if (!last)
+                return;
+            const double seconds = std::chrono::duration<double>(now - *session.transfer_started).count();
+            session.bytes_per_second =
+                weighted_bandwidth(session.bytes_per_second, session.transfer_bytes, seconds);
+            session.transfer_started.reset();
         }
 
         void WorkerDirectory::note_heartbeat(PeerID peer, std::uint32_t queue_depth,
@@ -282,6 +316,7 @@ namespace SushiRuntime
                 stats.inflight = session.inflight;
                 stats.free_mem = session.free_mem;
                 stats.rtt_micros = session.rtt_micros;
+                stats.bytes_per_second = session.bytes_per_second;
                 stats.facts = session.facts;
                 candidates_.push_back(stats);
             }
@@ -461,6 +496,60 @@ namespace SushiRuntime
                     std::max<std::chrono::milliseconds::rep>(silence.count(), 0));
                 out.push_back(std::move(worker));
             }
+        }
+
+        void WorkerDirectory::list_devices(std::vector<WorkerDeviceEntry>& out) const
+        {
+            const std::lock_guard<std::mutex> lock(mutex_);
+            for (const auto& [value, session] : sessions_)
+            {
+                if (session.phase != Phase::Registered || !session.alive || !session.runs_parts ||
+                    session.facts == nullptr)
+                    continue;
+                for (std::size_t index = 0; index < session.facts->devices.size(); ++index)
+                {
+                    WorkerDeviceEntry entry;
+                    entry.worker = PeerID{value};
+                    entry.device_index = index;
+                    entry.facts = session.facts->devices[index];
+                    if (index < session.profiles.size())
+                        entry.profile = session.profiles[index];
+                    entry.rtt_micros = session.rtt_micros;
+                    entry.bytes_per_second = session.bytes_per_second;
+                    out.push_back(std::move(entry));
+                }
+            }
+        }
+
+        std::optional<std::size_t> WorkerDirectory::device_index(PeerID worker, const DeviceKey& key) const
+        {
+            const std::lock_guard<std::mutex> lock(mutex_);
+            const auto found = sessions_.find(worker.value);
+            if (found == sessions_.end() || found->second.facts == nullptr)
+                return std::nullopt;
+            const std::vector<DeviceFacts>& devices = found->second.facts->devices;
+            for (std::size_t index = 0; index < devices.size(); ++index)
+            {
+                if (devices[index].key == key)
+                    return index;
+            }
+            return std::nullopt;
+        }
+
+        void WorkerDirectory::refuse_parts(PeerID worker)
+        {
+            const std::lock_guard<std::mutex> lock(mutex_);
+            const auto found = sessions_.find(worker.value);
+            if (found != sessions_.end())
+                found->second.runs_parts = false;
+        }
+
+        bool WorkerDirectory::runs_parts(PeerID worker) const
+        {
+            const std::lock_guard<std::mutex> lock(mutex_);
+            const auto found = sessions_.find(worker.value);
+            return found != sessions_.end() && found->second.phase == Phase::Registered && found->second.alive &&
+                   found->second.runs_parts;
         }
 
         void WorkerDirectory::close() noexcept

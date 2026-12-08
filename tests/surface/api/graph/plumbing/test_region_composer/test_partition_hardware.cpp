@@ -39,16 +39,26 @@
 #include <limits>
 #include <memory>
 #include <optional>
+#include <ostream>
 #include <string>
+#include <system_error>
 #include <vector>
 
 #include <gtest/gtest.h>
 #include <sycl/sycl.hpp>
 
+#include <SushiRuntime/api/data/buffer.hpp>
+#include <SushiRuntime/api/data/device_index.hpp>
+#include <SushiRuntime/api/data/residency.hpp>
+#include <SushiRuntime/api/graph/dynamic_graph.hpp>
+#include <SushiRuntime/api/graph/node_options.hpp>
+#include <SushiRuntime/api/runtime/runtime.hpp>
+#include <SushiRuntime/api/runtime/runtime_config.hpp>
+#include <SushiRuntime/api/vocabulary/captures.hpp>
 #include <SushiRuntime/context_access/context_access.hpp>
 #include <SushiRuntime/core/clock.hpp>
 #include <SushiRuntime/memory/system_memory_probe.hpp>
-#include <SushiRuntime/sushiruntime.hpp>
+#include <SushiRuntime/report/partition_report.hpp>
 
 using namespace SushiRuntime;
 
@@ -691,6 +701,7 @@ namespace PartitionHardwareTests
                     return;
                 }
                 runtime_.emplace(std::move(created).value());
+                runtime_->set_work_sharing(SushiRuntime::WorkSharing::Time);
                 const std::vector<DeviceDescription>& devices = runtime_->advanced().devices();
                 const std::optional<std::size_t> cuda = first_gpu(devices, is_cuda);
                 const std::optional<std::size_t> hip = first_gpu(devices, is_hip);

@@ -85,6 +85,32 @@ namespace SushiRuntime
             host_kernels_[id.value] = std::move(kernel);
         }
 
+        void KernelRegistry::register_part_kernel(OperationID id, LocalPartKernels::Kernel kernel)
+        {
+            SR_VERIFY(!sealed_.load(std::memory_order_relaxed),
+                      SushiLog::format_text(
+                          "KernelRegistry::register_part_kernel: the registry is sealed, so "
+                          "operation {} is not registered; register every kernel before the worker "
+                          "starts.",
+                          id.value)
+                          .c_str());
+            part_kernels_.register_kernel(id, std::move(kernel));
+        }
+
+        bool KernelRegistry::has_part_kernel(OperationID id) const
+        {
+            return part_kernels_.has(id);
+        }
+
+        Result<sycl::event> KernelRegistry::submit(OperationID operation,
+                                                   SushiRuntime::span<const std::uint64_t> parameters,
+                                                   const SplitPart& part, sycl::queue& queue,
+                                                   SushiRuntime::span<const sycl::event> dependencies,
+                                                   BoundOperands operands) const
+        {
+            return part_kernels_.submit(operation, parameters, part, queue, dependencies, operands);
+        }
+
         void KernelRegistry::seal() noexcept
         {
             sealed_.store(true, std::memory_order_relaxed);

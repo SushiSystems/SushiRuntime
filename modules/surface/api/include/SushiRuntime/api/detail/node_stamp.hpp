@@ -33,9 +33,11 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <initializer_list>
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include <SushiRuntime/api/graph/node_options.hpp>
 #include <SushiRuntime/core/determinism.hpp>
@@ -72,20 +74,51 @@ namespace SushiRuntime
         }
 
         /**
-         * @brief Returns the refusal of a split that names no regions function.
+         * @brief Returns what a split breaks of the rules a recorded split keeps, or nothing.
+         * @return A sentence naming the field and its fix, or nothing for a split that keeps them.
+         */
+        [[nodiscard]] inline std::optional<std::string> split_fault(const NodeSplit& split)
+        {
+            if (!split.operation.is_named())
+                return std::string("the split names no operation to run a part; set NodeSplit::operation.");
+            if (split.writes.empty())
+                return std::string("the split writes no operand, so the runtime cannot tell which bytes "
+                                   "each part writes; add an OperandMap to NodeSplit::writes.");
+            if (split.grain == 0)
+                return std::string("the split's grain is 0; set NodeSplit::grain to 1 or more.");
+            if (split.join.kind == JoinKind::Fold && !split.join.fold.is_named())
+                return std::string("the split folds its parts with no operation; set NodeSplit::join.fold.");
+            if (split.parameters.size() > K_MAX_SPLIT_PARAMETERS)
+                return "the split carries " + std::to_string(split.parameters.size()) +
+                       " parameters and a split carries at most " + std::to_string(K_MAX_SPLIT_PARAMETERS) + ".";
+            for (const std::vector<OperandMap>* operands : {&split.reads, &split.writes})
+                for (const OperandMap& operand : *operands)
+                    if (!operand.map.fits(split.extent))
+                        return "the map of operand " + std::to_string(operand.operand) +
+                               " gives a part of extent " + std::to_string(split.extent) +
+                               " bytes past 2^64; shrink NodeSplit::extent or the map's offset and strides.";
+            if (!split.cost.fits(split.extent))
+                return "the cost of the whole extent " + std::to_string(split.extent) +
+                       " passes 2^64; state NodeSplit::cost in larger units.";
+            return std::nullopt;
+        }
+
+        /**
+         * @brief Returns the refusal of a split that names no operation, writes no operand, has a
+         *        zero grain, folds with no operation, carries too many parameters or overflows.
          * @return An InvalidArgument error naming the rule, or nothing for no split or a split
-         *         whose NodeSplit::regions is set.
+         *         that keeps them.
          */
         [[nodiscard]] inline std::optional<Error> split_refusal(const NodeOptions& options,
                                                                 std::size_t rule)
         {
-            if (options.split == nullptr || options.split->regions)
+            if (options.split == nullptr)
                 return std::nullopt;
-            return Error{
-                ErrorCode::InvalidArgument,
-                "NodeOptions::split, rule " + std::to_string(rule) +
-                    ": the split has no regions function, so the runtime cannot tell which bytes "
-                    "each part reads and writes; set NodeSplit::regions."};
+            const std::optional<std::string> fault = split_fault(*options.split);
+            if (!fault)
+                return std::nullopt;
+            return Error{ErrorCode::InvalidArgument,
+                         "NodeOptions::split, rule " + std::to_string(rule) + ": " + *fault};
         }
 
         /**
@@ -101,7 +134,7 @@ namespace SushiRuntime
             /**
              * @brief Copies the operation, placement, determinism, width and parameters of options.
              * @param owned_name The recorder's own copy of options.name, or null for none;
-             *        it outlives every plan built from the recorder.
+             *        valid until the recorder's clear(), which PlanCache::discard() follows.
              * @param owned_origin The recorder's own copy of options.origin, held the same way.
              * @pre parameters_refusal() and split_refusal() returned nothing for options.
              */

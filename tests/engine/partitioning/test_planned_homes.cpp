@@ -51,7 +51,7 @@ namespace
         ASSERT_TRUE(model.has_value());
 
         // Node 0 writes buffer 0 on device 1; node 1 reads buffer 0 and writes buffer 1 on device 0.
-        const std::map<GlobalHandle, DeviceKey> homes = planned_homes(model.value(), std::vector<std::size_t>{1, 0});
+        const std::map<GlobalHandle, PlannedExecutor> homes = planned_homes(model.value(), std::vector<std::size_t>{1, 0});
 
         ASSERT_EQ(homes.size(), 2u);
         EXPECT_EQ(homes.at(problem.buffers[0].handle), host_key(2));

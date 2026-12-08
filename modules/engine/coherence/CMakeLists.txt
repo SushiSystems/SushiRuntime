@@ -9,6 +9,7 @@ sushiruntime_add_module(
     SOURCES
         coherence_planner.cpp
         directory_planned_node_factory.cpp
+        fold_node.cpp
         logical_time_eviction.cpp
         plan_hash.cpp
         plan_splice.cpp
@@ -18,6 +19,7 @@ sushiruntime_add_module(
         core
         handle
         log
+        machine
         memory
         region
         task

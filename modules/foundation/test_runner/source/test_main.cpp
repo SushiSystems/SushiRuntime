@@ -67,5 +67,6 @@ int main(int argc, char** argv)
     std::_Exit(res);
 #endif
 
+    SushiLog::shut_down_logging();
     return res;
 }

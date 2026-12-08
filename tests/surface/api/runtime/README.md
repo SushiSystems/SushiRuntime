@@ -77,6 +77,7 @@ a copy constructor that returns fails the compile and not a test.
 | --- | --- |
 | `TheWorkerCountOfTheConfigReachesThePool`, `ThePinningPolicyOfTheConfigReachesThePool` (medium) | A `RuntimeConfig` with `worker_count` 2, and one with `pinning` `Float`, give a pool with that count and that policy. The rebalancer reaches the runtime in `RebalancerIsOnWhenRequested`. |
 | `TheForceSchedulerFlagOfTheConfigNamesTheLayerOfARun` (medium) | A one-kernel graph runs on `ExecutionLayer::Chain` on a runtime built with the defaults and on `ExecutionLayer::Scheduler` on one built with `force_scheduler`, read from `RunReport::layer`. |
+| `StartsWithWorkSharingOff` | A host runtime reports `WorkSharing::Off` before any call, so every node runs whole. |
 | `TheViewOutlivesTheRuntime` | A view taken while the `Runtime` lives answers with the same device count after the `Runtime` is destroyed. A view that held a reference would read a destroyed context, which AddressSanitizer reports. |
 | `DevicesListsOneEntryPerDevice`, `EntryNamesTheDeviceBehindItsQueue` (medium) | `devices()` holds one entry per device, and rows of entry `i` carry the name of the SYCL device behind the queue of `DeviceIndex{i}`. |
 | `ABufferLandsOnTheFirstDevice` | A buffer allocated with no `DeviceIndex` is on the first entry of `devices()`. |

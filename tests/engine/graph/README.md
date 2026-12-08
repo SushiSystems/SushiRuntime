@@ -90,6 +90,27 @@ message must count 2 of 3 nodes and name a cycle member. Which member follows th
 A failed `compile()` leaves the builder empty and usable: one node added afterwards compiles into a
 plan of one node and one root.
 
+### `RestartAfterACompiledBuildIssuesTheIndicesOfANewGraph` and `RestartAfterAnAbandonedBuildIssuesTheIndicesOfANewGraph`
+
+`record_steps` records one reserve and three adds and returns the indices they took. A new graph
+gives the expected indices. A graph that recorded the same steps, compiled or not, then restarted,
+must issue the same ones, and after an abandoned build the plan holds only the new nodes.
+
+### `AGraphOfIndependentNodesCompilesWithEveryNodeARoot`
+
+Three nodes with no edge compile into a plan whose three nodes are all roots, the case in which
+`compile()` skips the cycle check.
+
+### `ASecondBuildOfTheSameRecordingAllocatesNoBlock`
+
+200 nodes need more than one block of 64 entry records. After a restart, the same 200 nodes compile
+again and `record_blocks_allocated()` does not move.
+
+### `ConcurrentAddsAllReachThePlanWithDistinctIndices`
+
+Four threads add 1000 nodes each at once. The plan holds all 4000, with 4000 distinct registration
+indices. It runs medium, since it starts threads.
+
 ## test_chain_plan.cpp
 
 The file tests ChainPlan and PendingEvent: an empty plan that does not chain until classified.

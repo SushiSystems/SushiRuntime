@@ -50,7 +50,7 @@ namespace SushiRuntime::Distributed::Wire
         std::byte{0x53}, std::byte{0x52}, std::byte{0x44}, std::byte{0x50}};
 
     /** @brief Holds the protocol version this build writes and the only one it reads. */
-    inline constexpr std::uint16_t K_PROTOCOL_VERSION = 5;
+    inline constexpr std::uint16_t K_PROTOCOL_VERSION = 6;
 
     /** @brief Holds the size of the frame header in bytes. */
     inline constexpr std::size_t K_FRAME_HEADER_BYTES = 12;

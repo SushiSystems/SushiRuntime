@@ -51,7 +51,8 @@ namespace SushiRuntime
         bool PendingTasks::insert(std::uint64_t task_id, Internal::Graph::Node& node, PeerID worker,
                                   SushiRuntime::span<const BufferHandle> outputs,
                                   std::chrono::steady_clock::time_point now,
-                                  std::optional<std::chrono::milliseconds> deadline)
+                                  std::optional<std::chrono::milliseconds> deadline,
+                                  std::optional<PartReturn> part)
         {
             const std::lock_guard<std::mutex> lock(mutex_);
             if (closed_ || tasks_.count(task_id) != 0)
@@ -63,6 +64,7 @@ namespace SushiRuntime
             entry.outputs.assign(outputs.begin(), outputs.end());
             entry.dispatched_at = now;
             entry.deadline = deadline;
+            entry.part = part;
 
             const auto notes = workers_.try_emplace(worker.value).first;
             tasks_.emplace(task_id, std::move(entry));
@@ -272,6 +274,7 @@ namespace SushiRuntime
             task.worker = entry.worker;
             task.outputs = std::move(entry.outputs);
             task.cause = cause;
+            task.part = entry.part;
 
             const auto notes = workers_.find(entry.worker.value);
             if (--notes->second.tasks == 0)

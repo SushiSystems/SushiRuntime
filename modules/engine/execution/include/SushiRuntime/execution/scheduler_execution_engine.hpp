@@ -42,6 +42,8 @@
 #include <SushiRuntime/execution/chain_plan.hpp>
 #include <SushiRuntime/execution/execution_engine.hpp>
 #include <SushiRuntime/execution/offload_host.hpp>
+#include <SushiRuntime/execution/part_kernel_host.hpp>
+#include <SushiRuntime/execution/remote_part_host.hpp>
 #include <SushiRuntime/execution/runtime_settings.hpp>
 
 namespace SushiRuntime
@@ -56,7 +58,9 @@ namespace SushiRuntime
          * recreating worker threads. RuntimeContext::Impl shuts this engine down
          * before any queues or allocators are destroyed.
          */
-        class SUSHIRUNTIME_API SchedulerExecutionEngine final : public ExecutionEngine, public OffloadHost
+        class SUSHIRUNTIME_API SchedulerExecutionEngine final : public ExecutionEngine, public OffloadHost,
+                                                         public PartKernelHost,
+                                                         public RemotePartHost
         {
         public:
             /**
@@ -209,6 +213,16 @@ namespace SushiRuntime
 
             /** @brief Returns the sink an offload coordinator hands its nodes back to. */
             [[nodiscard]] Internal::Graph::OffloadSink& offload_sink() noexcept override;
+
+            /**
+             * @brief Forwards to the scheduler's set_part_kernels().
+             * @pre No run is in flight.
+             * @param kernels Not owned; null removes the installed ones.
+             */
+            void install_part_kernels(const PartKernels* kernels) noexcept override;
+
+            /** @brief Forwards to the scheduler's set_remote_part_runner(). */
+            void install_remote_parts(Internal::Graph::RemotePartRunner* runner) override;
 
         private:
             struct Impl;

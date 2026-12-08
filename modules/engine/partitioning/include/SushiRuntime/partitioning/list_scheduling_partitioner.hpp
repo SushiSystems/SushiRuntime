@@ -29,38 +29,42 @@
 
 #pragma once
 
-#include <cstdint>
 #include <memory>
 
 #include <SushiRuntime/core/export.hpp>
 #include <SushiRuntime/device_profile/cost_model.hpp>
+#include <SushiRuntime/partitioning/part_time_source.hpp>
 #include <SushiRuntime/partitioning/partitioner.hpp>
+#include <SushiRuntime/partitioning/split_objective.hpp>
 
 namespace SushiRuntime
 {
     namespace Internal::Coherence
     {
         /**
-         * @brief Shares a graph across devices by list scheduling in the manner of HEFT.
+         * @brief Shares a graph across executors by list scheduling in the manner of HEFT.
          *
-         * Nodes go by descending upward rank to the device that finishes them earliest within
-         * capacity, move to a neighbour's device while the step falls, and the floor replaces a
-         * slower plan. A declared split is taken when the node fits no pool whole or the step falls.
-         * @see modules/engine/partitioning/README.md
+         * Nodes go by upward rank to the executor that finishes them earliest within capacity, move
+         * to a neighbour's executor while the step falls, and the floor replaces a slower plan. A split
+         * is sized from its source's part times and taken when the node fits no pool whole, or when
+         * its SplitObjective accepts it; modules/engine/partitioning/README.md.
          */
         class SUSHIRUNTIME_API ListSchedulingPartitioner final : public Partitioner
         {
             public:
-                /** @brief Says whether the partitioner may cut a node that declares a split. */
-                enum class Splitting : std::uint8_t
-                {
-                    Allowed, /**< A declared split is taken when the node fits no pool whole or the step falls. */
-                    Off      /**< Every node runs whole. */
-                };
+                /**
+                 * @brief Builds a partitioner priced by costs that sizes parts from times and judges cuts by objective.
+                 *
+                 * A null objective takes no cut, so every node runs whole.
+                 * @param costs Must not be null.
+                 * @param times Must not be null.
+                 */
+                ListSchedulingPartitioner(std::shared_ptr<const CostModel> costs,
+                                          std::shared_ptr<const PartTimeSource> times,
+                                          std::shared_ptr<const SplitObjective> objective);
 
-                /** @brief Builds a partitioner priced by costs, which must not be null. */
-                explicit ListSchedulingPartitioner(std::shared_ptr<const CostModel> costs,
-                                                   Splitting splitting = Splitting::Allowed);
+                /** @brief Builds a partitioner priced by costs, which must not be null, that sizes parts from their static rates under TimeObjective. */
+                explicit ListSchedulingPartitioner(std::shared_ptr<const CostModel> costs);
 
                 [[nodiscard]] Result<PartitionAssignment, PartitionRefusal> partition(
                     const PartitionProblem& problem) const override;
@@ -69,8 +73,11 @@ namespace SushiRuntime
                 /// @brief The frozen cost model.
                 std::shared_ptr<const CostModel> costs_;
 
-                /// @brief Whether a declared split may be taken.
-                Splitting splitting_;
+                /// @brief The time by size and launch latency of each executor.
+                std::shared_ptr<const PartTimeSource> times_;
+
+                /// @brief What a cut must make smaller to be taken; null takes none.
+                std::shared_ptr<const SplitObjective> objective_;
         };
     } // namespace Internal::Coherence
 } // namespace SushiRuntime

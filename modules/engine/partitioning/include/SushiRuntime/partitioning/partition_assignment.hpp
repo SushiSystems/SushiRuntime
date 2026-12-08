@@ -37,6 +37,7 @@
 
 #include <SushiRuntime/handle/device_key.hpp>
 #include <SushiRuntime/handle/global_handle.hpp>
+#include <SushiRuntime/machine/part_executor.hpp>
 #include <SushiRuntime/machine/split_part.hpp>
 #include <SushiRuntime/partitioning/buffer_range.hpp>
 
@@ -45,24 +46,24 @@ namespace SushiRuntime
     namespace Internal::Coherence
     {
         /**
-         * @brief Holds one part of a split node: its device, its range of the axis and the bytes it
+         * @brief Holds one part of a split node: its executor, its range of the axis and the bytes it
          *        reads and writes.
          *
          * The parts of one node write disjoint ranges; their reads may overlap.
          */
         struct PlannedSplitPart
         {
-            DeviceKey device;                 /**< Device the part runs on. */
+            PlannedExecutor executor;         /**< A device of this machine or of a worker that runs the part. */
             SplitPart part;                   /**< Range of the axis and place in slice order. */
-            std::vector<BufferRange> reads;   /**< Bytes the part reads, as the split's regions gave them. */
-            std::vector<BufferRange> writes;  /**< Bytes the part writes, as the split's regions gave them. */
+            std::vector<BufferRange> reads;   /**< Bytes the part reads, as the split's operand maps gave them. */
+            std::vector<BufferRange> writes;  /**< Bytes the part writes, as the split's operand maps gave them. */
         };
 
         /** @brief Holds the parts one split node runs as, in slice order. */
         struct PlannedSplit
         {
             std::size_t node = 0;                 /**< Index of the node in recording order. */
-            std::vector<PlannedSplitPart> parts;  /**< Parts in slice order, at most one per device. */
+            std::vector<PlannedSplitPart> parts;  /**< Parts in slice order, at most one per executor. */
         };
 
         /**
@@ -72,14 +73,14 @@ namespace SushiRuntime
          */
         struct PartitionAssignment
         {
-            std::vector<DeviceKey> node_devices;     /**< Device of each node, in recording order; a split node's first part's. */
+            std::vector<PlannedExecutor> node_devices; /**< Executor of each node, in recording order; never a worker's device. */
             std::vector<PlannedSplit> splits;        /**< Split nodes in recording order; empty when no node is split. */
-            std::map<GlobalHandle, DeviceKey> homes; /**< Home device of each planned buffer a node touches. */
+            std::map<GlobalHandle, PlannedExecutor> homes; /**< Home of each planned buffer a node touches; never a worker's device. */
             double step_time = 0.0;                  /**< Modelled seconds of one step. */
             bool floor_taken = false;                /**< Whether the floor plan replaced the scheduled one. */
 
             /** @brief Returns the home device of handle, or nothing when the assignment gives it none. */
-            [[nodiscard]] std::optional<DeviceKey> home_of(const GlobalHandle& handle) const
+            [[nodiscard]] std::optional<PlannedExecutor> home_of(const GlobalHandle& handle) const
             {
                 const auto found = homes.find(handle);
                 if (found == homes.end())

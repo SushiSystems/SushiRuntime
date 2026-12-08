@@ -44,9 +44,14 @@
 #include <SushiRuntime/transport/buffer_handle.hpp>
 #include <SushiRuntime/transport/transport.hpp>
 
+#include <SushiRuntime/pending_tasks/part_end.hpp>
+
 namespace SushiRuntime
 {
-    namespace Internal::Graph { struct Node; }
+    namespace Internal::Graph
+    {
+        struct Node;
+    }
 
     namespace Distributed
     {
@@ -86,6 +91,9 @@ namespace SushiRuntime
 
             /** @brief Holds why take_overdue() removed it; Deadline from the other removals. */
             ReapCause cause = ReapCause::Deadline;
+
+            /** @brief Holds the part of the node the task runs and where it returns; nothing for a whole node. */
+            std::optional<PartReturn> part;
         };
 
         /**
@@ -126,18 +134,19 @@ namespace SushiRuntime
                 [[nodiscard]] std::uint64_t allocate_task_id() noexcept;
 
                 /**
-                 * @brief Takes ownership of a node that is about to be dispatched.
-                 * On true the caller must not touch the node again, since a removal on another
-                 * thread may have handed it on; on false the caller keeps it.
-                 * @param outputs Copied; the versions are those the dispatch frame carries.
+                 * @brief Takes ownership of a node that is about to be dispatched. On true the caller must not touch the node again, since a removal on another
+                 * thread may have handed it on; on false the caller keeps it. The outputs are copied as the
+                 * dispatch frame carries them.
                  * @param deadline Replaces OverdueLimits::task_deadline for this task, when set.
+                 * @param part The part of the node the task runs and its end; nothing for a whole node.
                  * @return False once close() was called, or when @p task_id is in the table.
                  */
                 [[nodiscard]] bool insert(std::uint64_t task_id, Internal::Graph::Node& node, PeerID worker,
                                           SushiRuntime::span<const BufferHandle> outputs,
                                           std::chrono::steady_clock::time_point now,
                                           std::optional<std::chrono::milliseconds> deadline =
-                                              std::nullopt);
+                                              std::nullopt,
+                                          std::optional<PartReturn> part = std::nullopt);
 
                 /**
                  * @brief Records TASK_ACCEPTED for a task.
@@ -235,6 +244,8 @@ namespace SushiRuntime
 
                     /** @brief Whether TASK_ACCEPTED arrived. */
                     bool acknowledged = false;
+                    /** @brief The part of the node the task runs; nothing for a whole node. */
+                    std::optional<PartReturn> part;
                 };
 
                 /** @brief Holds what the table notes for a worker that has a task out. */

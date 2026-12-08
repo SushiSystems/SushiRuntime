@@ -36,11 +36,13 @@
 #include <vector>
 
 #include <SushiRuntime/core/export.hpp>
+#include <SushiRuntime/core/work_sharing.hpp>
+#include <SushiRuntime/partitioning/partitioner.hpp>
+
 #include <SushiRuntime/partition_session/partitioner_factory.hpp>
 #include <SushiRuntime/partition_session/plan_source.hpp>
 #include <SushiRuntime/partition_session/profile_store.hpp>
 #include <SushiRuntime/partition_session/rebalance_decision.hpp>
-#include <SushiRuntime/partitioning/partitioner.hpp>
 
 namespace SushiRuntime
 {
@@ -58,8 +60,10 @@ namespace SushiRuntime
                 /**
                  * @brief Builds a source over profiles, which holds a model, with partitioners whose scheduler is set.
                  * @param margin How far a measured time may pass its model before a horizon acts.
+                 * @param sharing What the partitioners judge a split under.
                  */
-                LivePlanSource(std::shared_ptr<ProfileStore> profiles, PartitionerFactories partitioners, double margin);
+                LivePlanSource(std::shared_ptr<ProfileStore> profiles, PartitionerFactories partitioners, double margin,
+                               WorkSharing sharing);
 
                 /** @brief Partitions problem with the scheduler over the profiles in memory. */
                 [[nodiscard]] Result<PartitionPlan> first(PartitionProblem problem) override;
@@ -81,6 +85,9 @@ namespace SushiRuntime
 
                 /// @brief How far a measured time may pass its model before a horizon acts.
                 double margin_;
+
+                /// @brief What the partitioners judge a split under.
+                WorkSharing sharing_;
 
                 /// @brief The model the scheduler prices with.
                 std::shared_ptr<const CostModel> model_;

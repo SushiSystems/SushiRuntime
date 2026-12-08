@@ -109,6 +109,11 @@ The file tests `OffloadGate` against `InMemoryOffloadCoordinator`, the adapter b
 | `TheGateOffersNothingToAnAbortingRun` | Nothing is offered while the run is aborting. |
 | `PrepareReachesTheCoordinatorWithTheRulesItWasGiven` | `prepare` reaches an installed coordinator with the rules it was given. |
 
+
+## test_part_ledger.cpp
+
+`TakeReturnsTheRecordsInOrderAndKeepsNone`: two records come back from `take()` in the order they were
+kept, and a second `take()` returns none.
 ## test_quiescence_latch.cpp
 
 | Test | What it proves |

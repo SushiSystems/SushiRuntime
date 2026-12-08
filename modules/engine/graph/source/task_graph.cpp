@@ -32,8 +32,8 @@
 #include <optional>
 #include <string>
 #include <atomic>
+#include <utility>
 #include <vector>
-#include <unordered_map>
 #include <sycl/sycl.hpp>
 #include <SushiLog/text/text_format.hpp>
 
@@ -44,6 +44,7 @@
 #include <SushiRuntime/profile/profile.hpp>
 #include <SushiRuntime/graph/graph_log_category.hpp>
 #include <SushiRuntime/graph/task_graph.hpp>
+#include <SushiRuntime/record_blocks/record_blocks.hpp>
 #include <SushiRuntime/dependency_tracking/dependency_tracker.hpp>
 
 namespace SushiRuntime
@@ -55,37 +56,69 @@ namespace SushiRuntime
         /**
          * @brief Lock-free linked list entry for owning sushi_ptr objects.
          */
-        struct NodeEntry 
+        struct NodeEntry
         {
-            sushi_ptr<Node> node;
-            NodeEntry* next;
+            sushi_ptr<Node> node;       /**< The node the entry owns; empty once drained. */
+            NodeEntry* next = nullptr;  /**< The entry pushed before this one. */
         };
 
         /**
          * @brief Lock-free linked list entry for non-owning raw pointers (used for quick tracking).
          */
-        struct RawNodeEntry 
+        struct RawNodeEntry
         {
-            Node* node;
-            RawNodeEntry* next;
+            Node* node = nullptr;          /**< The candidate node. */
+            RawNodeEntry* next = nullptr;  /**< The entry pushed before this one. */
         };
 
         namespace
         {
+            /** @brief Pairs a node with the in-degree the cycle check has left it. */
+            using InDegreeEntry = std::pair<Node*, int32_t>;
+
             /** @brief Names @p node for an error message: its label and registration index. */
             std::string describe_node(const Node& node)
             {
                 return SushiLog::format_text("node '{}' (registration index {})",
                                              node.name(), node.registration_index);
             }
+
+            /**
+             * @brief Finds the entry of @p node by bisection.
+             * @pre entries is sorted by node address.
+             * @return The entry, or nullptr for a node outside the graph such as the sentinel.
+             */
+            InDegreeEntry* find_in_degree(std::vector<InDegreeEntry>& entries, Node* node)
+            {
+                const auto it = std::lower_bound(
+                    entries.begin(), entries.end(), node,
+                    [](const InDegreeEntry& entry, Node* key) { return entry.first < key; });
+                return it != entries.end() && it->first == node ? &*it : nullptr;
+            }
+
+            /**
+             * @brief Pushes @p entry onto the lock-free stack @p head.
+             * @tparam Entry A record with a next pointer of its own type.
+             */
+            template <typename Entry>
+            void push_entry(std::atomic<Entry*>& head, Entry* entry)
+            {
+                Entry* old_head = head.load(std::memory_order_relaxed);
+                do
+                {
+                    entry->next = old_head;
+                }
+                while (!head.compare_exchange_weak(old_head, entry, std::memory_order_release,
+                                                   std::memory_order_relaxed));
+            }
         } // namespace
 
         /**
-         * @brief Private implementation of the TaskGraph utilizing O(1) Lock-Free architecture.
+         * @brief Holds the recorded nodes, their candidate stacks and the dependency tracker of a TaskGraph.
          */
         struct TaskGraph::Impl : public RefCounted
         {
-            /** @brief Lock-free stack holding all nodes to manage their lifetime securely. */
+            /** @brief Owns every recorded node, newest first. */
             std::atomic<NodeEntry*> all_nodes{nullptr};
             
             /** @brief Lock-free stack tracking nodes that are potentially roots. */
@@ -94,53 +127,56 @@ namespace SushiRuntime
             /** @brief Lock-free stack tracking nodes that are potentially leaves. */
             std::atomic<RawNodeEntry*> potential_leaves{nullptr};
 
-            /** @brief Tracker to handle automatic dependencies seamlessly. */
+            /** @brief Orders the recorded nodes by the regions they access. */
             DependencyTracker tracker;
 
-            /**
-             * @brief Source of fresh registration indices, shared across add_* calls.
-             *
-             * add_node()/add_task()/add_native() run on the
-             * same lock-free contract as the rest of graph construction, so a plain
-             * counter would race under concurrent callers; fetch_add makes each draw
-             * atomic and distinct regardless of who is calling.
-             */
+            /** @brief Issues the registration indices, one distinct value per draw (modules/engine/graph/README.md). */
             std::atomic<std::uint32_t> registration_counter_{0};
 
             /** @brief Counts the regions of added nodes that named no base address and so created no dependency. */
             std::atomic<std::uint32_t> untracked_regions{0};
 
-            /**
-             * @brief Destroys the internal implementation.
-             *
-             * Safely cleans up remaining lock-free entries if compilation was not completed.
-             */
-            ~Impl() 
+            /** @brief Blocks the entries of all_nodes come from (docs/design/PLAN_BUILD_COST/README.md). */
+            Internal::RecordBlocks<NodeEntry> node_entries;
+
+            /** @brief Blocks the entries of the candidate stacks come from. */
+            Internal::RecordBlocks<RawNodeEntry> candidate_entries;
+
+            /** @brief Releases the nodes no compile() or take_nodes() took. */
+            ~Impl()
             {
-                // Safely clean up remaining lock-free entries in case compile() was never called.
-                NodeEntry* head = all_nodes.exchange(nullptr, std::memory_order_acquire);
-                while (head) 
-                {
-                    NodeEntry* next = head->next;
-                    delete head;
-                    head = next;
-                }
+                drop_recorded();
+            }
 
-                RawNodeEntry* pr = potential_roots.exchange(nullptr, std::memory_order_acquire);
-                while (pr) 
-                { 
-                    RawNodeEntry* next = pr->next; 
-                    delete pr; 
-                    pr = next; 
-                }
+            /**
+             * @brief Moves the recorded nodes into @p out, newest first, and empties all_nodes.
+             * @param out Receives the nodes; what it held stays in front.
+             */
+            void drain_nodes(std::vector<sushi_ptr<Node>>& out)
+            {
+                for (NodeEntry* entry = all_nodes.exchange(nullptr, std::memory_order_acquire);
+                     entry; entry = entry->next)
+                    out.push_back(std::move(entry->node));
+            }
 
-                RawNodeEntry* pl = potential_leaves.exchange(nullptr, std::memory_order_acquire);
-                while (pl) 
-                { 
-                    RawNodeEntry* next = pl->next; 
-                    delete pl; 
-                    pl = next; 
-                }
+            /** @brief Releases every recorded node and empties the three stacks. */
+            void drop_recorded() noexcept
+            {
+                for (NodeEntry* entry = all_nodes.exchange(nullptr, std::memory_order_acquire);
+                     entry; entry = entry->next)
+                    entry->node.reset();
+                potential_roots.store(nullptr, std::memory_order_relaxed);
+                potential_leaves.store(nullptr, std::memory_order_relaxed);
+            }
+
+            /**
+             * @brief Makes every entry record free again for the next recording.
+             * @pre The three stacks are empty and no thread is recording.
+             */
+            void rewind_entries() noexcept
+            {
+                node_entries.rewind();
+                candidate_entries.rewind();
             }
 
             /**
@@ -175,6 +211,20 @@ namespace SushiRuntime
             }
 
             /**
+             * @brief Orders @p node by its accesses and keeps the regions on it (modules/engine/graph/README.md).
+             * @pre The node is not yet pushed onto the tracking stacks.
+             */
+            void track_accesses(Node& node, const std::vector<BufferRegion>& read_access,
+                                const std::vector<BufferRegion>& write_access)
+            {
+                const std::size_t untracked = tracker.resolve_node(&node, read_access, write_access);
+                if (untracked != 0)
+                    untracked_regions.fetch_add(static_cast<std::uint32_t>(untracked), std::memory_order_relaxed);
+                node.io_reads_ = read_access;
+                node.io_writes_ = write_access;
+            }
+
+            /**
              * @brief Pushes a node onto the lock-free tracking stacks (modules/engine/graph/README.md).
              * @param node The node to insert.
              * @param registration Index to stamp on the node; absent draws a fresh one.
@@ -190,38 +240,17 @@ namespace SushiRuntime
 
                 Node* raw_ptr = node.get();
 
-                // 1. Push to main lifetime-management stack
-                NodeEntry* entry = new NodeEntry{std::move(node), nullptr};
-                NodeEntry* old_head = all_nodes.load(std::memory_order_relaxed);
-                do 
-                {
-                    entry->next = old_head;
-                } 
-                while (!all_nodes.compare_exchange_weak(old_head, entry, 
-                                                        std::memory_order_release, 
-                                                        std::memory_order_relaxed));
+                NodeEntry* entry = node_entries.obtain();
+                entry->node = std::move(node);
+                push_entry(all_nodes, entry);
 
-                // 2. Push to potential roots stack
-                RawNodeEntry* root_entry = new RawNodeEntry{raw_ptr, nullptr};
-                RawNodeEntry* old_root = potential_roots.load(std::memory_order_relaxed);
-                do 
-                {
-                    root_entry->next = old_root;
-                } 
-                while (!potential_roots.compare_exchange_weak(old_root, root_entry, 
-                                                              std::memory_order_release, 
-                                                              std::memory_order_relaxed));
+                RawNodeEntry* root_entry = candidate_entries.obtain();
+                root_entry->node = raw_ptr;
+                push_entry(potential_roots, root_entry);
 
-                // 3. Push to potential leaves stack
-                RawNodeEntry* leaf_entry = new RawNodeEntry{raw_ptr, nullptr};
-                RawNodeEntry* old_leaf = potential_leaves.load(std::memory_order_relaxed);
-                do 
-                {
-                    leaf_entry->next = old_leaf;
-                } 
-                while (!potential_leaves.compare_exchange_weak(old_leaf, leaf_entry, 
-                                                               std::memory_order_release, 
-                                                               std::memory_order_relaxed));
+                RawNodeEntry* leaf_entry = candidate_entries.obtain();
+                leaf_entry->node = raw_ptr;
+                push_entry(potential_leaves, leaf_entry);
 
                 return *raw_ptr;
             }
@@ -230,7 +259,7 @@ namespace SushiRuntime
         /** @brief Creates an empty task graph. */
         TaskGraph::TaskGraph() : impl_(make_sushi<Impl>())
         {
-            SR_LOG_DEBUG(K_GRAPH_LOG_CATEGORY, "Lock-Free O(1) TaskGraph initialized.");
+            SR_LOG_DEBUG(K_GRAPH_LOG_CATEGORY, "Task graph created.");
         }
 
         /**
@@ -256,7 +285,6 @@ namespace SushiRuntime
 
             SR_LOG_TRACE(K_GRAPH_LOG_CATEGORY, "Node added with {} manual dependencies.", dependencies.size());
 
-            // O(1) Lock-Free insertion
             return impl_->push_node_lock_free(std::move(node), registration);
         }
 
@@ -295,30 +323,10 @@ namespace SushiRuntime
             node->sycl_deps = dependencies;
             node->bindings_ = std::move(bindings);
 
-            // Resolve USM dependencies for reads and writes
-            for (const auto& r : read_access)
-            {
-                if (r.valid())
-                    impl_->tracker.resolve(node.get(), r, false);
-                else
-                    impl_->untracked_regions.fetch_add(1, std::memory_order_relaxed);
-            }
-
-            for (const auto& w : write_access)
-            {
-                if (w.valid())
-                    impl_->tracker.resolve(node.get(), w, true);
-                else
-                    impl_->untracked_regions.fetch_add(1, std::memory_order_relaxed);
-            }
-
-            // The regions stay on the node for queue routing (modules/engine/graph/README.md).
-            node->io_reads_  = read_access;
-            node->io_writes_ = write_access;
+            impl_->track_accesses(*node, read_access, write_access);
 
             SR_LOG_TRACE(K_GRAPH_LOG_CATEGORY, "Node added with automatic dependency tracking (R: {}, W: {}).", read_access.size(), write_access.size());
 
-            // O(1) Lock-Free insertion
             return impl_->push_node_lock_free(std::move(node), registration);
         }
 
@@ -360,7 +368,7 @@ namespace SushiRuntime
             // A task with no executable work is the only defect (modules/engine/graph/README.md).
             if (!has_device_work && !has_host_work)
             {
-                SR_LOG_WARN(K_GRAPH_LOG_CATEGORY, "Semantic task '{}' has neither device work nor host fallback — "
+                SR_LOG_WARN(K_GRAPH_LOG_CATEGORY, "Semantic task '{}' has neither device work nor host fallback; "
                             "it will be a no-op.",
                             metadata.name);
             }
@@ -371,32 +379,12 @@ namespace SushiRuntime
                              metadata.name);
             }
             
-            // Resolve USM dependencies utilizing Lock-Free Access History
-            for (const auto& r : read_access)
-            {
-                if (r.valid())
-                    impl_->tracker.resolve(node.get(), r, false);
-                else
-                    impl_->untracked_regions.fetch_add(1, std::memory_order_relaxed);
-            }
-
-            for (const auto& w : write_access)
-            {
-                if (w.valid())
-                    impl_->tracker.resolve(node.get(), w, true);
-                else
-                    impl_->untracked_regions.fetch_add(1, std::memory_order_relaxed);
-            }
-
-            // The regions stay on the node for queue routing (modules/engine/graph/README.md).
-            node->io_reads_  = read_access;
-            node->io_writes_ = write_access;
+            impl_->track_accesses(*node, read_access, write_access);
 
             SR_LOG_TRACE(K_GRAPH_LOG_CATEGORY, "Semantic Node '{}' (Type: {}) added (R: {}, W: {}).",
                          metadata.name, static_cast<int>(metadata.task_type), 
                          read_access.size(), write_access.size());
             
-            // O(1) Lock-Free insertion
             return impl_->push_node_lock_free(std::move(node), registration);
         }
 
@@ -481,25 +469,7 @@ namespace SushiRuntime
             node->mode                 = SushiRuntime::Internal::Scheduler::Task::ExecutionMode::Host;
             node->sycl_deps            = dependencies;
 
-            for (const auto& r : read_access)
-            {
-                if (r.valid())
-                    impl_->tracker.resolve(node.get(), r, false);
-                else
-                    impl_->untracked_regions.fetch_add(1, std::memory_order_relaxed);
-            }
-
-            for (const auto& w : write_access)
-            {
-                if (w.valid())
-                    impl_->tracker.resolve(node.get(), w, true);
-                else
-                    impl_->untracked_regions.fetch_add(1, std::memory_order_relaxed);
-            }
-
-            // The regions stay on the node for dependency identity (modules/engine/graph/README.md).
-            node->io_reads_  = read_access;
-            node->io_writes_ = write_access;
+            impl_->track_accesses(*node, read_access, write_access);
 
             SR_LOG_TRACE(K_GRAPH_LOG_CATEGORY, "Native CPU node added (R: {}, W: {}).",
                          read_access.size(), write_access.size());
@@ -541,52 +511,33 @@ namespace SushiRuntime
                 return impl_->finish_compile(std::move(graph), std::move(sentinel), collector);
             }
 
-            // Acquire the entire lifetime stack atomically
-            NodeEntry* head = impl_->all_nodes.exchange(nullptr, std::memory_order_acquire);
-            if (!head)
-            {
-                return graph; // Empty graph
-            }
+            impl_->drain_nodes(graph.all_nodes);
+            if (graph.all_nodes.empty())
+                return graph;
 
             auto sentinel = make_sushi<Node>();
 
-            // Transfer node ownership to CompiledGraph securely
-            while (head)
-            {
-                graph.all_nodes.push_back(std::move(head->node));
-                NodeEntry* next = head->next;
-                delete head;
-                head = next;
-            }
-
             // 1. Resolve true Root nodes from the potential candidates
-            RawNodeEntry* p_root = impl_->potential_roots.exchange(nullptr, std::memory_order_acquire);
-            while (p_root) 
+            for (RawNodeEntry* p_root = impl_->potential_roots.exchange(nullptr, std::memory_order_acquire);
+                 p_root; p_root = p_root->next)
             {
-                if (p_root->node->in_degree.load(std::memory_order_relaxed) == 0) 
+                if (p_root->node->in_degree.load(std::memory_order_relaxed) == 0)
                     graph.roots.push_back(p_root->node);
-                
-                RawNodeEntry* next = p_root->next;
-                delete p_root;
-                p_root = next;
             }
 
             // 2. Resolve true Leaf nodes and link them to the Sentinel
-            RawNodeEntry* p_leaf = impl_->potential_leaves.exchange(nullptr, std::memory_order_acquire);
-            while (p_leaf) 
+            for (RawNodeEntry* p_leaf = impl_->potential_leaves.exchange(nullptr, std::memory_order_acquire);
+                 p_leaf; p_leaf = p_leaf->next)
             {
                 // A node is a true leaf only if it has zero outgoing edges (no successors)
-                bool is_leaf = (p_leaf->node->inline_successor_count.load(std::memory_order_relaxed) == 0) &&
-                               (p_leaf->node->successor_list.load(std::memory_order_relaxed) == nullptr);
-                               
-                if (is_leaf) 
+                const bool is_leaf =
+                    (p_leaf->node->inline_successor_count.load(std::memory_order_relaxed) == 0) &&
+                    (p_leaf->node->successor_list.load(std::memory_order_relaxed) == nullptr);
+                if (is_leaf)
                     impl_->tracker.add_dependency(p_leaf->node, sentinel.get());
-
-                RawNodeEntry* next = p_leaf->next;
-                delete p_leaf;
-                p_leaf = next;
             }
 
+            impl_->rewind_entries();
             return impl_->finish_compile(std::move(graph), std::move(sentinel), collector);
         }
 
@@ -612,22 +563,25 @@ namespace SushiRuntime
                 return make_error(Error{ErrorCode::InvalidGraph, message});
             }
 
-            // A root set does not rule out a disjoint cycle (modules/engine/graph/README.md).
+            // A root set does not rule out a disjoint cycle, unless every node is a root (modules/engine/graph/README.md).
+            if (graph.roots.size() != graph.all_nodes.size())
             {
-                std::unordered_map<Node*, int32_t> shadow_indeg;
+                std::vector<InDegreeEntry> shadow_indeg;
                 shadow_indeg.reserve(graph.all_nodes.size());
                 for (auto& n : graph.all_nodes)
-                    shadow_indeg.emplace(n.get(),
+                    shadow_indeg.emplace_back(n.get(),
                         n->in_degree.load(std::memory_order_relaxed));
+                std::sort(shadow_indeg.begin(), shadow_indeg.end(),
+                          [](const InDegreeEntry& a, const InDegreeEntry& b) { return a.first < b.first; });
 
                 std::vector<Node*> ready(graph.roots.begin(), graph.roots.end());
                 size_t drained = 0;
 
                 auto relax_successor = [&](Node* succ)
                 {
-                    auto it = shadow_indeg.find(succ);
-                    if (it == shadow_indeg.end()) return;   // sentinel / external
-                    if (--(it->second) == 0)
+                    InDegreeEntry* entry = find_in_degree(shadow_indeg, succ);
+                    if (!entry) return;   // sentinel / external
+                    if (--(entry->second) == 0)
                         ready.push_back(succ);
                 };
 
@@ -656,7 +610,8 @@ namespace SushiRuntime
                     // Walked in all_nodes order, so one graph always names the same node.
                     const auto undrained = std::find_if(
                         graph.all_nodes.begin(), graph.all_nodes.end(),
-                        [&](const sushi_ptr<Node>& n) { return shadow_indeg[n.get()] > 0; });
+                        [&](const sushi_ptr<Node>& n)
+                        { return find_in_degree(shadow_indeg, n.get())->second > 0; });
                     const std::string message = SushiLog::format_text(
                         "TaskGraph::compile(): {} of {} nodes sit in or behind a dependency cycle "
                         "and would never run, for example {}. Remove the cycle.",
@@ -664,13 +619,13 @@ namespace SushiRuntime
                         undrained != graph.all_nodes.end() ? describe_node(**undrained)
                                                            : std::string("an unidentified node"));
                     SR_LOG_ERROR(K_GRAPH_LOG_CATEGORY, "{}", message);
-                    tracker.reset(); // same UAF-avoidance as the no-roots path
+                    tracker.reset();
                     return make_error(Error{ErrorCode::InvalidGraph, message});
                 }
             }
 
             graph.sentinel = std::move(sentinel);
-            tracker.reset(); // Safely clear the lock-free history
+            tracker.reset();
 
             SR_VALUE(collector, "graph.nodes", "nodes", static_cast<double>(graph.all_nodes.size()));
             SR_VALUE(collector, "graph.roots", "nodes", static_cast<double>(graph.roots.size()));
@@ -693,28 +648,38 @@ namespace SushiRuntime
         std::vector<sushi_ptr<Node>> TaskGraph::take_nodes()
         {
             std::vector<sushi_ptr<Node>> out;
-
-            NodeEntry* head = impl_->all_nodes.exchange(nullptr, std::memory_order_acquire);
-            while (head)
-            {
-                out.push_back(std::move(head->node));
-                NodeEntry* next = head->next;
-                delete head;
-                head = next;
-            }
+            impl_->drain_nodes(out);
 
             // The candidate stacks and history matter only to compile() (modules/engine/graph/README.md).
-            RawNodeEntry* pr = impl_->potential_roots.exchange(nullptr, std::memory_order_acquire);
-            while (pr) { RawNodeEntry* n = pr->next; delete pr; pr = n; }
-
-            RawNodeEntry* pl = impl_->potential_leaves.exchange(nullptr, std::memory_order_acquire);
-            while (pl) { RawNodeEntry* n = pl->next; delete pl; pl = n; }
-
+            impl_->potential_roots.store(nullptr, std::memory_order_relaxed);
+            impl_->potential_leaves.store(nullptr, std::memory_order_relaxed);
+            impl_->rewind_entries();
             impl_->tracker.reset();
 
             // The LIFO drain is reversed to restore insertion order (modules/engine/graph/README.md).
             std::reverse(out.begin(), out.end());
             return out;
+        }
+
+        /**
+         * @brief Drops what a build left and makes the graph behave as a new one.
+         */
+        void TaskGraph::restart()
+        {
+            impl_->tracker.reset();
+            impl_->drop_recorded();
+            impl_->rewind_entries();
+            impl_->registration_counter_.store(0, std::memory_order_relaxed);
+            impl_->untracked_regions.store(0, std::memory_order_relaxed);
+        }
+
+        /**
+         * @brief Returns how many record blocks the graph has allocated in its lifetime.
+         */
+        std::size_t TaskGraph::record_blocks_allocated() const noexcept
+        {
+            return impl_->node_entries.block_count()
+                   + impl_->candidate_entries.block_count();
         }
 
     } // namespace Graph
