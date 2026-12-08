@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 2026-12-08 — deps: Pinned SushiLog v0.5.3, which adds `shut_down_logging()` (`cli/sushistack.deps.toml`).
 - 2026-12-07 — api: Added `AdvancedControls::device_of`, the device whose plain, in-order or profiling queue a task body was given (`advanced_controls.hpp`).
 - 2026-12-07 — machine: Replaced the slice, regions and combine callables of `NodeSplit` with data: range maps per operand, an operation, parameter words, a grain, a cost and a join (B-65, `node_split.hpp`, `RangeMap`).
 - 2026-12-07 — machine: Added `BoundedBandMap`, a band whose last part stops at the operand's end, and `K_MAX_SPLIT_PARAMETERS`, 32 words, the cap of a split's parameters (B-65, `bounded_band_map.hpp`).

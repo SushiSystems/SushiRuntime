@@ -72,8 +72,8 @@ cli = "sr"
 # SushiLog, the one logger of the process. sushicore builds its package, or reuses a built one,
 # at this tag and the CLI hands the package to CMake as SushiLog_DIR.
 [sushisystems.sushilog]
-version = "v0.5.2"
-commit  = "79128e8ceea0a81751fa19801e0b1130e94d8659"
+version = "v0.5.3"
+commit  = "473a594bffeeaac5fdceff2bfc8deb515b3126d2"
 
 # SushiProfiler, the stack's profiler. sushicore resolves it the same way and the CLI hands the
 # package to CMake as SushiProfiler_DIR.
