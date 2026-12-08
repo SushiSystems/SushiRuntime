@@ -452,6 +452,10 @@ class Medium_InteropBorrowHostUSM : public Medium_InteropBorrow
 TEST_F(Medium_InteropBorrowHostUSM, AMismatchedResidencyIsRefusedWithBothNames)
 {
     sycl::queue& device_queue = runtime().advanced().queue(DeviceIndex{0});
+#if defined(__ACPP__) || defined(__HIPSYCL__)
+    if (device_queue.get_device().is_cpu())
+        GTEST_SKIP() << "AdaptiveCpp's host backend names every allocation host USM";
+#endif
     std::uint32_t* memory = sycl::malloc_host<std::uint32_t>(4, device_queue);
     ASSERT_NE(memory, nullptr);
     const LivenessToken owner = make_liveness();

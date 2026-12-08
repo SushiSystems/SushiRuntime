@@ -120,19 +120,27 @@ namespace
             }
 
             /** @brief Returns once the gate is open; the size's timeout ends a test that never opens it. */
-            void pass() const noexcept
+            void pass() noexcept
             {
+                reached_.store(true, std::memory_order_release);
                 while (!open_.load(std::memory_order_acquire))
                     std::this_thread::yield();
             }
 
+            /** @brief Returns whether a step has reached the gate. */
+            [[nodiscard]] bool is_reached() const noexcept
+            {
+                return reached_.load(std::memory_order_acquire);
+            }
+
         private:
-            std::atomic<bool> open_{false}; /**< Whether the gate is open. */
+            std::atomic<bool> open_{false};    /**< Whether the gate is open. */
+            std::atomic<bool> reached_{false}; /**< Whether a step has reached the gate. */
     };
 
     /** @brief Submits a host step that passes the gate and then calls done, and returns its event. */
     template <typename Done>
-    sycl::event gated_step(sycl::queue& queue, span<const sycl::event> dependencies, const Gate& gate, Done done)
+    sycl::event gated_step(sycl::queue& queue, span<const sycl::event> dependencies, Gate& gate, Done done)
     {
         const std::vector<sycl::event> after(dependencies.begin(), dependencies.end());
         return queue.submit([&](sycl::handler& handler)
@@ -173,6 +181,13 @@ namespace
             void wait_for(std::size_t count)
             {
                 while (entries().size() < count)
+                    std::this_thread::yield();
+            }
+
+            /** @brief Returns once the log holds @p count entries or @p gate is reached. */
+            void wait_for(std::size_t count, const Gate& gate)
+            {
+                while (entries().size() < count && !gate.is_reached())
                     std::this_thread::yield();
             }
 
@@ -390,10 +405,10 @@ namespace
                                           span<const sycl::event>(), nullptr, kernels, queue_of)
                                .value();
 
-        // Host steps may share one thread in submit order, so the part held is the last submitted.
+        // Host steps may share one thread, so the held part may stop the others behind it.
         gates[0].open();
         gates[1].open();
-        log.wait_for(2);
+        log.wait_for(2, gates[2]);
         const bool completed_with_a_part_held = has_completed(done);
         gates[2].open();
         done.wait();
