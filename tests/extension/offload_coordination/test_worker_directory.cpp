@@ -37,6 +37,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -179,8 +180,8 @@ namespace WorkerDirectoryTests
             return hello;
         }
 
-        /** @brief Returns the HELLO of the machine "gpu-box" with one label and one GPU. */
-        Wire::HelloMessage gpu_box_hello(PeerID peer, const std::string& zone)
+        /** @brief Returns the HELLO of the machine "gpu-box" with one label and one GPU; @p zone outlives it. */
+        Wire::HelloMessage gpu_box_hello(PeerID peer, std::string_view zone)
         {
             Wire::HelloMessage hello = hello_with(worker_nonce_of(peer));
             hello.node_name = "gpu-box";
