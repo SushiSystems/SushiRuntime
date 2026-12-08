@@ -38,6 +38,7 @@
 #include <SushiRuntime/core/error.hpp>
 #include <SushiRuntime/core/result.hpp>
 #include <SushiRuntime/core/sushi_ptr.hpp>
+#include <SushiRuntime/sycl/sycl_compat.hpp>
 #include <SushiRuntime/task/dispatch_events.hpp>
 #include <SushiRuntime/task/node.hpp>
 #include <SushiRuntime/task/small_event_vector.hpp>
@@ -240,7 +241,7 @@ TEST_F(Medium_TaskSubmission, AKernelTaskWaitsForTheEventItWasReleasedAfter)
     std::shared_future<void> gate_opened = open_gate.get_future().share();
     const sycl::event gate = queue().submit([gate_opened](sycl::handler& h)
     {
-        h.host_task([gate_opened]() { gate_opened.wait(); });
+        Detail::enqueue_host_task(h, [gate_opened]() { gate_opened.wait(); });
     });
     BodyLog log;
     const sushi_ptr<Node> task = kernel_node(log);
