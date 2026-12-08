@@ -102,11 +102,16 @@ namespace
                 return queue.submit([&](sycl::handler& handler)
                 {
                     handler.depends_on(events);
-                    handler.host_task([shared]
+                    const auto hold = [shared]
                     {
                         static_cast<void>(shared->released.wait_for(K_HELD_OPEN));
                         shared->first_ended.store(true);
-                    });
+                    };
+#if defined(__ACPP__) || defined(__HIPSYCL__)
+                    handler.AdaptiveCpp_enqueue_custom_operation([hold](auto&&) { hold(); });
+#else
+                    handler.host_task(hold);
+#endif
                 });
             }, options);
         graph.recorder().task(Access(Reads(words), Writes()),
@@ -119,7 +124,11 @@ namespace
                 return queue.submit([&](sycl::handler& handler)
                 {
                     handler.depends_on(events);
+#if defined(__ACPP__) || defined(__HIPSYCL__)
+                    handler.AdaptiveCpp_enqueue_custom_operation([](auto&&) {});
+#else
                     handler.host_task([] {});
+#endif
                 });
             }, options);
 
