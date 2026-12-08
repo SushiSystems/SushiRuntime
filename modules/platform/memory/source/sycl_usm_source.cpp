@@ -149,6 +149,11 @@ namespace SushiRuntime
         std::optional<USMKind> SYCLUSMSource::kind_of(const void* address, std::size_t device_index) const
         {
             sycl::usm::alloc kind = sycl::usm::alloc::unknown;
+#if defined(__ACPP__) || defined(__HIPSYCL__)
+            // AdaptiveCpp's host backend names every allocation host USM, so its answer tells nothing.
+            if (queue_at(device_index).get_device().is_cpu())
+                return std::nullopt;
+#endif
             try
             {
                 kind = sycl::get_pointer_type(address, queue_at(device_index).get_context());
