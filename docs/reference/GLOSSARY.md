@@ -11,6 +11,13 @@ The words this repository's documents use. A term defined in code names the head
 | Internal module | A module marked `INTERNAL`: its headers are not installed and its names are in `SushiRuntime::Internal::<Module>` |
 | Rule | What one recording verb adds to a graph: one node, or the nodes an extension records together |
 | Refusal | The `Error` a recorder keeps when it refuses a recording; `refusal()` reads it and the next run returns it |
+| Work sharing | Running one node in parts on several devices; `Runtime::set_work_sharing` turns it on, sizing the parts by time or by energy |
+| Split | What a node states so it can run in parts: `NodeSplit`, with a range map per operand, an operation, parameter words, a grain, a cost and a join |
+| Part | One sub-range `[first, last)` of a split node's extent, run on one executor by its `PartRunner` |
+| Grain | The step a split's parts are cut on; every part's range is a multiple of it |
+| Fold node | The node a `Fold` split adds after its parts, on the join device, which combines their partials |
+| Join device | The device whose instance holds a split node's output; the fold or the join runs there |
+| Landing | Where a part's output lands: an `OutputLanding` writes a remote part's declared byte runs into the join device's instance |
 | Task | One unit of work in a graph. It declares the memory it reads and writes; the runtime derives the order |
 | Node | A task as the engine's graph stores it, with its successors and in-degree (`task/node.hpp`, internal) |
 | Hazard | A pair of accesses to the same memory that fixes an order between two tasks: read-after-write (RAW), write-after-read (WAR) or write-after-write (WAW) |

@@ -13,9 +13,13 @@ of those kernels and every buffer it touches is shared, the master can send the 
 worker: the worker pulls the input bytes, runs its own copy of the kernel and streams the output
 bytes back into the master's buffers. Your program reads the result where it always did.
 
-Compiled code does not cross the network. A task carries an `OperationID`, which is a hash of
-the operation's name, its name and parameters, and buffer handles (an id, a version and a size). The worker must therefore have
-been built with a kernel registered under the same name.
+Compiled code does not cross the network. A task carries an `OperationID`, the hash of the
+operation's name, its parameters and its buffer handles (an id, a version and a size). The worker
+must therefore have been built with a kernel registered under the same name.
+
+A node that states a split can also run in parts across the devices when work sharing is on. A
+part placed on a worker's device is sent the same way: the task carries the part's range and the
+byte runs it writes, and the worker writes only those runs back into the master's buffers.
 
 Every task keeps a local fallback: the kernel given to the verb that recorded it. A task the
 master does not send, or takes back, runs on the master, so a cluster that is down costs time

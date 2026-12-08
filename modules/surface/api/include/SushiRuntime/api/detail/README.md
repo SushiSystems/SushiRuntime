@@ -726,7 +726,7 @@ Recorder::record() asks it before it touches the recorder, so a refused node lea
 
 split_refusal() returns an `InvalidArgument` error for a `NodeOptions::split` that names no
 operation, writes no operand (the runtime then cannot tell which bytes a part writes), has a grain
-of 0, folds with no fold operation or carries more than `K_MAX_NODE_PARAMETERS` parameters. It
+of 0, folds with no fold operation or carries more than `K_MAX_SPLIT_PARAMETERS` (32) parameter words. It
 also refuses a split whose operand map would give a part of `[0, extent)` bytes past 2^64, or
 whose `PartCost` over the whole extent, the costliest part, passes 2^64; `RangeMap::fits()` and
 `PartCost::fits()` answer both. split_fault() gives the sentence. Recorder::record() asks it with parameters_refusal(), so a

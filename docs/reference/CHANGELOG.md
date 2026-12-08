@@ -24,14 +24,13 @@
 - 2026-12-07 — dependency_tracking: Exported `AccessIndex` from the library (`access_index.hpp`).
 - 2026-12-07 — record_blocks: Added `RecordBlocks`, which hands out the recording entries from blocks a graph rewinds instead of freeing (B-65, `record_blocks.hpp`).
 - 2026-12-07 — graph: Added `TaskGraph::restart()`, which a plan cache calls in place of building a new graph, and skipped the cycle check of a graph of roots (B-65, `task_graph.hpp`).
-- 2026-12-07 — graph: Added `benchmark_plan_cycle`, which times the rerun, rebuild and tiles cycles of 1, 16 and 256 nodes (B-65, `benchmark_plan_cycle.cpp`).
+- 2026-12-07 — graph: Added `benchmark_plan_cycle`, which times the rerun, rebuild and tiles cycles of 1, 16 and 256 nodes (B-65, `tests/surface/api/graph/benchmark_plan_cycle.cpp`).
 - 2026-12-07 — test_runner: Called `SushiLog::shut_down_logging()` last in the test main (`test_main.cpp`).
 - 2026-12-06 — api: Moved `DeviceIndex` out of `buffer_storage.hpp` into `device_index.hpp`, which `sushiruntime.hpp` lists (`device_index.hpp`).
 - 2026-12-06 — api: Added `sushiruntime_testing.hpp`, the umbrella for a consumer's test stand-ins (`recording_allocation_owner.hpp`).
 - 2026-12-06 — api: Enforced the umbrella-header rule: 105 tests include the headers that declare their names, `sushiruntime.hpp` lists 46 headers, and `compile_sushiruntime.cpp` checks it (`tools/settings.py`).
 - 2026-12-06 — cli: Made sr build clean a tree whose packages moved to other digests before it compiles, so no object keeps old headers; needs sushicore 0.22.0 (`cli/sushiruntime/services/library_packages.py`).
 - 2026-12-05 — api: Added `NodeOptions::orders_after_dependencies`, off by default; the scheduler launches a task that set it while its last predecessor still runs, handed that predecessor's event (B-213, `submit_release.hpp`).
-
 - 2026-12-02 — build: Asked the installed sushicore package for its cmake folder when the configure did not pass it, so a configure from a preset finds the test support module without the CLI (`cmake/SushiRuntimeTests.cmake`).
 - 2026-12-02 — repository_hygiene: Added `.clang-format` and `.editorconfig` (B-54).
 - 2026-12-01 — cli: Required SushiCore 0.21.1 and Python 3.11, and dropped `tomli`; the tooling version in `tools/settings.py` matches the pin (`pyproject.toml`).

@@ -54,6 +54,8 @@ fields it stores behind `OffloadState::payload`.
 | `part_record.hpp` | `Internal::Graph::PartRecord`: the device, operation kind, operations and submit, start and end times of one part, the record a profiled run keeps per part |
 | `split_dispatch.hpp` | `Internal::Graph::SplitDispatchPart`, `Internal::Graph::SubmittedPart`, `Internal::Graph::PartSubmissions` and `Internal::Graph::dispatch_split` (defined in `modules/engine/task/source/split_dispatch.cpp`): hand a split node's parts, then its join, to a `PartRunner` and return the node's one event; a part on an executor the runner does not reach is refused before any part is submitted |
 | `part_runner.hpp` | `Internal::Graph::PartOrder` and `Internal::Graph::PartRunner`, the port that runs one command of a split node (a part, the fold or the join) on its `PartExecutor`; `dispatch_split()` reaches an executor only through it |
+| `routed_part_runner.hpp` | `Internal::Graph::RoutedPartRunner`, the `PartRunner` that hands a command on a `LocalQueue` to the local runner and one on a `WorkerDevice` to the remote runner, and the join to the local runner |
+| `remote_part_runner.hpp` | `Internal::Graph::RemotePartRunner`, the `PartRunner` of workers' devices, which an extension installs |
 | `queue_part_runner.hpp` | `Internal::Graph::QueuePartRunner` (defined in `modules/engine/task/source/queue_part_runner.cpp`), the `PartRunner` of this machine: it submits through a `PartKernels` on the `LocalQueue`'s queue with the node's pointers bound there, and refuses a `WorkerDevice` with `InvalidArgument` |
 | `kernel_pointers.hpp` | `Internal::Graph::KernelAddressing`, `Internal::Graph::KernelPointerSlot`, `Internal::Graph::home_is_host_visible`, `Internal::Graph::make_kernel_pointer_slot`, `Internal::Graph::KernelPointers` and `Internal::Graph::KernelPointerScope` (defined in `modules/engine/task/source/kernel_pointers.cpp`): whether a node may leave its home device, and the pointers a node's kernel receives, bound on the node's device at each dispatch; `KernelPointers::size()` and `handle_of()` name the buffer at each operand position, which a split's `OperandMap` counts. The header names `handle` types only: a slot is made from a `HandleHomeReader`, and the bound table is read through `BoundOperands` |
 | `placement_memory.hpp` | `Internal::Graph::PlacementMemory`, the memory facts `placement_of()` and the chain classifier read: the device of a handle's buffer, the device count, the shared contexts and whether a handle's home is host visible |
@@ -153,8 +155,9 @@ the fold alone over `[0, extent)` on the one entry's device, after the node's in
 
 It returns the node's one completion event:
 
-- `JoinKind::None` has no join: the event is the one part's event, or, for several parts, a no-op
-  host step on the first part's queue that depends on every part's event. Successors wait on it, so
+- `JoinKind::None` has no join: the event is the one part's event, or, for several parts, a barrier
+  on the join queue over every part's event when every part ran in that queue's context, and a
+  no-op host step that depends on them otherwise. Successors wait on it, so
   they wait on every part and on nothing else on those queues.
 - `JoinKind::Fold` submits the fold operation once, on the first part's device, after every part's
   event, with the part `[0, extent)` (index 0, count 1), the split's parameters and the node's operands
@@ -162,8 +165,10 @@ It returns the node's one completion event:
 
 The first part is the one with the lowest range, so the fold runs on that part's device.
 `dispatch_split()` hands every part, the fold and the join to the `PartRunner` it is given and
-learns nothing about machines. The scheduler gives it a `QueuePartRunner`, so a part placed on a
-worker's device is refused today; no runner for a worker's device exists yet.
+learns nothing about machines. The scheduler gives it a `RoutedPartRunner` over a `QueuePartRunner`
+and the `RemotePartRunner` an extension installs: a part on a `LocalQueue` runs here, a part on a
+`WorkerDevice` goes to the remote runner (`WorkerPartRunner` of `offload_coordination`), and with no
+remote runner such a part is refused.
 
 #### How the partials reach the fold
 
