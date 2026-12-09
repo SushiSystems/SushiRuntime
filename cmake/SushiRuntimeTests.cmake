@@ -69,6 +69,9 @@ if(SR_SYCL_TOOLCHAIN STREQUAL "adaptivecpp")
         Medium_PlacementScopeDevice.AKindOrMemoryNoDeviceHasIsAbsent
         Medium_RuntimeSession.ResolvesEverySubmitThreadToAnEnclosingZone
         Medium_InteropBorrow.ARangeCopyReachesBorrowedMemoryTheRuntimeDidNotAllocate
+        # B-211: a held host step on the part queue stops the split behind it.
+        Medium_SplitDispatch.ANoneJoinEventWaitsOnEveryPart
+        Medium_SplitDispatch.TheNodeEventDoesNotWaitOnUnrelatedWorkOnThePartsQueue
         # KI-45 to KI-48 in docs/backlog/CORRECTNESS.md, fixed by RW-173.
         Medium_SYCLUSMSource/USMSourceContract/0.AnAllocationReportsItsKindAndForeignMemoryNone
         Medium_MemoryExchangeImport.AnImportWithNoKindIsRefused
