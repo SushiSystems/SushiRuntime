@@ -58,6 +58,8 @@ set(SR_QUARANTINED_TESTS
     Medium_LateBindingsDeathTest.ASlotTheHostCannotReadStopsTheCallThatNamesIt/*
     # KI-40: failed once under an 8-job medium run.
     Medium_RuntimeSession.ResolvesEverySubmitThreadToAnEnclosingZone
+    # B-223: lost a span once on the oneAPI job.
+    Medium_RuntimeSession.ARunAsyncStepWaitedForLateStillLandsInItsPeriod
 )
 # The tests AdaptiveCpp's CPU backend fails, KI-18 to KI-22 in docs/backlog/CORRECTNESS.md.
 if(SR_SYCL_TOOLCHAIN STREQUAL "adaptivecpp")
