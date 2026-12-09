@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## v0.8.0 — 2026-12-09
+
+- 2026-12-09 — scheduler: Let one poller take a split node's submitted parts, so two pollers of one node no longer race on them (B-65, `event_polling.cpp`).
+- 2026-12-09 — memory: Gave no USM kind when a CPU device under AdaptiveCpp answers host USM, since that backend names shared USM so too (B-193, `sycl_usm_source.cpp`).
 - 2026-12-08 — deps: Pinned SushiLog v0.5.3, which adds `shut_down_logging()` (`cli/sushistack.deps.toml`).
 - 2026-12-07 — api: Added `AdvancedControls::device_of`, the device whose plain, in-order or profiling queue a task body was given (`advanced_controls.hpp`).
 - 2026-12-07 — machine: Replaced the slice, regions and combine callables of `NodeSplit` with data: range maps per operand, an operation, parameter words, a grain, a cost and a join (B-65, `node_split.hpp`, `RangeMap`).
@@ -40,8 +44,3 @@
 - 2026-11-25 — general: Fault a host dereference of Device memory on the host backend (RW-175).
 - 2026-11-25 — api: Added RuntimeConfig::guard_device_memory and HostRuntimeConfig::guard_device_memory, off by default; Runtime::create() refuses it over a non-CPU device (RW-175, `runtime_config.hpp`).
 - 2026-11-25 — scheduler: Released a kernel whose last outstanding predecessor was just submitted on the same device at that submit, to wait for it on the device (RW-176, `submit_release.hpp`).
-
-## v0.7.2 — 2026-11-24
-
-- 2026-11-23 — tests: The worker-agent rig waits for the HELLO of the new connection, which a worker that reconnects on its own can send before the rig counts; the pull test leaves quarantine (RW-174, KI-50, `test_worker_agent.cpp`).
-- 2026-11-24 — cli: Required SushiCore 0.17.1 with no upper bound and pinned SushiLog and SushiProfiler 0.5.2, which install beside it (`pyproject.toml`, `sushistack.deps.toml`).

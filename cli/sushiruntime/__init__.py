@@ -4,4 +4,4 @@
 # Licensed under the Apache License 2.0. See LICENSE.
 """SushiRuntime developer CLI package."""
 
-__version__ = "0.7.2"
+__version__ = "0.8.0"
