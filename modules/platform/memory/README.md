@@ -274,7 +274,8 @@ answers four questions: how many devices there are, whether two of them share on
 context, a device's name for a log line, and `kind_of()`, the kind of USM an address is on a
 device, or nothing for memory the source does not know. `copy()` moves bytes on a device's memory
 engine and returns when they have arrived. The SYCL source answers `kind_of()` with
-`sycl::get_pointer_type` in the device's context; the host source keeps the range and kind of each
+`sycl::get_pointer_type` in the device's context, and with nothing when a CPU device under
+AdaptiveCpp answers host USM, since that backend names shared USM so too; the host source keeps the range and kind of each
 live allocation to answer it, and a zero-byte allocation answers for its own address only. `USMAllocator::kind_of()` forwards the question. The three adapters
 pass `USMSourceContract` (`tests/support/usm_source_contract.hpp`): `Small_HostUSMSource`,
 `Small_GuardedUSMSource` and `Medium_SYCLUSMSource`. The adapter classes live in their source files; a caller makes one through

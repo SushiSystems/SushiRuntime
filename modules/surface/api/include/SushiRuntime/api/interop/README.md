@@ -75,8 +75,7 @@ the kind of the address on the stated device (`USMAllocator::kind_of()`, see
 `modules/platform/memory/README.md`): on a device runtime that is `sycl::get_pointer_type` in the
 device's context, on a host runtime the source's record of its own allocations. Host USM is
 `Residency::Host`, shared USM is `Residency::Shared` and device USM is `Residency::Device`; a stated
-residency that differs is refused with `InvalidArgument`, and the message names both. Under AdaptiveCpp a
-CPU device names shared USM host USM, so there host memory stated as `Residency::Shared` passes. Memory the
+residency that differs is refused with `InvalidArgument`, and the message names both. Memory the
 source does not know, such as a `std::vector` or memory of another context, keeps the stated
 residency unchecked.
 

@@ -157,6 +157,11 @@ namespace SushiRuntime
             {
                 return std::nullopt;
             }
+#if defined(__ACPP__) || defined(__HIPSYCL__)
+            // AdaptiveCpp's host backend names shared USM host USM, so a host answer there is no answer.
+            if (kind == sycl::usm::alloc::host && queue_at(device_index).get_device().is_cpu())
+                return std::nullopt;
+#endif
             switch (kind)
             {
                 case sycl::usm::alloc::host:   return USMKind::Host;

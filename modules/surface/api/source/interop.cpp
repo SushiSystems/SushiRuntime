@@ -110,12 +110,6 @@ namespace SushiRuntime
         if (!kind || residency_of(*kind) == stated)
             return {};
         const Residency actual = residency_of(*kind);
-#if defined(__ACPP__) || defined(__HIPSYCL__)
-        // AdaptiveCpp's host backend names shared USM host USM, so the two cannot be told apart.
-        if (actual == Residency::Host && stated == Residency::Shared &&
-            context.devices().queue(device.value()).get_device().is_cpu())
-            return {};
-#endif
         return make_error(Error{
             ErrorCode::InvalidArgument,
             std::string("Interop::borrow: the device knows the memory as Residency::") +
