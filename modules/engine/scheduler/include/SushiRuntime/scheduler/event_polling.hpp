@@ -34,6 +34,7 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <mutex>
 #include <optional>
 #include <thread>
 #include <utility>
@@ -269,6 +270,8 @@ namespace SushiRuntime
                 std::atomic<Internal::Observability::ProfilingLedger*> ledger_{nullptr};
                 /** @brief Takes the record of each part a profiled split node submitted; null records none. */
                 PartLedger* part_ledger_ = nullptr;
+                /** @brief Lets one poller at a time take a node's submitted parts. */
+                std::mutex parts_mutex_;
                 /** @brief The SYCL runtime, the port a poller asks by default. */
                 SYCLEventReadiness sycl_readiness_;
                 /** @brief The port every poll asks; never null. */
@@ -436,7 +439,7 @@ namespace SushiRuntime
 
                 /**
                  * @brief Hands the part ledger one record per part @p node submitted, narrows each part's device
-                 *        pairing by its window, and forgets the parts.
+                 *        pairing by its window, and forgets the parts; two pollers of one node take them once.
                  * @param reap_steady_ns Steady reading taken after the node's completion was seen.
                  */
                 void record_parts(Internal::Graph::Node& node, Internal::Observability::ProfilingLedger& ledger,

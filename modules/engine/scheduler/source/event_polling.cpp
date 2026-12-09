@@ -168,7 +168,7 @@ namespace SushiRuntime
                 ? static_cast<SushiRuntime::Internal::Graph::Node*>(pe.task) : nullptr;
             if (node != nullptr && !node->has_timing_row())
                 return;
-            if (node != nullptr && !node->submitted_parts.empty())
+            if (node != nullptr)
                 record_parts(*node, *ledger, Internal::Observability::steady_now_ns());
 
             Internal::Observability::EventTimestamps times;
@@ -212,8 +212,15 @@ namespace SushiRuntime
         void EventPolling::record_parts(Internal::Graph::Node& node, Internal::Observability::ProfilingLedger& ledger,
                                         std::uint64_t reap_steady_ns) noexcept
         {
+            std::vector<Internal::Graph::SubmittedPart> parts;
+            {
+                const std::lock_guard<std::mutex> lock(parts_mutex_);
+                parts.swap(node.submitted_parts);
+            }
+            if (parts.empty())
+                return;
             const OperationKind kind = node.metadata.cost ? node.metadata.cost->kind : OperationKinds::K_GENERIC;
-            for (const Internal::Graph::SubmittedPart& submitted : node.submitted_parts)
+            for (const Internal::Graph::SubmittedPart& submitted : parts)
             {
                 Internal::Observability::EventTimestamps times;
                 // A part is not a dispatch of the node's timing row, so an unreadable part counts as no drop.
@@ -247,7 +254,6 @@ namespace SushiRuntime
                                 "partitioner does not learn from this part.", node.name(), error.what());
                 }
             }
-            node.submitted_parts.clear();
         }
 
     } // namespace Internal::Scheduler
