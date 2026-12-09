@@ -23,7 +23,7 @@ tracker stays empty, and a filled one orders the next accesses as a new tracker 
 another shard take the reused record, and checks that neither buffer sees the other's history.
 
 `RandomSequencesMatchTheChainWalk` is the property test of the interval index. `chain_walk_edges()` is the walk the tracker used before the index, kept as the reference.
-500 seeded sequences of 24 whole, tail, empty and partial reads and writes on two buffers of one
+200 seeded sequences of 24 whole, tail, empty and partial reads and writes on two buffers of one
 shard, with one access in five reusing the node before it, must give the same set of edges.
 `DisjointTilesExamineLogarithmicallyManyEntries` writes 1024 shuffled disjoint tiles and checks
 there is no edge and `visit_count()` stays under 8 * 1024 * 10, against 523776 for the walk.

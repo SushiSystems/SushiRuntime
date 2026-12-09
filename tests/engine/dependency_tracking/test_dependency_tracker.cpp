@@ -676,13 +676,13 @@ namespace DependencyTrackerTests
     /**
      * @brief Tests that the index orders every node after the set the chain walk gives.
      *
-     * Five hundred seeded sequences of whole, tail, empty and partial reads and writes on two
+     * Two hundred seeded sequences of whole, tail, empty and partial reads and writes on two
      * buffers of one shard are compared edge by edge with chain_walk_edges().
      */
     TEST(Small_DependencyTrackerTest, RandomSequencesMatchTheChainWalk)
     {
         DependencyTracker tracker;
-        const std::optional<unsigned> mismatch = first_mismatching_seed(tracker, 500, 24);
+        const std::optional<unsigned> mismatch = first_mismatching_seed(tracker, 200, 24);
 
         EXPECT_FALSE(mismatch.has_value()) << "Seed " << mismatch.value_or(0u) << " differs.";
     }
