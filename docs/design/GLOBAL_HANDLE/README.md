@@ -1,6 +1,6 @@
 # Global handle
 
-**Status:** Open — H0 to H10 planned; the specification is in `docs/agent/2026_11_02_GLOBAL_HANDLE/`
+**Status:** Open — phases 1 to 11 planned; the specification is in `docs/agent/2026_11_02_GLOBAL_HANDLE/`
 **About:** One identity for every buffer on every device and machine, resolved by the runtime, with the copies between devices planned as graph nodes.
 **Modules:** `modules/foundation/handle`, `modules/platform/memory`, `modules/platform/topology`, `modules/foundation/region`, `modules/extension/buffer_exchange`, `modules/engine/coherence`, `modules/engine/transfer`, `modules/engine/device_profile`, `modules/engine/partitioning`, `modules/engine/partition_session`
 
@@ -25,7 +25,7 @@ data, wherever it is". Five consequences follow.
 SushiEngine copies the same `ResourceID = void*` into its own execution vocabulary, so the defect
 crosses repositories.
 
-## Decision
+## Solution
 
 The owner approved the global handle and delegated the open choices to engineering, with
 reliability and maintainability ruling over cost.
@@ -50,7 +50,7 @@ reliability and maintainability ruling over cost.
 5. **Determinism is part of the contract.** Handle ids, device keys, placement and copy plans are
    pure functions of the recorded graph, the declared costs, the device set, the profile file and
    the placement journal. A plan that differs between two runs with equal inputs is a defect. This
-   holds on any mix of devices and does not wait on H8, which adds equal bytes across vendors for
+   holds on any mix of devices and does not wait on phase 9, which adds equal bytes across vendors for
    one node moved between them.
 6. **The runtime owns placement.** A consumer declares costs and, for a node it can split, how to
    split it. The runtime chooses where every slice runs. A placement scope stays as an override the
@@ -70,6 +70,10 @@ reliability and maintainability ruling over cost.
    its address stays the same, in three consumers at once. Asked for by name, the address that
    may move is one the host cannot hold, and the default can still be changed later by a ruling
    of its own.
+
+## Literature review
+
+None.
 
 ## Design
 
@@ -298,7 +302,7 @@ deterministic.
 ### Consumers
 
 - **SushiEngine.** Its runtime adapter, `execution/backend/runtime_backend.hpp`, builds a
-  `BufferRegion` from its own `ResourceID` and reads `region.base` back, so H1 breaks it. The
+  `BufferRegion` from its own `ResourceID` and reads `region.base` back, so phase 2 breaks it. The
   adapter keeps a table from each wrapped buffer's `ResourceID` to its `GlobalHandle` and converts
   through it. Its own `ResourceID` and `hazard_core` stay; adopting the handle is later work, as it
   is for SushiAI.
@@ -316,31 +320,31 @@ deterministic.
 
 | Id | Phase | State |
 | --- | --- | --- |
-| H0 | Stable DeviceKey from backend and hardware id; discovery deduplicates one card seen under two backends | planned |
-| H1 | GlobalHandle replaces ResourceID void* in regions, edges, live IO and placement; one anchor rule | planned |
-| H2 | ResidencyDirectory replaces USMRegistry and BufferRegistry; lock-free resolve by slot | planned |
-| H3 | Logical buffers with per-device instances, interval coherence, and planned copy nodes | planned |
-| H4 | Transfer paths: same context, same-backend peer, host-staged across vendors | planned |
-| H5 | Copy plans recorded once and replayed through GRAPH_REPLAY; horizons bound directory state | planned |
-| H6 | The distributed wire carries GlobalHandle; owner per handle; recovery by re-running the producer | planned |
-| H7 | SushiBLAS moves to the handle and SushiEngine's runtime adapter follows it; a file-backed graph larger than any one device's memory runs across every device of the machine, the CPU included | planned |
-| H8 | Cross-vendor numeric reproducibility: the same kernel gives the same bytes on every device | planned |
-| H9 | The runtime places the whole nodes of any graph by declared node costs and measured device profiles so a step takes the least time within capacity, never above the floor plan's modelled time, and reports each device's share | planned |
-| H10 | The partitioner splits declared-splittable nodes, rebalances at horizons through the placement journal, and returns to the floor plan when a measured step is slower than it | planned |
-| H11 | A split is data (WORK_SHARING.md): range maps, a registered operation, a grain, a part cost and a join kind. Done when: two equal splits compare equal and a split node is reused by PlanCache. | planned |
-| H12 | Sharing is switched by Runtime::set_work_sharing and needs no profile file. Done when: a split node is shared between two devices with no file set, and runs whole with sharing off. | planned |
-| H13 | Speed by size, learned while running, and the break-even grain. Done when: a test feeds part times and the next plan's shares follow them, and a share below its launch cost is dropped. | planned |
-| H14 | The join is a node. Done when: a fold split runs its fold on the executor that holds the result and dispatch waits on nothing. | planned |
-| H15 | Executors: a worker's devices take parts. Done when: over the in-process transport a part runs on a worker through the kernel registry and the result equals the whole run. | planned |
-| H16 | The energy objective. Done when: with stated powers the Energy objective refuses a split that Time accepts and that raises the modelled energy. | planned |
+| 1 | Stable DeviceKey from backend and hardware id; discovery deduplicates one card seen under two backends | planned |
+| 2 | GlobalHandle replaces ResourceID void* in regions, edges, live IO and placement; one anchor rule | planned |
+| 3 | ResidencyDirectory replaces USMRegistry and BufferRegistry; lock-free resolve by slot | planned |
+| 4 | Logical buffers with per-device instances, interval coherence, and planned copy nodes | planned |
+| 5 | Transfer paths: same context, same-backend peer, host-staged across vendors | planned |
+| 6 | Copy plans recorded once and replayed through GRAPH_REPLAY; horizons bound directory state | planned |
+| 7 | The distributed wire carries GlobalHandle; owner per handle; recovery by re-running the producer | planned |
+| 8 | SushiBLAS moves to the handle and SushiEngine's runtime adapter follows it; a file-backed graph larger than any one device's memory runs across every device of the machine, the CPU included | planned |
+| 9 | Cross-vendor numeric reproducibility: the same kernel gives the same bytes on every device | planned |
+| 10 | The runtime places the whole nodes of any graph by declared node costs and measured device profiles so a step takes the least time within capacity, never above the floor plan's modelled time, and reports each device's share | planned |
+| 11 | The partitioner splits declared-splittable nodes, rebalances at horizons through the placement journal, and returns to the floor plan when a measured step is slower than it | planned |
+| 12 | A split is data (WORK_SHARING.md): range maps, a registered operation, a grain, a part cost and a join kind. Done when: two equal splits compare equal and a split node is reused by PlanCache. | planned |
+| 13 | Sharing is switched by Runtime::set_work_sharing and needs no profile file. Done when: a split node is shared between two devices with no file set, and runs whole with sharing off. | planned |
+| 14 | Speed by size, learned while running, and the break-even grain. Done when: a test feeds part times and the next plan's shares follow them, and a share below its launch cost is dropped. | planned |
+| 15 | The join is a node. Done when: a fold split runs its fold on the executor that holds the result and dispatch waits on nothing. | planned |
+| 16 | Executors: a worker's devices take parts. Done when: over the in-process transport a part runs on a worker through the kernel registry and the result equals the whole run. | planned |
+| 17 | The energy objective. Done when: with stated powers the Energy objective refuses a split that Time accepts and that raises the modelled energy. | planned |
 
 ## Open questions
 
 - Whether the Ryzen 7600X's integrated GPU (gfx1036) is reachable from SYCL on Windows. The route
   is AMD's HIP SDK 6.x with a Unified Runtime HIP adapter built against it, as the CUDA adapter is;
   gfx1036 is not on AMD's Windows support list, and the DPC++ guide states that HIP on Windows is
-  not supported. H0 probes it, with AdaptiveCpp as the second route. The partitioner does not wait
+  not supported. Phase 1 probes it, with AdaptiveCpp as the second route. The partitioner does not wait
   on the answer: its acceptance runs on the RTX 3080 Ti and the CPU.
 - Which route reaches a Radeon RX Vega 64 (gfx900). It is absent from AMD's Windows support list
-  and no machine of the project holds one; when one does, the H0 probe steps are run for it.
-- Whether CORE-MATH compiles as device code under SYCL. H8 is research until it does.
+  and no machine of the project holds one; when one does, the phase 1 probe steps are run for it.
+- Whether CORE-MATH compiles as device code under SYCL. Phase 9 is research until it does.

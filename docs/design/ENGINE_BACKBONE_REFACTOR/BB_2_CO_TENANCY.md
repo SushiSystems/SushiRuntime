@@ -1,4 +1,4 @@
-# BB-2: Co-tenancy, thread and scheduling policy
+# Phase 3: Co-tenancy, thread and scheduling policy
 
 **The problem.** `Runtime::create()` today spawns `hardware_concurrency()` workers and pins
 worker *i* to core *i* (`scheduler.cpp:63-67, 343`): worker 0 lands on the same core as the
@@ -24,7 +24,7 @@ struct RuntimeConfig
   runtime default is on* in a test (`test_runtime_graph_builder.cpp:266-277`), that test
   inverts, deliberately, and the engine deletes its workaround. Pre-1.0, no shim (P1).
 - Worker priority stays untouched in this package (no cross-platform RT-priority pretense);
-  what BB-2 guarantees is *placement*: the engine can reserve cores for its main/render/audio
+  what phase 3 guarantees is *placement*: the engine can reserve cores for its main/render/audio
   threads and give the runtime the rest.
 - Idle wake: the 10 ms `wait_for` park and the 100 µs spin-sleep are re-examined once workers
   can be fewer than cores; a parked worker on a reserved-core config must cost nothing.

@@ -14,7 +14,7 @@ host forms on the calling thread.
 Where the line between "small" and "large" falls depends on the client's hardware, its other work on
 the GPU and how much latency it can take. The runtime cannot know any of that.
 
-## Decision
+## Solution
 
 The owner ruled on 2026-11-14:
 

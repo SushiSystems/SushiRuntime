@@ -1,4 +1,4 @@
-# BB-0: Merge and adopt (the free win)
+# Phase 1: Merge and adopt (the free win)
 
 **Runtime side: done.**
 1. Merged and tagged `v0.2.0`; `CMakeLists.txt` and
@@ -20,10 +20,10 @@
    evidence.
 6. Adopt per seam, each with its instantiating TU (P5): `sized_from_device` → the P8
    broadphase→narrowphase→solver chain in one composition (retires the per-tick body-transfer
-   pair); R3 + `DynamicGraph` regions → one region per island, waking/sleeping via
+   pair); LAYERED_EXECUTION phase 18 + `DynamicGraph` regions → one region per island, waking/sleeping via
    `region()`/`drop()` (the partition in `islands.hpp` is already built); `run_async` → overlap
    the solve with the engine's own extract work inside the tick (bounded scope; full pipelining
-   is BB-7).
+   is phase 8).
 
 **Proof.** Engine conformance suite green against tagged `v0.2.0`; substep counts bit-identical
 across the reduction swap; `compile_count()==1` invariants hold; a grep proves

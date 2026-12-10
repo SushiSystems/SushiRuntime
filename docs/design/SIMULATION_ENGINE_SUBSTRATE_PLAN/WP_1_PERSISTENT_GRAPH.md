@@ -1,4 +1,4 @@
-# WP-1: Persistent graph with late-bound bindings
+# Phase 2: Persistent graph with late-bound bindings
 
 **Problem:** topology and per-node size are frozen at compile; the target changes
 both per frame.

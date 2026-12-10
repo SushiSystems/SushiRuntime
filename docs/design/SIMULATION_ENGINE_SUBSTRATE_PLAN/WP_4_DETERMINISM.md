@@ -1,4 +1,4 @@
-# WP-4: Determinism via fixed reduction order
+# Phase 5: Determinism via fixed reduction order
 
 **Problem:** the default scheduler is nondeterministic: work stealing, adaptive
 polling, and the always-on rebalancer (findings 5.3) vary the dispatch order run-to-run.
@@ -17,7 +17,7 @@ single-threaded engine or disabling work stealing. It requires:
    tree reduction), independent of how many workers ran it or in what order.
 2. **No schedule-order leakage.** An audit/lint that no system writes state in a
    way that depends on the order sibling systems ran (e.g. "first writer wins"
-   races, non-commutative in-place accumulation). The region-overlap tracker (WP-2)
+   races, non-commutative in-place accumulation). The region-overlap tracker (phase 3)
    makes genuine write-write conflicts explicit, which helps this audit.
 3. **Deterministic RNG.** Per-entity / per-cell streams seeded by stable id, not by
    a global counter touched in schedule order.

@@ -1,4 +1,4 @@
-# WP-6: Device-resident persistent state
+# Phase 7: Device-resident persistent state
 
 **Problem:** `Buffer<T>`/`State<T>` allocate **shared** USM (`buffer.hpp:95-103`,
 via `malloc_shared_on`). At 10⁶–10⁹ elements kept resident across frames (L2/L9),
@@ -11,13 +11,13 @@ between frames with the host reading only selected sub-ranges on demand.
   handle API (L-principle: invisible to the user; `rt.state<T>(n)` unchanged; a
   policy/tag picks residency).
 - **Selective readback**: a typed `read_range(offset, len)` that copies just the
-  requested sub-region to a host staging buffer (uses WP-2 regions), for telemetry/IO
+  requested sub-region to a host staging buffer (uses phase 3 regions), for telemetry/IO
   (headless, L10) without host-mapping the whole field.
 - Co-location stays correct via the existing owner map (`runtime_context.cpp:84`,
   `get_queue_for_ptr`); device residency does not change the dependency model.
 
 **Files:** `buffer.hpp` (residency tag + `read_range`), `runtime_context.*`
-(device-allocation path already present), interaction with WP-2 region views.
+(device-allocation path already present), interaction with phase 3 region views.
 
 **Risks:** device USM is not host-addressable, so any host-side `operator[]`
 (`buffer.hpp:154,275`) must be gated/removed for device-resident handles: a

@@ -2,7 +2,7 @@
 
 **Status:** Open — in progress; all code of PLAN.md is written and nothing is built; section 8 holds the decisions and the amendments.
 
-**Implements:** PROFILING#P1, PROFILING#P2, PROFILING#P3, PROFILING#P4
+**Implements:** PROFILING 1, PROFILING 2, PROFILING 3, PROFILING 4
 
 Decision D22 opened `docs/design/PROFILING/README.md`; its phases are the ones named above.
 

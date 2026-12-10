@@ -1,4 +1,4 @@
-# BB-6: Data-plane maturation
+# Phase 7: Data-plane maturation
 
 The call-site survey's category B: things the engine built that the runtime should own. Ordered
 by leverage.
@@ -18,7 +18,7 @@ by leverage.
    a rebuild instead of a use-after-free. One primitive, two current call sites (animation clips,
    any future streaming table), and the failure mode changes from "silent stale pointer" to
    "explicit recompile".
-3. **Report-free and reusable runs**: folded into BB-2 (the `run(RunReport&)` overloads); listed
+3. **Report-free and reusable runs**: folded into phase 3 (the `run(RunReport&)` overloads); listed
    here because it is data-plane hygiene as much as RT hygiene.
 4. **The pool decision: done, by deletion.** The choice was
    between routing the fluent handles through the allocator and demoting the pool. Measurement
@@ -33,9 +33,9 @@ by leverage.
 5. **Deterministic device sort.** The engine's contact ordering rule ("sorted by
    `(body_a, body_b, feature_id)` before solving; broadphase order must never reach the solver")
    currently runs as a host sort and will otherwise be hand-built in the graph like the
-   reduction was. Same argument as R2, same home: a fixed-order `add_sort(keys, values, n)`
-   (bitonic or radix with layout-only ordering), WP-4's second item in all but name. Schedule
-   behind BB-0 adoption: it is the next "delete two engine nodes" in waiting.
+   reduction was. Same argument as LAYERED_EXECUTION phase 17, same home: a fixed-order `add_sort(keys, values, n)`
+   (bitonic or radix with layout-only ordering), SIMULATION_ENGINE_SUBSTRATE_PLAN phase 5's second item in all but name. Schedule
+   behind phase 1 adoption: it is the next "delete two engine nodes" in waiting.
 6. **`State<T>`: adopt or demote.** Zero engine references. Either the ECS's double-buffered
    columns adopt it (unlikely: the engine built chunk-level buffering with different semantics)
    or it is demoted from the front page of the API to a convenience wrapper before the freeze.

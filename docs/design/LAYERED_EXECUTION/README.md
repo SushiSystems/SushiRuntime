@@ -1,6 +1,6 @@
 # Layered execution
 
-**Status:** Open — R1 to R12, R14 and R15 built and not yet compiled or run; R16 building; R13 waits on the owner's machines
+**Status:** Open — phases 1 to 12 and 15 building, not yet compiled or run; 16 to 23 and 25 built; 13, 14 and 24 planned
 **About:** What SushiRuntime adds so that SushiBLAS, SushiAI and SushiEngine can say where their work runs without writing it into their code: a placement vocabulary on every node, a description of...
 **Modules:** `modules/engine/scheduler`, `modules/engine/task`, `modules/surface/api`
 
@@ -54,7 +54,7 @@ handles (`wire/wire_messages.hpp`). The protocol is version 3 (`wire/wire_frame.
 runs every kernel on device 0, one at a time (KI-6, `worker_agent.cpp`, `K_DEVICE_INDEX = 0`).
 Nothing in the layer is measured (RW-21, RW-22).
 
-## Decision
+## Solution
 
 ### Roles
 
@@ -115,6 +115,10 @@ Made on 2026-11-07, in the test review.
   belong to [GLOBAL_HANDLE](../GLOBAL_HANDLE/README.md), which owns that decision.
 - A rule file format. Each application reads its own.
 - Encryption of frames after the handshake (RW-18). Rules change nothing in the trust model.
+
+## Literature review
+
+None.
 
 ## Design
 
@@ -227,7 +231,7 @@ On one machine the rules decide where data lives, and the existing rule that a t
 where its first write lives does the rest. A scope's buffer lands on the device its rule names.
 An untracked verb takes `On(scope)`. Placement here chooses the device a node runs on; how a
 buffer that lives elsewhere reaches that device is [GLOBAL_HANDLE](../GLOBAL_HANDLE/README.md)
-phase H3.
+phase 4.
 
 A rule whose device is absent on this machine, such as device 1 on a one-device machine, follows
 its `if_absent`.
@@ -265,7 +269,7 @@ kernel that runs a whole compiled step:
 
 - a registered kernel may run a compiled graph on the worker's runtime from the exec thread, and
   its local fallback may do the same inside a run of the master's graph; if a graph cannot run
-  inside a task of another run, SushiAI runs its master replica on a second `Runtime`. R11
+  inside a task of another run, SushiAI runs its master replica on a second `Runtime`. Phase 11
   answered no for both: a worker runs each dispatch as a task inside a graph run, and a nested
   `Graph::run()` on the same runtime is refused with `InvalidState` by the run-in-progress guard
   before it touches the pool, without deadlock. A second `Runtime` in the same process has its own
@@ -273,7 +277,7 @@ kernel that runs a whole compiled step:
   pool, and one outer pool thread held for each kernel in flight; so a replica runs its compiled
   step on a `Runtime` of its own, on the worker and on the master;
 - a shared buffer that a task on the master writes gets a new version, so a worker's cache does
-  not serve stale parameters. R12 answered yes: `OffloadDispatcher::complete_local()` raises the
+  not serve stale parameters. Phase 12 answered yes: `OffloadDispatcher::complete_local()` raises the
   version of what a local node wrote when it completes, so the next dispatch carries the new
   version and a worker holding the old one pulls; two local writes before one dispatch raise it
   twice and cost one pull;
@@ -330,47 +334,47 @@ the task's own commit.
 
 | Id | Phase | State |
 | --- | --- | --- |
-| R1 | Placement class and key in `NodeOptions`; a node keeps them. Done when: a test records a node with a class and a key and reads both back from the plan. | building |
-| R2 | `Runtime::placement_scope()`, `Recorder::within()`, inner scope wins, explicit options win. Done when: a test records nodes in two nested scopes and outside them and reads the class and key of each. Waits on R1. | building |
-| R3 | `NodeFacts`, `DeviceFacts`, `Runtime::topology()`, labels from `RuntimeConfig`. Done when: a test reads the local machine's facts: device count, kinds, memory, the labels it was given. | building |
-| R4 | `PlacementRule`, `PlacementRules` with its checks, the match by class, prefix, key and operation, priority and insertion order. Done when: a table test resolves a set of nodes against a rule set, including two conflicting rules and every refusal. Waits on R1, R3. | building |
-| R5 | `Runtime::set_placement_rules()` between runs; the compile resolves each node once. Done when: a test changes the rules between two runs and sees the second compile place differently; a call during a run is refused. Waits on R2, R4. | building |
-| R6 | Local placement: a scope's buffer on its rule's device; `On(scope)`; `if_absent` for an absent device. Done when: a test on a one-device machine sees a rule for device 1 apply `local`, `fail` and a bounded `wait`; on a two-device machine a scope's buffer and its nodes land on device 1. Waits on R5. | building |
-| R7 | Wire version 4: `HELLO` with operating system, devices and labels; `TASK_DISPATCH` with a device; `--label` and `SR_WORKER_LABELS`. Done when: the golden bytes of every message pass at version 4, and the worker options parser takes three labels from flags and the variable. Waits on R3. | building |
-| R8 | The master keeps each worker's facts; `WorkerLoad` names the worker and holds its facts. Done when: a test on `InProcessFabric` reads a worker's name, labels and devices from the load a policy receives, before and after a reconnect. Waits on R7. | building |
-| R9 | A worker runs its kernels through its scheduler on the device a dispatch names. Done when: a worker with two devices runs two dispatches on the devices they name; KI-6 and RW-17 close. Waits on R7. | building |
-| R10 | `RulePlacement`: the decision a policy returns becomes worker and device, local, wait or fail; a rule's `deadline`. Done when: on `InProcessFabric` a rule pins a class and key to a named worker, its `wait` holds a node until the worker returns, its `fail` ends the run with a `Status` naming the rule. Waits on R5, R8, R9. | building |
-| R11 | Probe: a registered kernel runs a compiled graph on the worker's runtime, and its local fallback runs one inside a master run. Done when: the test answers yes or no for each of the two, and the answer is written in "What a training run over several machines needs". | building |
-| R12 | Probe and, if needed, fix: a local task's write to a shared buffer moves its version. Done when: a test writes a shared buffer from a local task and sees a worker pull the new version. | building |
-| R13 | Measure the TCP transport between two of the owner's machines: 4 MiB, 64 MiB and 256 MiB, throughput and latency; restore the offload benchmark under `applications/probes/`. Done when: the guide holds the measured numbers with the two machines named; RW-21 and RW-22 close. Waits on R10. | planned |
-| R14 | Worker-to-worker links and a ring all-reduce. Done when: designed only if SushiAI's five-machine measurement shows the master's link bounds the step (RW-14). Waits on SushiAI phase A7. | planned |
-| R15 | A node's determinism class: `NodeOptions::determinism` (`Unstated`, `Bitwise`, `Tolerant`, `Cosmetic`), kept in the node and reported by `PlanNode`; the runtime carries it and decides nothing by it. Ruled by the owner on 2026-10-24, for SushiBLAS's `IndexOps` and SushiEngine's nodes. Done when: a test records a node with `Bitwise` and one without and reads `Bitwise` and `Unstated` back from the plan. | building |
-| PHYSICS_SUBSTRATE_REQUIREMENTS-R1 | Device-driven iteration count | built |
-| PHYSICS_SUBSTRATE_REQUIREMENTS-R2 | Fixed-order deterministic reductions | built |
-| PHYSICS_SUBSTRATE_REQUIREMENTS-R3 | Sub-range ordering at the region boundary | built |
-| PHYSICS_SUBSTRATE_REQUIREMENTS-R4 | Asynchronous step | built |
-| PHYSICS_SUBSTRATE_REQUIREMENTS-R5 | Dependency tracking on every overload | built |
-| PHYSICS_SUBSTRATE_REQUIREMENTS-R6 | Late-bound base offset | built |
-| PHYSICS_SUBSTRATE_REQUIREMENTS-R7 | `ThreadLocalMagazine` teardown | built |
-| PHYSICS_SUBSTRATE_REQUIREMENTS-R8 | A node label on the ordinary `add()` overloads | built |
-| PHYSICS_SUBSTRATE_REQUIREMENTS-R9 | A multi-colour (or persistent-kernel) dispatch node | planned |
-| R16 | Run placement: a client RunPlacementPolicy answers Host or Device per blocking run of a Graph or DynamicGraph; Host runs the steps through HostStepRun and Node::run_on_host(), RUN_PLACEMENT.md. Done when: a small test sees no policy keep today's layer, a Host answer run as ExecutionLayer::Host with the bytes of the engine's run, and a refused plan stay on the device | built |
-| R17 | Plan reuse for a recording of equal shape (PLAN_REUSE.md). Done when: a cleared and re-recorded graph of equal shape runs the new work without a compile, and one of another shape compiles. | planned |
+| 1 | Placement class and key in `NodeOptions`; a node keeps them. Done when: a test records a node with a class and a key and reads both back from the plan. | building |
+| 2 | `Runtime::placement_scope()`, `Recorder::within()`, inner scope wins, explicit options win. Done when: a test records nodes in two nested scopes and outside them and reads the class and key of each. Waits on phase 1. | building |
+| 3 | `NodeFacts`, `DeviceFacts`, `Runtime::topology()`, labels from `RuntimeConfig`. Done when: a test reads the local machine's facts: device count, kinds, memory, the labels it was given. | building |
+| 4 | `PlacementRule`, `PlacementRules` with its checks, the match by class, prefix, key and operation, priority and insertion order. Done when: a table test resolves a set of nodes against a rule set, including two conflicting rules and every refusal. Waits on phases 1 and 3. | building |
+| 5 | `Runtime::set_placement_rules()` between runs; the compile resolves each node once. Done when: a test changes the rules between two runs and sees the second compile place differently; a call during a run is refused. Waits on phases 2 and 4. | building |
+| 6 | Local placement: a scope's buffer on its rule's device; `On(scope)`; `if_absent` for an absent device. Done when: a test on a one-device machine sees a rule for device 1 apply `local`, `fail` and a bounded `wait`; on a two-device machine a scope's buffer and its nodes land on device 1. Waits on phase 5. | building |
+| 7 | Wire version 4: `HELLO` with operating system, devices and labels; `TASK_DISPATCH` with a device; `--label` and `SR_WORKER_LABELS`. Done when: the golden bytes of every message pass at version 4, and the worker options parser takes three labels from flags and the variable. Waits on phase 3. | building |
+| 8 | The master keeps each worker's facts; `WorkerLoad` names the worker and holds its facts. Done when: a test on `InProcessFabric` reads a worker's name, labels and devices from the load a policy receives, before and after a reconnect. Waits on phase 7. | building |
+| 9 | A worker runs its kernels through its scheduler on the device a dispatch names. Done when: a worker with two devices runs two dispatches on the devices they name; KI-6 and RW-17 close. Waits on phase 7. | building |
+| 10 | `RulePlacement`: the decision a policy returns becomes worker and device, local, wait or fail; a rule's `deadline`. Done when: on `InProcessFabric` a rule pins a class and key to a named worker, its `wait` holds a node until the worker returns, its `fail` ends the run with a `Status` naming the rule. Waits on phases 5, 8 and 9. | building |
+| 11 | Probe: a registered kernel runs a compiled graph on the worker's runtime, and its local fallback runs one inside a master run. Done when: the test answers yes or no for each of the two, and the answer is written in "What a training run over several machines needs". | building |
+| 12 | Probe and, if needed, fix: a local task's write to a shared buffer moves its version. Done when: a test writes a shared buffer from a local task and sees a worker pull the new version. | building |
+| 13 | Measure the TCP transport between two of the owner's machines: 4 MiB, 64 MiB and 256 MiB, throughput and latency; restore the offload benchmark under `applications/probes/`. Done when: the guide holds the measured numbers with the two machines named; RW-21 and RW-22 close. Waits on phase 10. | planned |
+| 14 | Worker-to-worker links and a ring all-reduce. Done when: designed only if SushiAI's five-machine measurement shows the master's link bounds the step (RW-14). Waits on SushiAI's LAYERED_EXECUTION phase 8. | planned |
+| 15 | A node's determinism class: `NodeOptions::determinism` (`Unstated`, `Bitwise`, `Tolerant`, `Cosmetic`), kept in the node and reported by `PlanNode`; the runtime carries it and decides nothing by it. Ruled by the owner on 2026-10-24, for SushiBLAS's `IndexOps` and SushiEngine's nodes. Done when: a test records a node with `Bitwise` and one without and reads `Bitwise` and `Unstated` back from the plan. | building |
+| 16 | Device-driven iteration count | built |
+| 17 | Fixed-order deterministic reductions | built |
+| 18 | Sub-range ordering at the region boundary | built |
+| 19 | Asynchronous step | built |
+| 20 | Dependency tracking on every overload | built |
+| 21 | Late-bound base offset | built |
+| 22 | `ThreadLocalMagazine` teardown | built |
+| 23 | A node label on the ordinary `add()` overloads | built |
+| 24 | A multi-colour (or persistent-kernel) dispatch node | planned |
+| 25 | Run placement: a client RunPlacementPolicy answers Host or Device per blocking run of a Graph or DynamicGraph; Host runs the steps through HostStepRun and Node::run_on_host(), RUN_PLACEMENT.md. Done when: a small test sees no policy keep today's layer, a Host answer run as ExecutionLayer::Host with the bytes of the engine's run, and a refused plan stay on the device | built |
+| 26 | Plan reuse for a recording of equal shape (PLAN_REUSE.md). Done when: a cleared and re-recorded graph of equal shape runs the new work without a compile, and one of another shape compiles. | planned |
 
-R13 is a measurement and comes after the labels and the rules, as the owner ordered on
+Phase 13 is a measurement and comes after the labels and the rules, as the owner ordered on
 2026-10-20: it is taken once the placement it is measured under exists.
 
-R1 and R3, then R11 and R12, have
+Phases 1 and 3, then 11 and 12, have
 disjoint files and could share a wave.
 
 ### Work
 
 <!-- work:begin -->
-- [2026_10_24_LAYERED_EXECUTION](../../agent/2026_10_24_LAYERED_EXECUTION/PLAN.md): R15, R1, R2, R3, R4, R5, R6, R7, R8, R9, R10, R11, R12, R13
+- [2026_10_24_LAYERED_EXECUTION](../../agent/2026_10_24_LAYERED_EXECUTION/PLAN.md): 15, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13
 <!-- work:end -->
 
 ## Open questions
 
 - Does the plan run inline or in waves? The owner chooses.
-- R11 and R12 are probes: the answers are written in "What a training run over several machines
+- Phases 11 and 12 are probes: the answers are written in "What a training run over several machines
   needs".

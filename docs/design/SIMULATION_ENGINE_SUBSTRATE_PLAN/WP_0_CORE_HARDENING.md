@@ -1,4 +1,4 @@
-# WP-0: Core hardening, the blockers of the findings
+# Phase 1: Core hardening, the blockers of the findings
 
 **Scope:** findings 3.1 event-list overflow, findings 3.2 error isolation, findings 3.3 cancellation,
 findings 3.4 deque overflow, findings 3.5 magazine teardown. Optionally findings 3.6.

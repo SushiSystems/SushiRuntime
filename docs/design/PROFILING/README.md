@@ -1,6 +1,6 @@
 # Profiling
 
-**Status:** Open — P1 to P4 written and not yet compiled or run
+**Status:** Open — phases 1 to 4 building, written and not yet compiled or run
 **About:** How SushiRuntime reports its own time to SushiProfiler and to any observer, and which timing leaves its public report.
 **Modules:** modules/foundation/profile, modules/foundation/report, modules/platform/observability, modules/surface/profiling
 
@@ -23,7 +23,7 @@ What the profiler needs from the runtime, it could not get:
 Dispatches also vanished without a trace in four places, and the runtime logged nothing where it recovered or
 dropped a status.
 
-## Decision
+## Solution
 
 Timing leaves the public report. The runtime keeps only the capture nobody else can do: the SYCL event
 timestamps, one writer of a dispatch record, the per-device pairing and the counters only it sees. They reach
@@ -40,6 +40,10 @@ the outside through a `RunObserver` and through the profiler's zones, values and
 - The removal is breaking and made at once, before 1.0, with no deprecation release. A changelog entry names each removed member and its replacement.
 - `register_profiler_parts()` has a form that takes a `ProfiledRuntime`, the interface it uses; the `Runtime` form wraps its runtime and forwards to it, so the parts register on an in-memory runtime in a small test. Ruled on 2026-11-07 in the test review.
 - Where the runtime recovers, falls back or drops a status it logs, under its own category per module, once and with the values. A counter that SushiLog does not yet offer is local to the runtime.
+
+## Literature review
+
+None.
 
 ## Design
 
@@ -106,13 +110,13 @@ per-dispatch lines are at `TRACE`.
 
 | Id | Phase | State |
 | --- | --- | --- |
-| P1 | Capture and observer: the report types, the ledger's one writer and per-device pairing, the node table, the observer fan-out and device timing by attachment, and the removal of timing from `RunReport`. Done when: a test adds an observer to a runtime, runs a graph of three named nodes and reads a table with their names and records that name the device each ran on; the removed members are gone from the tree. | building |
-| P2 | Device source and registration: the `profiling` module, the source, the contributor, `register_profiler_parts()` and the track name. Done when: a session started with the registered parts records device spans joined to the node names, in the period that holds their start, with the device and driver in the record's environment. | building |
-| P3 | The runtime's zones, values and counters, the lock waits and the overhead benchmark. Done when: a session records the plan build, the run and the dispatch zones, and the benchmark prints the cost of a run of empty nodes at each level with the gate closed and open. | building |
-| P4 | Logging adoption: the silent places that now log, the counted drops and the throttles. Done when: each place named in the work's analysis logs the line it names, once, under its module's category, and `check_logging.py` passes. | building |
+| 1 | Capture and observer: the report types, the ledger's one writer and per-device pairing, the node table, the observer fan-out and device timing by attachment, and the removal of timing from `RunReport`. Done when: a test adds an observer to a runtime, runs a graph of three named nodes and reads a table with their names and records that name the device each ran on; the removed members are gone from the tree. | building |
+| 2 | Device source and registration: the `profiling` module, the source, the contributor, `register_profiler_parts()` and the track name. Done when: a session started with the registered parts records device spans joined to the node names, in the period that holds their start, with the device and driver in the record's environment. | building |
+| 3 | The runtime's zones, values and counters, the lock waits and the overhead benchmark. Done when: a session records the plan build, the run and the dispatch zones, and the benchmark prints the cost of a run of empty nodes at each level with the gate closed and open. | building |
+| 4 | Logging adoption: the silent places that now log, the counted drops and the throttles. Done when: each place named in the work's analysis logs the line it names, once, under its module's category, and `check_logging.py` passes. | building |
 
 <!-- work:begin -->
-- [2026_10_26_PROFILER_AND_LOG_ADOPTION](../../agent/2026_10_26_PROFILER_AND_LOG_ADOPTION/SPEC.md): P1, P2, P3, P4
+- [2026_10_26_PROFILER_AND_LOG_ADOPTION](../../agent/2026_10_26_PROFILER_AND_LOG_ADOPTION/SPEC.md): 1, 2, 3, 4
 <!-- work:end -->
 
 ## Open questions

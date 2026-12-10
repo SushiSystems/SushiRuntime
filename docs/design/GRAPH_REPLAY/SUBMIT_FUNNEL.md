@@ -1,7 +1,7 @@
 # Submit funnel
 
 How the scheduler path stops paying lock contention when many workers submit device work at once.
-Phase P6 of [the topic](README.md) builds it. Layers 1 and 2 already submit from one thread; this
+Phase 7 of [the topic](README.md) builds it. Layers 1 and 2 already submit from one thread; this
 page is about the plans that stay on the scheduler.
 
 ## The problem as measured
@@ -85,7 +85,7 @@ What the table says:
   workers drops from 1208 us to 697 us with profiling off and from 1839 us to between 1360 and 1659 us with it on.
 - Replay is faster still, at 195 to 267 us, and stays the goal for every plan layer 2 accepts.
 
-## Decision
+## Solution
 
 The scheduler path gains an opt-in **submit funnel**: per device, workers hand every ready dispatch,
 a kernel node or a HOST node that submits device work, to one submitting thread through a
@@ -225,10 +225,10 @@ keeps no `dispatch.submit` zone.
 | `modules/foundation/report` | PROFILING | `RunReport::funnelled` |
 | `modules/engine/task` | LAYERED_EXECUTION | None to the funnel: it calls `submit_task` through `submit_dispatch()`, which passes the node's `released_after()` (null for a funnelled node) |
 
-The scheduler and the public config belong to LAYERED_EXECUTION, so P6 keeps that topic's intent
+The scheduler and the public config belong to LAYERED_EXECUTION, so phase 7 keeps that topic's intent
 and does not change placement, the worker pool's size or its pinning.
 
-### How P6 is tested
+### How phase 7 is tested
 
 A plan run with the funnel on and off gives bit-identical outputs, on a DAG of four lanes with
 edges across lanes, with profiling off and on; a timed run records one `NodeEventRecord` per node

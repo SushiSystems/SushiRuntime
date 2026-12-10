@@ -1,7 +1,7 @@
-# BB-1: Vulkan interop, the missing half
+# Phase 2: Vulkan interop, the missing half
 
-BB-1a is the `interop` module, shaped by SushiEngine's
-`docs/design/SYCL_VULKAN_INTEROP/README.md`, which supersedes this page where the two differ. BB-1b is
+Phase 2a is the `interop` module, shaped by SushiEngine's
+`docs/design/SYCL_VULKAN_INTEROP/README.md`, which supersedes this page where the two differ. Phase 2b is
 unbuilt.
 
 **The problem, precisely.** Every GPU result reaches the renderer today through a host round-trip
@@ -15,7 +15,7 @@ missing capabilities: memory import and completion export. (`IExecutionEngine::e
 an empty `sycl::event{}` with the warning *"do not chain SYCL dependencies on this value"*:
 `execution_engine.hpp:152`.)
 
-**BB-1a: External memory import (ship first).**
+**Phase 2a: External memory import (ship first).**
 - New public surface: `memory/external.hpp`;
 `Runtime::import_buffer<T>(const ExternalMemoryDescriptor&) → Buffer<T>`. The descriptor
   carries what the engine's export half already produces: OS handle (Win32 handle / POSIX fd),
@@ -33,7 +33,7 @@ an empty `sycl::event{}` with the warning *"do not chain SYCL dependencies on th
   `RunHandle::wait()` (or `run()` returns) before the Vulkan queue reads. That alone deletes the
   copy and the staging upload; latency overlap comes next.
 
-**BB-1b: Completion export (the overlap half).**
+**Phase 2b: Completion export (the overlap half).**
 - A run whose outputs feed Vulkan must end in something a `VkQueue` can wait on. Two candidate
   designs, decided at implementation against both toolchains:
   (i) export a timeline-semaphore signal: `run_async(SignalDescriptor)` where the sentinel's

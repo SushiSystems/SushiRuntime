@@ -1,4 +1,4 @@
-# WP-2: Resource identity redesign
+# Phase 3: Resource identity redesign
 
 **Problem:** base-pointer identity cannot express chunks, sub-grids, or halos
 correctly; it both over-serializes (interior vs border) and under-serializes

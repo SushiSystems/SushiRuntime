@@ -1,6 +1,6 @@
 # SushiRuntime: replaying a graph's device work as one submission
 
-**Status:** Shipped — 2026-11-14
+**Status:** Open — phases 1 to 8 to be verified
 **About:** SushiEngine's matter device solver is launch-bound on the device.
 **Modules:** modules/engine/execution
 
@@ -49,7 +49,7 @@ What `Graph::run` does:
   (`submits_device_work_`, `node.hpp:301-313`) and pure-native `HOST` nodes run inline on a worker
   (`scheduler.cpp:725-764`). Nothing in the tree uses `command_graph` or `ext_oneapi_graph`.
 
-## Decision
+## Solution
 
 Goals: a graph whose device work can be replayed pays close to the probe's replay cost per node,
 on every device SushiRuntime targets; a graph that cannot be replayed still pays no more than the
@@ -67,7 +67,7 @@ The owner took all four decisions as recommended:
 
 1. **Automatic or opt-in.** Automatic per plan, with a `RuntimeSettings` switch that forces the
    scheduler path for comparison and debugging, and the chosen layer in `RunReport`. The owner's
-   later ruling for layer 2 (P5) replaces "automatic" there: a graph replays only after
+   later ruling for layer 2 (phase 6) replaces "automatic" there: a graph replays only after
    `allow_replay(true)`, and `RuntimeSettings::force_chain` (`RuntimeConfig::force_chain`) keeps every
    chained plan on layer 1 for comparison.
 2. **Capacity-sized ranges with an in-kernel bound.** Yes, only under layer 2. The alternative,
@@ -77,6 +77,10 @@ The owner took all four decisions as recommended:
    because it changes the primitives' lowering and needs their own bit-equality tests.
 4. **Untested backends.** Layer 2 is enabled only on backends the spike or CI has run; Level
    Zero, HIP and native CPU take layer 1 until they have.
+
+## Literature review
+
+None.
 
 ## Design
 
@@ -125,8 +129,8 @@ refusal that guards this came from the distributed worker: in
 `DispatchesOverDisjointBuffersAreInFlightTogether` its two dispatches over disjoint buffers meet at a
 rendezvous, and run in turn the first body waits for a second that has not started.
 
-Before P7, `classify_chain()` refused every plan that held a HOST node and any two nodes no path
-orders, so one task body beside two independent kernels kept a plan off the chain. P7 states the
+Before phase 8, `classify_chain()` refused every plan that held a HOST node and any two nodes no path
+orders, so one task body beside two independent kernels kept a plan off the chain. Phase 8 states the
 rule as the hazard is: only two HOST nodes that no path orders are a concern. A task body beside
 unordered kernels chains, because one host body runs at a time either way and the order of the
 kernels on the in-order queue is one the DAG allows. The pairs come from one walk of the
@@ -203,7 +207,7 @@ as `classify_chain()` logs its own:
 - a task body, because a recording is not shown to capture what its body submits;
 - a `StepBound` node, whose command group reads host state that may change between steps: a State
   rule reads the fields the State swaps, and a late-count resolver reads its sources at submit;
-- a device-sized node, or a late-bound window with a device count or base slot, because P2 and P5
+- a device-sized node, or a late-bound window with a device count or base slot, because phases 3 and 6
   cover only plans without device-sized nodes;
 - a backend other than CUDA and OpenCL, which decision 4 keeps on layer 1 until the spike or CI
   has replayed on it.
@@ -232,7 +236,7 @@ A plan with any node that still needs a host read between nodes is not replayabl
 layer 1 or on the scheduler. `before_step`'s delegates still run on the host before each step and
 must not read device results, which is today's rule for a host-provided count.
 
-P5 builds item 1 for an `add_dynamic` window and leaves item 2 to the refusal above. While the
+Phase 6 builds item 1 for an `add_dynamic` window and leaves item 2 to the refusal above. While the
 recording submits such a node, its `LateBindings::replay_words` points at three host-USM words, and
 the window lowers to a launch at capacity whose work-items read the enabled flag, the count and the
 base from them; layer 1 never sees the words and keeps its live-range launch. Before each replay
@@ -280,7 +284,7 @@ valid order of the same DAG, and every primitive's result is already defined to 
 
 A plan that stays on the scheduler submits from every worker, and the submissions contend on
 locks inside DPC++ and the CUDA driver. [The submit funnel page](SUBMIT_FUNNEL.md) maps those
-locks, measures the alternatives and holds the opt-in design phase P6 builds.
+locks, measures the alternatives and holds the opt-in design phase 7 builds.
 
 With `RuntimeConfig::submit_funnel` on, each device gets one submitting thread on top of the
 workers. A worker hands a ready kernel node to it through a lock-free ring and takes the event
@@ -293,17 +297,17 @@ funnel submitted a run's kernel nodes. Off, which is the default, the scheduler 
 
 | Id | Phase | State |
 | --- | --- | --- |
-| P0 | Layer 0: the allocation removal; a benchmark case recording per-node wall cost | built |
-| P1 | Layer 1: plan classification, the in-order chain, back-to-back steps. Test: a chainable and a non-chainable plan give bit-identical outputs, and `RunReport` names the layer | built |
-| P2 | Layer 2 for plans without device-sized nodes: record, finalize, replay, fallback on failure. Test: replay equals layer 1 bit for bit over many steps with per-step values changing, and a forced record failure falls back and logs once. P5's opt-in implementation carries it out for both graph kinds | built |
-| P3 | Device-side sizing in scan, sort and reduce, so the matter solver's substep becomes replayable. The primitives' existing bit-equality tests hold on every layer | built |
-| P4 | Layer 1 for DynamicGraph as an opt-in: allow_chain(true) makes each composition classify its plan, so a chainable composed plan runs as a chain; off by default, so today's scheduler path is unchanged. Test: a composed plan gives bit-identical outputs on the chain and on the scheduler, and RunReport names the layer | built |
-| P5 | Layer 2 for a graph that opts in with allow_replay(true), Graph or DynamicGraph, off by default: a chainable plan with no device-sized node, no task body, no State rule and no timed run is recorded at its first replayed run after each compile or composition and replayed with one submission per step; add_dynamic windows are recorded at capacity and read host words; a refusal names its reason, any record failure falls back to layer 1 for the plan's lifetime and logs once; RunReport names ExecutionLayer::Replay and RuntimeConfig::force_chain forces layer 1. Test: replay equals layer 1 bit for bit over many steps with a per-step window, for Graph and DynamicGraph | built |
-| P6 | Submit funnel for the scheduler path, opt-in through RuntimeConfig::submit_funnel and off by default: per device, workers push ready kernel nodes into a lock-free ring and one thread submits them with the same queue, dependencies and per-node events (SUBMIT_FUNNEL.md). Test: a wide plan gives bit-identical outputs with the funnel on and off, profiling off and on, and a timed run keeps one NodeEventRecord per node | built |
-| P7 | Layer 1 for a composed plan whose task bodies the dependencies leave unordered: classify_chain() refuses only a pair of HOST nodes no path orders, not every plan with a HOST node and an unordered pair; under allow_chain(true) such a pair chains when both declare every byte they touch and share none, reads included; a static plan keeps the refusal for any such pair. Test: two unordered task bodies over disjoint data in a composed plan run as Chain with the forced scheduler's bytes, two that read one buffer stay on the scheduler, and a static plan's unordered pair stays refused | built |
+| 1 | Layer 0: the allocation removal; a benchmark case recording per-node wall cost | built |
+| 2 | Layer 1: plan classification, the in-order chain, back-to-back steps. Test: a chainable and a non-chainable plan give bit-identical outputs, and `RunReport` names the layer | built |
+| 3 | Layer 2 for plans without device-sized nodes: record, finalize, replay, fallback on failure. Test: replay equals layer 1 bit for bit over many steps with per-step values changing, and a forced record failure falls back and logs once. Phase 6's opt-in implementation carries it out for both graph kinds | built |
+| 4 | Device-side sizing in scan, sort and reduce, so the matter solver's substep becomes replayable. The primitives' existing bit-equality tests hold on every layer | built |
+| 5 | Layer 1 for DynamicGraph as an opt-in: allow_chain(true) makes each composition classify its plan, so a chainable composed plan runs as a chain; off by default, so today's scheduler path is unchanged. Test: a composed plan gives bit-identical outputs on the chain and on the scheduler, and RunReport names the layer | built |
+| 6 | Layer 2 for a graph that opts in with allow_replay(true), Graph or DynamicGraph, off by default: a chainable plan with no device-sized node, no task body, no State rule and no timed run is recorded at its first replayed run after each compile or composition and replayed with one submission per step; add_dynamic windows are recorded at capacity and read host words; a refusal names its reason, any record failure falls back to layer 1 for the plan's lifetime and logs once; RunReport names ExecutionLayer::Replay and RuntimeConfig::force_chain forces layer 1. Test: replay equals layer 1 bit for bit over many steps with a per-step window, for Graph and DynamicGraph | built |
+| 7 | Submit funnel for the scheduler path, opt-in through RuntimeConfig::submit_funnel and off by default: per device, workers push ready kernel nodes into a lock-free ring and one thread submits them with the same queue, dependencies and per-node events (SUBMIT_FUNNEL.md). Test: a wide plan gives bit-identical outputs with the funnel on and off, profiling off and on, and a timed run keeps one NodeEventRecord per node | built |
+| 8 | Layer 1 for a composed plan whose task bodies the dependencies leave unordered: classify_chain() refuses only a pair of HOST nodes no path orders, not every plan with a HOST node and an unordered pair; under allow_chain(true) such a pair chains when both declare every byte they touch and share none, reads included; a static plan keeps the refusal for any such pair. Test: two unordered task bodies over disjoint data in a composed plan run as Chain with the forced scheduler's bytes, two that read one buffer stay on the scheduler, and a static plan's unordered pair stays refused | built |
 
 Each phase ends with the spike's table re-measured through `Graph::run` on every device the
-machine has, so the gain is shown, not assumed. P0, P1 and P3 have not had that measurement.
+machine has, so the gain is shown, not assumed. Phases 1, 2 and 4 have not had that measurement.
 
 ### Work
 
@@ -313,4 +317,4 @@ No open work.
 
 ## Open questions
 
-- What does `Graph::run` cost per node on each device after P0, P1 and P3?
+- What does `Graph::run` cost per node on each device after phases 1, 2 and 4?

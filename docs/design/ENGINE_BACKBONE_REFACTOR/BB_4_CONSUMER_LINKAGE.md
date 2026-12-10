@@ -1,4 +1,4 @@
-# BB-4: Consumer linkage and packaging
+# Phase 5: Consumer linkage and packaging
 
 **The problem.** There is no out-of-tree consumption path: no `install(EXPORT)`, no
 `SushiRuntimeConfig.cmake`, no version header, no namespaced target; the documented integration
@@ -12,8 +12,8 @@ inherits the whole source tree.
 1. `install(EXPORT SushiRuntimeTargets NAMESPACE SushiRuntime::)` +
    `SushiRuntimeConfig.cmake.in` + `write_basic_package_version_file`. The exported target
    carries usage requirements honestly: include dirs, C++17, `-fsycl` (or the
-   `add_sycl_to_target` requirement surfaced as an interface property), and the BB-3 FP contract.
-   What it must **not** carry: warnings, `-Werror`, sanitizers, `-march` (BB-3's split makes this
+   `add_sycl_to_target` requirement surfaced as an interface property), and the phase 4 FP contract.
+   What it must **not** carry: warnings, `-Werror`, sanitizers, `-march` (phase 4's split makes this
    true; a consumer-side test asserts it).
 2. `modules/foundation/core/include/SushiRuntime/core/version.hpp`: `SR_VERSION_{MAJOR,MINOR,PATCH}` + a runtime
    `version()` accessor, generated from the CMake project version. The engine's seam files can
@@ -40,15 +40,15 @@ inherits the whole source tree.
    Making it private is therefore a design change, not a keyword change: `NodeExtensions` would
    have to become opaque (declared in the header, defined and deleted only in the library) and
    the distributed API surface would need a deliberate consumer opt-in. Not a v1.0.0 blocker:
-the freeze list needs BB-3 and BB-4's packaging, not this. The stale comment that motivated
+the freeze list needs phases 4 and 5's packaging, not this. The stale comment that motivated
    the item has been replaced with the real reasoning, and the installed package reports
    `SushiRuntime_DISTRIBUTED` so a consumer can see what it linked.
 5. Decide `Core::Result<T,E>` **permanent** (the open TODO item). It is the freeze-safe choice:
    the shape already mirrors `std::expected`, so a C++23 migration is an alias swap later, and
    the public return types never break. Document it, close the item.
-6. Version-tagged releases from BB-0 onward; the engine's `Runtime.cmake` learns to check the
+6. Version-tagged releases from phase 1 onward; the engine's `Runtime.cmake` learns to check the
    tag (fail loudly on mismatch, not drift silently).
 
 **Proof.** A fresh out-of-tree "hello consumer" project (three files, in CI):
 `find_package(SushiRuntime REQUIRED)`, one kernel, runs on the CPU lane; the first such build in
-the project's history. The flag-hygiene assertion from BB-3 runs in the same project.
+the project's history. The flag-hygiene assertion from phase 4 runs in the same project.

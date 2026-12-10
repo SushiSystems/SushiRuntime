@@ -88,11 +88,8 @@ The words this repository's documents use. A term defined in code names the head
 
 | Word | Meaning |
 | --- | --- |
-| BB-0 to BB-8 | The work packages of `docs/design/ENGINE_BACKBONE_REFACTOR/` |
-| WP-0 to WP-7 | The work packages of `docs/design/SIMULATION_ENGINE_SUBSTRATE_PLAN/` |
-| R1 to R9 | The requests of `docs/design/LAYERED_EXECUTION/PHYSICS_SUBSTRATE_REQUIREMENTS.md` |
-| P0 to P3 | The phases of `docs/design/GRAPH_REPLAY/README.md` |
-| H0 to H9 | The phases of `docs/design/GLOBAL_HANDLE/README.md` |
+| `<TOPIC> phase <n>` | Phase `n` of `docs/design/<TOPIC>/README.md`; the ids are 1, 2, 3 in the order of its phase table |
+| BB-, WP-, R, P, H codes | Retired phase codes, still read in past changelog entries and work folders: BB-n is ENGINE_BACKBONE_REFACTOR phase n+1, WP-n SIMULATION_ENGINE_SUBSTRATE_PLAN phase n+1 (WP-DOCS phase 9), R1 to R15 LAYERED_EXECUTION phases 1 to 15 and R16 phase 25, the physics requests R1 to R9 LAYERED_EXECUTION phases 16 to 24, P0 to P7 GRAPH_REPLAY phases 1 to 8, P1 to P4 of PROFILING its phases 1 to 4, and H0 to H10 GLOBAL_HANDLE phases 1 to 11 |
 | G1 | The gate that added node event records; its design is in the version history |
 | L1 to L17 | The owner decisions locked in §0.1 of the simulation substrate plan |
 | Work folder | `docs/agent/<YYYY_MM_DD>_<WORK_NAME>/`, holding the `SPEC.md`, `PLAN.md` and `REPORT.md` of one piece of agent work |

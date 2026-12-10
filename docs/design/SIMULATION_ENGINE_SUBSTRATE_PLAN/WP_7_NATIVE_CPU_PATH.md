@@ -1,4 +1,4 @@
-# WP-7: Native CPU execution path, fully abstracted
+# Phase 8: Native CPU execution path, fully abstracted
 
 **Problem:** pure-CPU work (gameplay logic, AI, navigation, the CPU half of
 broadphase) currently routes through `q.submit(host_task)` (`scheduler.cpp:561-563`),

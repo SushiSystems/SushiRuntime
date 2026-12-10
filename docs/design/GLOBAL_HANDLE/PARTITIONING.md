@@ -1,7 +1,7 @@
 # Partitioning
 
 How the runtime shares a recorded graph across devices of different speeds. The ruling is decision
-7 of [the topic](README.md); this page holds the shape. Phases H9 and H10 build it.
+7 of [the topic](README.md); this page holds the shape. Phases 10 and 11 build it.
 
 ## What the partitioner sees
 
@@ -74,8 +74,8 @@ pool's capacity less its measured reserve. An instance is live from the node tha
 the node that frees it, and a buffer carried from one step to the next is live for the whole step.
 Admission counts no eviction: a plan that fits only by evicting is not admitted.
 
-A job that fits in no plan is refused before loading, with the shortfall per pool. In H9 a node
-whose instances exceed every pool is refused. In H10 a declared split is also taken when it is the
+A job that fits in no plan is refused before loading, with the shortfall per pool. In phase 10 a node
+whose instances exceed every pool is refused. In phase 11 a declared split is also taken when it is the
 only way the node fits.
 
 ## The floor
@@ -96,7 +96,7 @@ smaller machine's order is still a candidate on a larger one, as a prefix or as 
 added device, so adding a device cannot raise the floor above the smaller machine's best prefix.
 
 The partitioner's plan is discarded when its modelled step time is above the floor's, and the
-floor is taken. H9 holds this in the model. H10 holds it in measurement as well; see "Rebalancing".
+floor is taken. Phase 10 holds this in the model. Phase 11 holds it in measurement as well; see "Rebalancing".
 
 ## The algorithm
 

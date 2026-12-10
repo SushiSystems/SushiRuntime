@@ -2,7 +2,7 @@
 
 **Status:** Open — in progress; every task is written against SPEC.md section 8 and its amendments, and nothing is built.
 
-**Implements:** PROFILING#P1, PROFILING#P2, PROFILING#P3, PROFILING#P4
+**Implements:** PROFILING 1, PROFILING 2, PROFILING 3, PROFILING 4
 
 ## How to read it
 
