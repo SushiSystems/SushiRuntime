@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 2026-12-10 — tooling: Required sushicore 0.24.0, which removes the pre-commit hook (`cli/pyproject.toml`, `tools/settings.py`).
 - 2026-12-10 — ci: Removed the job that built SushiBLAS against each commit (`.github/workflows/ci.yml`).
 - 2026-12-10 — tools: Removed the pre-commit hook; the checkers run through `python -m sushicore.tools check .` and CI, and the commit-msg hook stays (`tools/hooks/`).
 - 2026-12-10 — docs: Rewrote the retired phase codes (BB-n, WP-n, H9, P3, R9) in READMEs, test comments and backlog rows to the integer phases of their design topics (`docs/design/README.md`).
