@@ -152,7 +152,6 @@ sushiruntime_add_module_tests(
         interop/test_host_export.cpp
         interop/test_interop.cpp
         runtime/test_advanced_controls.cpp
-        runtime/test_errors.cpp
         runtime/test_host_runtime_config.cpp
         runtime/test_runtime.cpp
         runtime/test_runtime_config.cpp

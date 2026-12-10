@@ -80,7 +80,7 @@ records the same work each step pays. The suite asserts nothing.
 
 ## test_device_sized.cpp
 
-The file covers the launches of phase P3 of `docs/design/GRAPH_REPLAY/README.md` (sections D.2 and G): a
+The file covers the launches of phase 4 of `docs/design/GRAPH_REPLAY/README.md` (sections D.2 and G): a
 `Recorder::kernel(DeviceSized, ...)` and a `sized_from_device` task, both sized by a count a
 predecessor wrote in the same step. `Small_SizedFromDevice` and `Small_DeviceSizedLaunch` run on a host
 runtime, where a device-sized launch and a resolver have a host form that loops on the calling thread.

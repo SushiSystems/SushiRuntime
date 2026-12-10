@@ -23,7 +23,7 @@ shared and one host-resident.
 
 ## test_dynamic.cpp
 
-The file covers the persistent-graph, late-binding path, work package WP-1 of
+The file covers the persistent-graph, late-binding path, work package phase 2 of
 `docs/design/SIMULATION_ENGINE_SUBSTRATE_PLAN/`. A graph whose live size or per-step participation
 changes between steps must be compiled exactly once and replayed, never recompiled. Each test
 asserts the numerical result against a vector built on the host, and where the plan changes between

@@ -40,7 +40,7 @@ endforeach()
 
 # --- Flag hygiene ------------------------------------------------------------
 #
-# The assertion BB-3's split exists to make: a consumer inherits the library's
+# The assertion the split of `ENGINE_BACKBONE_REFACTOR` phase 4 exists to make: a consumer inherits the library's
 # floating-point contract and nothing else. Warnings, -Werror, sanitizers and the
 # ISA of the machine that built the package are development choices of that
 # project, and a consumer silently compiling under them gets build failures whose

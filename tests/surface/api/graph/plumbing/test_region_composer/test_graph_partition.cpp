@@ -57,11 +57,13 @@
 #include <SushiRuntime/core/operation_kind.hpp>
 #include <SushiRuntime/core/span.hpp>
 #include <SushiRuntime/handle/bound_operands.hpp>
+#include <SushiRuntime/handle/global_handle.hpp>
 #include <SushiRuntime/machine/device_description.hpp>
 #include <SushiRuntime/machine/device_kind.hpp>
 #include <SushiRuntime/machine/local_part_kernels.hpp>
 #include <SushiRuntime/machine/node_split.hpp>
 #include <SushiRuntime/machine/split_part.hpp>
+#include <SushiRuntime/region/buffer_region.hpp>
 #include <SushiRuntime/report/partition_report.hpp>
 
 using namespace SushiRuntime;

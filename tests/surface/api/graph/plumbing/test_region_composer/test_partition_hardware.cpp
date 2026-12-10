@@ -23,7 +23,7 @@
 
 /**
  * @file test_partition_hardware.cpp
- * @brief Measures the three graphs of the H9 acceptance on a machine with a CUDA GPU, a HIP GPU and a CPU.
+ * @brief Measures the three graphs of the phase 10 acceptance on a machine with a CUDA GPU, a HIP GPU and a CPU.
  * @see tests/surface/api/graph/plumbing/README.md
  * @author Mustafa Garip
  */
@@ -62,7 +62,7 @@
 
 using namespace SushiRuntime;
 
-/** @brief Measures what the partitioner gives the three graphs of the H9 acceptance on the first machine. */
+/** @brief Measures what the partitioner gives the three graphs of the phase 10 acceptance on the first machine. */
 namespace PartitionHardwareTests
 {
     namespace
@@ -107,7 +107,7 @@ namespace PartitionHardwareTests
         constexpr std::uint32_t K_SPREAD = 2654435761u;
 
         /**
-         * @brief The ratio of the H9 acceptance: the step with every device is at most this many times the
+         * @brief The ratio of the phase 10 acceptance: the step with every device is at most this many times the
          *        step on the CUDA GPU alone, and the planned chain is at most this many times its best forced cut.
          * @see docs/agent/2026_11_02_GLOBAL_HANDLE/SPEC.md, row H9.
          */
@@ -753,7 +753,7 @@ namespace PartitionHardwareTests
                 print_number(name + ".cpu_holds_a_node", cpu_holds_ ? 1.0 : 0.0, "flag");
             }
 
-            /** @brief Asserts the two sentences of H9 for the two graphs that are compared with the CUDA GPU alone. */
+            /** @brief Asserts the two sentences of phase 10 for the two graphs that are compared with the CUDA GPU alone. */
             static void expect_h9_against_cuda_alone()
             {
                 ASSERT_TRUE(every_.failure.empty()) << every_.failure;
@@ -789,7 +789,7 @@ namespace PartitionHardwareTests
                 return forced;
             }
 
-            /** @brief Asserts the sentence of H9 for the chain: the planned step is at most 1.05 times the best forced cut. */
+            /** @brief Asserts the sentence of phase 10 for the chain: the planned step is at most 1.05 times the best forced cut. */
             static void expect_h9_chain(const Outcome& planned, const PlannedCut& cut, const ForcedCuts& forced)
             {
                 ASSERT_TRUE(planned.failure.empty()) << planned.failure;
@@ -863,7 +863,7 @@ namespace PartitionHardwareTests
     };
 
     /**
-     * @brief Tests the first sentence of the H9 acceptance for a set of independent equal nodes: the step
+     * @brief Tests the first sentence of the phase 10 acceptance for a set of independent equal nodes: the step
      *        with every device is at most 1.05 times the step on the CUDA GPU alone, and at most that step
      *        when the CPU holds a node.
      */
@@ -887,7 +887,7 @@ namespace PartitionHardwareTests
     }
 
     /**
-     * @brief Tests the second sentence of the H9 acceptance for a chain whose carried buffers exceed the CUDA
+     * @brief Tests the second sentence of the phase 10 acceptance for a chain whose carried buffers exceed the CUDA
      *        GPU's memory: the planned step is at most 1.05 times the best of the cuts forced one, two and four
      *        nodes to either side of the planned cut.
      */

@@ -5,7 +5,7 @@ that need a runtime forced onto the scheduler take the program's one through `Te
 since `RuntimeConfig::force_scheduler` is set at creation. The tests name no layer: which path ran a plan
 is an inside detail, and a run must give the right bytes on both.
 
-The file covers the native CPU execution path, work package WP-7 of
+The file covers the native CPU execution path, work package phase 8 of
 `docs/design/SIMULATION_ENGINE_SUBSTRATE_PLAN/`. `add_host()` runs plain C++ on a worker thread
 with no SYCL submission. The task is ordered into the graph by the data it touches and shares one
 completion contract with kernel tasks.
@@ -15,7 +15,7 @@ completion contract with kernel tasks.
 | `HostTaskRunsAfterKernel` | A native host task ordered after a device kernel must see the kernel's output. The task is dispatched only once the kernel's event has completed, so the shared USM the kernel wrote is visible on the host. The ordering comes from the shared buffer `a`. |
 | `KernelRunsAfterHostTask` | A device kernel ordered after a native host task must see the host's writes. The kernel waits on the inline completion of the host task before it is dispatched, and shared USM written on the host is visible on the device. |
 | `UntrackedHostTaskRunsEveryStep` | An untracked native task runs once per step, which proves that the form without dependencies is both a root and a leaf and replays on every step. |
-| `ThrowingHostTaskFailsTheRun` | A native task that throws fails the run, which is the error isolation of work package WP-0. |
+| `ThrowingHostTaskFailsTheRun` | A native task that throws fails the run, which is the error isolation of work package phase 1. |
 | `TheRuntimeRunsAGraphAfterAHostTaskThrew` | A fresh graph runs cleanly on the same runtime afterwards. Native tasks therefore share the kernel error path and do not latch the worker pool dead. |
 
 The file covers per-dispatch node event records, the clock pairing and steady-state capture. The
@@ -111,7 +111,7 @@ A run must be cancellable from another thread. An otherwise unbounded `run_until
 promptly when a second thread calls `cancel()`, and the pool must stay usable so that a later run
 completes normally. Cancellation is reset per run; it does not latch.
 
-The file covers layer 1 of `docs/design/GRAPH_REPLAY/README.md` (sections C and G, phase P1).
+The file covers layer 1 of `docs/design/GRAPH_REPLAY/README.md` (sections C and G, phase 2).
 
 A chainable plan runs as an in-order chain and matches the scheduler. The oracle is a host model of
 the workload: the integer buffers must match its bytes, and the `State` field matches within the
@@ -144,7 +144,7 @@ A single kernel cannot dereference USM from two device contexts that are not pee
 detects such a node on its first dispatch and fails the run with a precise error, before the node
 can make an illegal cross-context access. The guard is section 5.4 of
 `docs/design/SIMULATION_ENGINE_SUBSTRATE_PLAN/`. Splitting data together with the work across
-devices belongs to work package WP-5 of the same document, and until that is built the guard
+devices belongs to work package phase 6 of the same document, and until that is built the guard
 enforces the co-location contract. The check needs at least two device contexts, so the fixture
 skips on a single-device machine.
 
@@ -163,7 +163,7 @@ it. The scheduler can: if a node could start before a node it reads from had fin
 work-item could see a neighbour's partial result, a two-worker run and a sixteen-worker run would
 disagree in the low bits and nothing would report an error. The compiler can: fast-math licenses reassociation, so the same source may be
 folded in a different order in two builds, and FMA contraction rounds once where the source says
-twice. This suite varies the pool size, which the `worker_count` setting from item BB-2 of
+twice. This suite varies the pool size, which the `worker_count` setting from phase 3 of
 `docs/design/ENGINE_BACKBONE_REFACTOR/` makes possible, and it separately asserts the compiler
 contract, which no scheduling discipline can replace.
 
@@ -296,8 +296,8 @@ the transfers of the tests before.
 
 ### `NamingTheLastNodeReachesTheNodeTable`
 
-Any node can be given a diagnostic name that reaches its row of the observation's `NodeTable`. This is requirement R8
-of `docs/design/LAYERED_EXECUTION/PHYSICS_SUBSTRATE_REQUIREMENTS.md`. Without a name every node reports as
+Any node can be given a diagnostic name that reaches its row of the observation's `NodeTable`. This is phase 23
+of `docs/design/LAYERED_EXECUTION/` (`PHYSICS_SUBSTRATE_REQUIREMENTS.md`). Without a name every node reports as
 "unnamed_task" whichever `add()` produced it, and a profile of a real graph is a list of identical
 labels.
 

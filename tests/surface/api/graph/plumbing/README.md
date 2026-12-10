@@ -214,7 +214,7 @@ holds one journal per graph, `journals_of()` finding them by name.
 
 Large, on the first machine: a CUDA GPU (the 3080 Ti), a HIP GPU (the integrated GPU) and a CPU in one runtime
 made with a profile file and work sharing set to `WorkSharing::Time`. Each test skips, naming what is missing, on a machine without all three. The tests
-measure the three graphs of the H9 acceptance with the engine's clock, over `world.run(steps)`: the best of seven
+measure the three graphs of the phase 10 acceptance with the engine's clock, over `world.run(steps)`: the best of seven
 timed runs of 32 steps for the independent and the layered graph, the best of three runs of 6 steps for the
 chain, after untimed warm-up steps. Every number is printed as `[h9] name value unit` and is meant to be pasted
 into `docs/agent/2026_11_02_GLOBAL_HANDLE/REPORT.md`. The three graphs hold a host check of the bytes they leave.

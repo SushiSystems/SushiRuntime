@@ -12,9 +12,9 @@ speed or correctness; `sr bench` runs it. The correctness promises live in the s
 Three design documents are cited by path in the sections that came from the integration tests:
 
 - `docs/design/GRAPH_REPLAY/README.md`, the replay layers and their phases.
-- `docs/design/SIMULATION_ENGINE_SUBSTRATE_PLAN/`, the work packages WP-0 to WP-7 and their
+- `docs/design/SIMULATION_ENGINE_SUBSTRATE_PLAN/`, the work packages, phases 1 to 8, and their
   numbered sections.
-- `docs/design/ENGINE_BACKBONE_REFACTOR/`, the backbone items BB-0 to BB-8.
+- `docs/design/ENGINE_BACKBONE_REFACTOR/`, the backbone items, phases 1 to 9.
 
 A section is named after a test file, and a subsection after the test, helper or topic it describes.
 Test prefixes and the device fixture follow `tests/engine/scheduler/README.md`.

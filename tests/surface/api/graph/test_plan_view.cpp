@@ -49,8 +49,10 @@
 #include <SushiRuntime/core/operation_kind.hpp>
 #include <SushiRuntime/core/placement_class.hpp>
 #include <SushiRuntime/core/span.hpp>
+#include <SushiRuntime/handle/bound_operands.hpp>
 #include <SushiRuntime/handle/global_handle.hpp>
 #include <SushiRuntime/machine/node_split.hpp>
+#include <SushiRuntime/machine/split_part.hpp>
 
 #include "support/host_runtime.hpp"
 

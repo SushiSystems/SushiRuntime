@@ -132,7 +132,7 @@ access. TaskScheduler::execute_task does the routing.
 The scheduler verifies on a node's first dispatch that all its USM lives on one device context,
 because a single kernel cannot touch two non-peer contexts at once. It caches the result in
 locality_checked_ so later steps pay nothing. A node is dispatched serially across steps, so a plain
-flag needs no synchronisation. Cross-device execution is a WP-5 concern; until then co-location is
+flag needs no synchronisation. Cross-device execution is a concern of phase 6 of `docs/design/SIMULATION_ENGINE_SUBSTRATE_PLAN/`; until then co-location is
 the contract this guard enforces.
 
 ### placement_ and place_on
