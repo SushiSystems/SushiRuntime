@@ -1,6 +1,6 @@
 # Plan build cost
 
-**Status:** Open — C1 to C6 planned
+**Status:** Open — phases 1 to 6 planned
 **About:** What recording and compiling a task graph costs per node and per build, and how it is kept low.
 **Modules:** `modules/engine/graph`, `modules/engine/dependency_tracking`
 
@@ -33,7 +33,7 @@ Reading the path a build takes shows where a build spends work that does not dep
 What each of these costs in time is not known. The reading gives the work done, not its share of
 the 15 to 20 microseconds.
 
-## Decision
+## Solution
 
 The build path does work in proportion to the graph it is given, and a build of a small graph
 allocates nothing that an earlier build already allocated. Every change is behind an interface the
@@ -45,9 +45,13 @@ its gain against it. A phase whose gain the benchmark does not show is withdrawn
 Reusing a whole plan when the recording has the same shape is the plan cache's subject and is
 designed in [plan reuse](../LAYERED_EXECUTION/PLAN_REUSE.md).
 
+## Literature review
+
+None.
+
 ## Design
 
-### The benchmark (C1)
+### The benchmark (phase 1)
 
 `tests/surface/api/graph/benchmark_plan_cycle.cpp` times four cycles on one graph, each for 1,
 16 and 256 nodes:
@@ -63,7 +67,7 @@ It prints the host time per node. The difference between `rebuild_changed` and `
 cost this topic owns. The zones `plan.build`, `plan.compile`, `plan.prepare` and `plan.classify` split
 it when the profiler is on.
 
-### A tracker that knows whether it holds history (C2)
+### A tracker that knows whether it holds history (phase 2)
 
 `DependencyTracker` counts the accesses it holds. `resolve()` raises the count, and `reset()`
 returns at once when the count is zero. A reset of an empty tracker then costs one load, so the
@@ -72,7 +76,7 @@ second reset of a build and the reset of a graph that recorded no access cost no
 The count is one `std::atomic<std::size_t>`, raised with `fetch_add` in `resolve()`. `reset()` runs
 only after compilation has finished, as it does today, so it reads the count without a race.
 
-### A task graph that is used again (C3)
+### A task graph that is used again (phase 3)
 
 `TaskGraph` gains `restart()`: it drops any node left from a build that did not compile, resets the
 tracker and returns the registration counter to zero. After `restart()` the graph behaves as a
@@ -84,7 +88,7 @@ build. The 64 KiB tracker and its epoch manager are then allocated once per cach
 Set aside: a pool of task graphs shared by all caches. A cache builds on one thread at a time, so
 it never needs a second graph, and a shared pool would add a lock to the build path.
 
-### A cycle check that costs what the graph can hide (C4)
+### A cycle check that costs what the graph can hide (phase 4)
 
 A cycle needs an edge between two nodes of the graph. When every node is a root, no node has a
 predecessor, so no such edge exists and the check has nothing to find. `finish_compile()` skips it
@@ -94,7 +98,7 @@ For the graphs that are checked, the map from node to in-degree becomes a vector
 node address and searched by bisection. It is one allocation in place of one per bucket chain, and
 the answer is the same.
 
-### Recording entries from a block (C5)
+### Recording entries from a block (phase 5)
 
 `NodeEntry`, `RawNodeEntry` and `AccessNode` are small records with one owner each, the graph or
 the tracker, and all of them die before the build returns. Each owner takes them from a block list
@@ -114,7 +118,7 @@ plan, so its lifetime is the plan's.
 Set aside: one arena for all three record types. The graph and the tracker are separate modules,
 and an arena shared between them would make each depend on the other's lifetime.
 
-### History by buffer, then by interval (C6)
+### History by buffer, then by interval (phase 6)
 
 A shard holds one history per buffer, so an access never meets the history of another buffer that
 hashes beside it.
@@ -162,12 +166,12 @@ only one in flight.
 
 | Id | Phase | State |
 | --- | --- | --- |
-| C1 | A benchmark of the record, build and run cycle. Done when: benchmark_plan_cycle prints the host time per node of rerun, rebuild and tiles at 1, 16 and 256 nodes. | planned |
-| C2 | A tracker that knows whether it holds history. Done when: a test resets an empty tracker and a filled one, and the rebuild row states the gain. | planned |
-| C3 | A task graph used again. Done when: a test shows restart() issues the indices a new graph issues, and PlanCache constructs one TaskGraph in its lifetime. | planned |
-| C4 | A cycle check that costs what the graph can hide. Done when: a graph of independent nodes compiles without the check and every cycle test still refuses its cycle. | planned |
-| C5 | Recording entries from a block. Done when: a second build of the same recording allocates no NodeEntry, RawNodeEntry or AccessNode. | planned |
-| C6 | History by buffer. Done when: an access walks only its own buffer's history, the edge tests pass unchanged, and the tiles row states what remains. | planned |
+| 1 | A benchmark of the record, build and run cycle. Done when: benchmark_plan_cycle prints the host time per node of rerun, rebuild and tiles at 1, 16 and 256 nodes. | planned |
+| 2 | A tracker that knows whether it holds history. Done when: a test resets an empty tracker and a filled one, and the rebuild row states the gain. | planned |
+| 3 | A task graph used again. Done when: a test shows restart() issues the indices a new graph issues, and PlanCache constructs one TaskGraph in its lifetime. | planned |
+| 4 | A cycle check that costs what the graph can hide. Done when: a graph of independent nodes compiles without the check and every cycle test still refuses its cycle. | planned |
+| 5 | Recording entries from a block. Done when: a second build of the same recording allocates no NodeEntry, RawNodeEntry or AccessNode. | planned |
+| 6 | History by buffer. Done when: an access walks only its own buffer's history, the edge tests pass unchanged, and the tiles row states what remains. | planned |
 
 ## Open questions
 
