@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 2026-12-10 — ci: Removed the job that built SushiBLAS against each commit (`.github/workflows/ci.yml`).
 ## v0.8.0 — 2026-12-09
 
 - 2026-12-09 — scheduler: Let one poller take a split node's submitted parts, so two pollers of one node no longer race on them (B-65, `event_polling.cpp`).
