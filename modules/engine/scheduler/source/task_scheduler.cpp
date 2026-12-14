@@ -234,6 +234,11 @@ namespace SushiRuntime
             parts_->run.quiescence.wait();
         }
 
+        void TaskScheduler::set_drain_call(void (*call)(void* owner) noexcept, void* owner) noexcept
+        {
+            parts_->run.quiescence.set_drain_call(call, owner);
+        }
+
         bool TaskScheduler::run_failed() const
         {
             return parts_->run.outcome.has_failed();

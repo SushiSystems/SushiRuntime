@@ -23,7 +23,7 @@
 
 /**
  * @file test_quiescence_latch.cpp
- * @brief Tests QuiescenceLatch: a wait returns once every added unit retired.
+ * @brief Tests QuiescenceLatch: a wait and the drain call follow the last retire.
  * @see tests/engine/scheduler/README.md
  * @author Mustafa Garip
  */
@@ -70,4 +70,29 @@ TEST(Medium_QuiescenceLatch, TheWaiterWakesAfterTheLastRetire)
 
     EXPECT_EQ(retired.load(), 3) << "the wait returned before every unit retired";
     worker.join();
+}
+
+namespace
+{
+    /** @brief Counts the drain calls it is handed, through the int at @p count. */
+    void count_drain(void* count) noexcept
+    {
+        ++*static_cast<int*>(count);
+    }
+} // namespace
+
+/** @brief Tests that the drain call is made once, by the retire that empties the latch. */
+TEST(Small_QuiescenceLatch, TheDrainCallIsMadeByTheLastRetireOnly)
+{
+    QuiescenceLatch latch;
+    int calls = 0;
+    latch.set_drain_call(&count_drain, &calls);
+    latch.add(2);
+
+    latch.retire();
+    const int after_first = calls;
+    latch.retire();
+
+    EXPECT_EQ(after_first, 0);
+    EXPECT_EQ(calls, 1);
 }

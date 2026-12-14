@@ -120,6 +120,7 @@ kept, and a second `take()` returns none.
 | --- | --- |
 | `AnEmptyLatchDoesNotWait` | An empty latch's wait returns at once. |
 | `Medium_QuiescenceLatch.TheWaiterWakesAfterTheLastRetire` | A waiter wakes only after the last of three units retires. |
+| `TheDrainCallIsMadeByTheLastRetireOnly` | Of two retires, only the one that empties the latch makes the drain call. |
 
 ## test_range_task.cpp
 

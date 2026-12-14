@@ -62,7 +62,18 @@ namespace SushiRuntime
                     inflight_.fetch_add(static_cast<long long>(count), std::memory_order_relaxed);
                 }
 
-                /** @brief Counts one task out of the run and wakes wait() on the last one. */
+                /**
+                 * @brief Names a call made on the thread that retires the last task, after wait()
+                 *        is woken; null removes it.
+                 * @pre No task is counted; the call must not throw.
+                 */
+                void set_drain_call(void (*call)(void* owner) noexcept, void* owner) noexcept
+                {
+                    drain_call_ = call;
+                    drain_owner_ = owner;
+                }
+
+                /** @brief Counts one task out of the run, wakes wait() and makes the drain call on the last one. */
                 void retire() noexcept
                 {
                     if (inflight_.fetch_sub(1, std::memory_order_acq_rel) == 1)
@@ -72,6 +83,8 @@ namespace SushiRuntime
                             std::lock_guard<std::mutex> lock(mutex_);
                         }
                         drained_.notify_all();
+                        if (drain_call_ != nullptr)
+                            drain_call_(drain_owner_);
                     }
                 }
 
@@ -94,6 +107,10 @@ namespace SushiRuntime
 
                 /// @brief Signalled when inflight_ reaches zero.
                 std::condition_variable drained_;
+                /// @brief Made when inflight_ reaches zero; null for none.
+                void (*drain_call_)(void* owner) noexcept = nullptr;
+                /// @brief Handed to drain_call_.
+                void* drain_owner_ = nullptr;
         };
 
     } // namespace Scheduler

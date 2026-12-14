@@ -191,6 +191,14 @@ namespace SushiRuntime
                 void wait_quiescent();
 
                 /**
+                 * @brief Names a call made on the thread that retires the last task counted into
+                 *        a run, once every node of it is finalized; null removes it.
+                 * @pre Called before start(); the call must not throw or wait on the pool.
+                 * @see modules/engine/scheduler/README.md
+                 */
+                void set_drain_call(void (*call)(void* owner) noexcept, void* owner) noexcept;
+
+                /**
                  * @brief Reports whether a task failed during the current run.
                  *
                  * Read by the completion sentinel to deliver the error to the caller

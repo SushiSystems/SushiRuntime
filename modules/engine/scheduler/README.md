@@ -338,7 +338,8 @@ that worker and its peers have finished the poll bookkeeping (trigger_successors
 the run's final nodes. Returning from execute() then destroys the CompiledGraph while those workers
 still touch its nodes: a use-after-free the TSan lane catches in Node::~Node. inflight_ is
 incremented at submit() and at successor push and decremented after each poll release, so it reaches
-zero only once every node has been fully finalized. wait_quiescent() blocks the caller on that.
+zero only once every node has been fully finalized. wait_quiescent() blocks the caller on that;
+set_drain_call() runs a call on the retiring thread then, which starts the next step of a sequence.
 
 ### arm_for_execution
 
