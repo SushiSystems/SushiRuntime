@@ -1,51 +1,98 @@
 # Phase 2: Vulkan interop, the missing half
 
-Phase 2a is the `interop` module, shaped by SushiEngine's
-`docs/design/SYCL_VULKAN_INTEROP/README.md`, which supersedes this page where the two differ. Phase 2b is
-unbuilt.
+Phase 2a is the `interop` module, paired with SushiEngine's
+`docs/design/EXECUTION/INTEROP_AND_HANDOFF.md` (which governs engine-side bridge rules). Phase 2b
+is unbuilt.
 
-**The problem, precisely.** Every GPU result reaches the renderer today through a host round-trip
-(solver → `read_range` → mirror → ECS → extract → Vulkan upload). The engine shipped its half:
-exportable, UUID-stamped, dedicated allocations behind `render/interop.hpp`, with the explicit
-note that *"the importing half belongs to whoever owns the other API, which for SushiRuntime
-means the runtime"*, and `vulkan_interop_buffer.cpp:249` has **no callers** because there is
-nothing to call into. Four consumers are recorded waiting: animation palettes, soft-body deformed
-vertices, VFX sim, and the render extract itself. On the runtime side there are exactly two
-missing capabilities: memory import and completion export. (`IExecutionEngine::execute` returns
-an empty `sycl::event{}` with the warning *"do not chain SYCL dependencies on this value"*:
-`execution_engine.hpp:152`.)
+## Problem
 
-**Phase 2a: External memory import (ship first).**
-- New public surface: `memory/external.hpp`;
-`Runtime::import_buffer<T>(const ExternalMemoryDescriptor&) → Buffer<T>`. The descriptor
-  carries what the engine's export half already produces: OS handle (Win32 handle / POSIX fd),
-  allocation size, and the device UUID to match against the runtime's device (the engine stores
-  it in `DeviceInfo` for exactly this). The returned handle participates in dependency tracking
-  like any `Buffer<T>`: `region()`, `Reads`/`Writes`, residency `Device`.
-- Implementation is per-toolchain behind one seam: intel-llvm/DPC++ via
-  `sycl_ext_oneapi_external_memory`; AdaptiveCpp via its native interop handles (CUDA external
-  memory / Level Zero import under the hood). The seam mirrors `sycl_compat.hpp`'s existing
-  pattern: detection idiom, not `#ifdef` spray. A toolchain with no import path fails at
-  `import_buffer` with `Errc::unsupported`, at the call site, not mid-run.
-- Ownership: imported memory is *borrowed*; the runtime never frees it, `usm_owner` records it
-  as import-typed so `get_queue_for_ptr` routes correctly and `free_usm` on it is an error.
-- Sync in 1a is the coarse-but-correct contract: the importing consumer calls
-  `RunHandle::wait()` (or `run()` returns) before the Vulkan queue reads. That alone deletes the
-  copy and the staging upload; latency overlap comes next.
+Every GPU result used to reach the renderer through a host round-trip (solver → `read_range` →
+mirror → ECS → extract → Vulkan upload). Phase 2a removed the host copy for single buffers, but
+two bottlenecks remain at the Vulkan–SYCL boundary:
 
-**Phase 2b: Completion export (the overlap half).**
-- A run whose outputs feed Vulkan must end in something a `VkQueue` can wait on. Two candidate
-  designs, decided at implementation against both toolchains:
-  (i) export a timeline-semaphore signal: `run_async(SignalDescriptor)` where the sentinel's
-  completion signals an imported `VkSemaphore` (DPC++: `sycl_ext_oneapi_external_semaphore`);
-  (ii) expose the run's final events per imported buffer and let the engine bridge them.
-  Design (i) is the target: it keeps SYCL types out of the engine and matches the sentinel
-  mechanism the engine never sees.
-- Non-goal: importing Vulkan *images*. The engine's export half deals in buffers; hardware-
-  filtered volume sampling is exactly the render-resource domain P4 excludes.
+1. **Per-slot dedicated imports force per-tick graph invalidation.** A ring consumer that exports
+   3 to 5 separate dedicated `VkDeviceMemory` allocations rotates raw device pointers every tick.
+   Because compiled graphs and Layer 2 `command_graph` recordings capture buffer base addresses,
+   pointer rotation forces callers to rebuild and recompile device graphs on every tick and consumes
+   one OS handle and dedicated WDDM memory allocation per ring slot.
+2. **Host-blocking completion drains the GPU and triggers WDDM contention.** Today
+   `CompletionToken` has no GPU-timeline signal (`IExecutionEngine::execute` returns no exportable
+   semaphore, and `ChainRun::finish` / `ChainReplay::finish` block on `queue_.wait_and_throw()`).
+   On a single GPU sharing CUDA (SYCL) and Vulkan, blocking the host thread between simulation and
+   rendering stalls both pipelines and incurs multi-millisecond context-switch waits behind graphics
+   work (measured at 3.6 ms in `chain.wait` on the target RTX 3080 Ti in SushiEngine's trace).
 
-**Proof.** A new `interop_demo` in `applications/examples/` (compiled in CI when the toolchain supports it):
-device kernel writes positions into an imported buffer, a host-side Vulkan stub validates
-contents with zero copies; the engine's `vulkan_interop_buffer.cpp:249` gains its first caller;
-animation's palette readback loop (`device_batch_evaluator.hpp:241-250`, element-by-element
-`operator[]`) is deleted in the adoption pass.
+## Phase 2a: External memory import (built; single-slab ring extension)
+
+- **Public surface (`modules/surface/interop` and `modules/surface/api/include/SushiRuntime/api/interop/interop.hpp`):**
+  `Runtime::import_device<T>(const ExternalMemoryDescriptor&)` imports an exported Vulkan device
+  allocation (Win32 NT handle or POSIX opaque FD, allocation byte size, device UUID matched against
+  `InteropCapabilities::device_uuid`, and explicit `ExternalHandleKind`) and returns an ordinary
+  `Buffer<T>` over a borrowed `Allocation`.
+- **Implementation seam:** intel-llvm/DPC++ via `sycl_ext_oneapi_bindless_images`
+  (`import_external_memory`, `map_external_linear_memory`, capability-probed through
+  `sycl::aspect::ext_oneapi_external_memory_import` and `supports_importing_handle_type`).
+  `ExternalHandleKind::Unspecified` is rejected at translation; handle ownership follows one rule
+  (Win32: exporter closes; POSIX: driver owns FD on successful import).
+- **Single-slab ring support (additive, zero API break):** A ring consumer allocates **one**
+  exportable `VkDeviceMemory` + `VkBuffer` sized `K_SLOTS * aligned_slot_stride` and imports it
+  once via `import_device<T>()`, yielding one stable `Buffer<T>` base pointer. Simulation kernels
+  address slot `s` as `base + s * stride` (reading `s` from the device parameter slab in
+  [GRAPH_REPLAY/DAG_REPLAY_AND_BATCHING.md](../GRAPH_REPLAY/DAG_REPLAY_AND_BATCHING.md)), while
+  dependency tracking continues to track byte sub-intervals (`BufferRegion`) over the single
+  allocation. One OS handle, one WDDM allocation, and zero graph pointer invalidations on ring
+  rotation.
+
+## Phase 2b: External timeline semaphore sync (the overlap half)
+
+Phase 2b replaces host-blocking `wait()` at the SYCL–Vulkan boundary with GPU-timeline
+synchronization over an exported Vulkan timeline semaphore (`VK_SEMAPHORE_TYPE_TIMELINE`).
+
+### Capability probe and ownership
+
+- Extend `InteropCapabilities` (`modules/surface/interop/include/SushiRuntime/interop/interop_capabilities.hpp`)
+  with `semaphore_import` and `importable_semaphore_kinds`, probed via
+  `sycl::aspect::ext_oneapi_external_semaphore_import` and
+  `supports_importing_handle_type` for `timeline_win32_nt_handle` (Win32) and `timeline_fd`
+  (POSIX).
+- Add `ExternalSemaphoreDescriptor` (OS handle, explicit `ExternalSemaphoreHandleKind`, device UUID
+  matching the paired SYCL device) and an RAII `ExternalSemaphore` handle returned by
+  `Runtime::import_semaphore(const ExternalSemaphoreDescriptor&)`.
+- Borrowed ownership and handle closing mirror Phase 2a exactly (Win32: exporter owns and closes
+  the NT handle after import; POSIX: driver takes ownership of the FD on success). Zero SYCL types
+  leak into public headers.
+
+### Submission attachment on Chain, Replay, and `RunBatch`
+
+- Define a plain value struct `ExternalSemaphoreOp { ExternalSemaphore* semaphore; std::uint64_t value; }`
+  and allow callers to attach optional wait operations (`wait_before`) and signal operations
+  (`signal_after`) to an asynchronous `Graph`, `DynamicGraph`, or `RunBatch` submission.
+- On submission onto the device's in-order execution queue:
+  1. Enqueue `queue.submit([&](sycl::handler& h) { h.ext_oneapi_wait_external_semaphore(sem, wait_val); })`
+     before the step or batch runs when recycling a ring slot whose prior Vulkan render pass may
+     still be in flight (preventing write-after-read without a host wait).
+  2. Submit the `ChainRun`, explicit-DAG `ChainReplay` (`ext_oneapi_graph`), or chained/replayed
+     `RunBatch` onto that same queue.
+  3. Enqueue `queue.submit([&](sycl::handler& h) { h.ext_oneapi_signal_external_semaphore(sem, signal_val); })`
+     after the final publish step so Vulkan's `vkQueueSubmit2` waits on `signal_val` at
+     `VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT` directly on the GPU timeline.
+- When `semaphore_import` is false (or on a toolchain without the extension), `import_semaphore`
+  returns `ErrorCode::Unsupported` at setup time so the consumer falls back cleanly to the Phase 2a
+  host-fence path with no silent mid-run failure.
+
+### Non-goals
+
+- Importing Vulkan images: the boundary transfers buffers only (P4).
+- Recording semaphore wait/signal nodes inside a `command_graph`: timeline values advance every
+  tick, so wait and signal commands are submitted immediately before and after `ext_oneapi_graph`
+  on the same in-order queue rather than baked into the finalized graph.
+
+## Proof obligations
+
+1. **Windows & Linux timeline spike (`EXECUTION` phase 42):** Vulkan exports a timeline semaphore,
+   SushiRuntime imports it via `sycl_ext_oneapi_bindless_images`, SYCL signals value `N`, Vulkan
+   waits on `N` and signals `N + 1`, and SYCL waits on `N + 1` before overwriting the slot — zero
+   host waits between them and clean under Vulkan synchronization validation.
+2. **Overlap verification:** With 3 frames in flight on a single RTX 3080 Ti, an Nsight Systems
+   capture shows simulation tick `T + 1` executing on the GPU while Vulkan renders tick `T`, with
+   zero host `cuStreamSynchronize` / `chain.wait` on the steady-state render-handoff path.
