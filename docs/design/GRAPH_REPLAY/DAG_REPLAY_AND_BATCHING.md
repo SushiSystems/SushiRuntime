@@ -216,4 +216,4 @@ Nothing in phases 9 to 13 is assumed to beat the CPU until measured on the targe
    command-group path so no redundant public verb is introduced.
 2. **Phase 13 `RunBatch` mixed-layer reporting:** When a batch mixes `Replay` and `Chain` plans,
    report `ExecutionLayer::Chain` (the lowest layer used) and record replayed step counts in
-   `RunReport`? Recommendation: yes — never over-report `Replay` when any graph ran on `Chain`.
+   `RunReport`? Recommendation: yes; never over-report `Replay` when any graph ran on `Chain`.

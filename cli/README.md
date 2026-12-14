@@ -295,8 +295,7 @@ The run-time folders of the packages go first on `PATH` (Windows) or `LD_LIBRARY
 for the build, and `build` records them in `.sushiruntime_package_dirs.json` in the tree, so
 `test`, `bench` and `run` put the same folders on the path without resolving again.
 
-Each package reaches CMake through a folder of the runtime's own, which sushicore's
-`PackageMirror` keeps as a copy of the chosen package: a file whose bytes did not change keeps its
+Each package reaches CMake through a folder of the runtime's own, which sushicore's package mirror keeps as a copy of the chosen package: a file whose bytes did not change keeps its
 time, so a new digest compiles again only what includes a changed header, and the tree is never
 cleaned for it.
 

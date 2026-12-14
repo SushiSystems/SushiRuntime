@@ -6,7 +6,7 @@ is unbuilt.
 
 ## Problem
 
-Every GPU result used to reach the renderer through a host round-trip (solver → `read_range` →
+Without this phase, every GPU result reaches the renderer through a host round-trip (solver → `read_range` →
 mirror → ECS → extract → Vulkan upload). Phase 2a removed the host copy for single buffers, but
 two bottlenecks remain at the Vulkan–SYCL boundary:
 
@@ -91,7 +91,7 @@ synchronization over an exported Vulkan timeline semaphore (`VK_SEMAPHORE_TYPE_T
 
 1. **Windows & Linux timeline spike (`EXECUTION` phase 42):** Vulkan exports a timeline semaphore,
    SushiRuntime imports it via `sycl_ext_oneapi_bindless_images`, SYCL signals value `N`, Vulkan
-   waits on `N` and signals `N + 1`, and SYCL waits on `N + 1` before overwriting the slot — zero
+   waits on `N` and signals `N + 1`, and SYCL waits on `N + 1` before overwriting the slot: zero
    host waits between them and clean under Vulkan synchronization validation.
 2. **Overlap verification:** With 3 frames in flight on a single RTX 3080 Ti, an Nsight Systems
    capture shows simulation tick `T + 1` executing on the GPU while Vulkan renders tick `T`, with
