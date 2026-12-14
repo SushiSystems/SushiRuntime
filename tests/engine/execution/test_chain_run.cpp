@@ -38,7 +38,10 @@
 #include <SushiRuntime/memory/usm_allocator.hpp>
 #include <SushiRuntime/memory/usm_request.hpp>
 #include <SushiRuntime/region/buffer_region.hpp>
+#include <SushiRuntime/report/drop_counts.hpp>
+#include <SushiRuntime/report/node_event_record.hpp>
 #include <SushiRuntime/runtime_assembly/context_factory.hpp>
+#include <SushiRuntime/task/task_types.hpp>
 #include <SushiRuntime/task/task_work.hpp>
 #include <SushiRuntime/core/result.hpp>
 
@@ -132,5 +135,45 @@ TEST(Medium_ChainRun, WaitReturnsAfterTheStep)
     ASSERT_TRUE(run.wait().has_value());
     EXPECT_EQ(*value, 1);
     ASSERT_TRUE(run.finish().has_value());
+    context->memory().release(value, 0);
+}
+
+/** @brief Tests that a profiled host-only task on a chain records a host span without an UnreadableEvent drop. */
+TEST(Medium_ChainRun, ProfiledHostOnlyTaskRecordsHostSpanWithoutUnreadableEventDrop)
+{
+    const auto context = SushiRuntime::Test::make_context();
+    int* const value = shared_integer(*context);
+    ASSERT_NE(value, nullptr);
+    TestSupport::HandleTable keys(context->handle_ports());
+    const std::vector<BufferRegion> region{keys.region(value)};
+
+    TaskGraph graph;
+    graph.add_task(TaskMetadata{}, region, region,
+                   [value](sycl::queue&, const std::vector<sycl::event>&) -> sycl::event
+                   {
+                       *value = 42;
+                       return sycl::event{};
+                   });
+    CompiledGraph plan = graph.compile().value();
+    plan.capture_base_state();
+    plan.chain = classify_chain(plan, *context);
+    ASSERT_TRUE(plan.chain.chainable);
+    plan.profiling = true;
+    plan.profiling_ledger.reserve(plan.profiling_multiplicities, 1, context->devices().count());
+
+    {
+        ChainRun run(*context, plan);
+        ASSERT_TRUE(run.submit_step(0).has_value());
+        ASSERT_TRUE(run.finish().has_value());
+    }
+
+    EXPECT_EQ(*value, 42);
+    EXPECT_EQ(plan.profiling_ledger.drops().of(DropCause::UnreadableEvent), 0u);
+    std::vector<NodeEventRecord> records;
+    plan.profiling_ledger.collect(records);
+    ASSERT_EQ(records.size(), 1u);
+    EXPECT_EQ(records[0].device_index, K_HOST_DEVICE_INDEX);
+    EXPECT_EQ(records[0].submit_ns, records[0].start_ns);
+    EXPECT_GE(records[0].end_ns, records[0].start_ns);
     context->memory().release(value, 0);
 }

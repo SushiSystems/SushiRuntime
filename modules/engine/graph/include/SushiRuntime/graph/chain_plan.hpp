@@ -58,6 +58,8 @@ namespace SushiRuntime
             std::uint32_t submit_thread = 0;      /**< Profiler thread index of the submitting thread; 0 when unknown. */
             std::vector<sycl::event> handed_over{}; /**< The events the node's body handed over, when it handed over any. */
             std::uint64_t submit_steady_ns = 0;     /**< Steady reading taken before the node's submit call began. */
+            std::uint64_t host_end_steady_ns = 0;   /**< Steady reading taken after a host-only task returned; 0 for device events. */
+            bool has_device_event = true;           /**< False when a host task ran on the host and returned no device event. */
         };
 
         /**

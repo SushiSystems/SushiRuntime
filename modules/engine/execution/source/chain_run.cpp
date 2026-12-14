@@ -185,11 +185,24 @@ namespace SushiRuntime
             if (!submitted)
                 return make_error(std::move(submitted.error()));
 
+            bool has_device_event = true;
+            std::uint64_t host_end_steady_ns = 0;
+            if (node.execution_mode() == Internal::Scheduler::Task::ExecutionMode::Host && handed_over.empty())
+            {
+                host_end_steady_ns = Internal::Observability::steady_now_ns();
+                const auto status =
+                    submitted.value().get_info<sycl::info::event::command_execution_status>();
+                Internal::Observability::EventTimestamps probe;
+                if (status == sycl::info::event_command_status::complete &&
+                    !Internal::Observability::read_event_timestamps(submitted.value(), probe))
+                    has_device_event = false;
+            }
+
             graph_.chain.pending_events.push_back(
                 Internal::Graph::PendingEvent{&node, step, std::move(submitted.value()),
                                               Internal::Graph::snapshot_widths(node),
                                               Internal::Profile::current_thread_index(), std::move(handed_over),
-                                              submit_steady_ns});
+                                              submit_steady_ns, host_end_steady_ns, has_device_event});
             return {};
         }
 
@@ -207,6 +220,20 @@ namespace SushiRuntime
                 if (!pe.node->has_timing_row())
                     continue;
                 const std::uint32_t index = pe.node->registration_index;
+                if (!pe.has_device_event)
+                {
+                    Internal::Observability::DispatchFacts facts;
+                    facts.node_index = index;
+                    facts.invocation = pe.step;
+                    facts.launched_width = pe.widths.launched;
+                    facts.live_width = pe.widths.live;
+                    facts.device_index = K_HOST_DEVICE_INDEX;
+                    facts.submit_thread = pe.submit_thread;
+                    ledger.record(facts, Internal::Observability::DispatchTimes{
+                        pe.submit_steady_ns, pe.submit_steady_ns, pe.host_end_steady_ns});
+                    continue;
+                }
+
                 Internal::Observability::EventTimestamps times;
                 if (!Internal::Observability::read_dispatch_timestamps(pe.event, pe.handed_over, times))
                 {
