@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- 2026-12-14 — api: Added `RunBatch`, which starts several graphs in list order as one pending run and returns a `BatchRunHandle` with one wait (`run_batch.hpp`).
+- 2026-12-14 — execution: Added `submit_sequence`, which runs a list of plans as one pending run on the host and scheduler engines (`execution_engine.hpp`).
+- 2026-12-14 — execution: Fixed a profiled chain logging UnreadableEvent for a host-only task; the task now records a host span (`chain_run.cpp`).
+- 2026-12-14 — graph: Made a graph whose nodes all sit on one device skip placement and coherence planning (`single_device_check.hpp`).
+- 2026-12-14 — api: Made a plan reuse keep its chain classification and registrations when no offload coordinator is installed (`plan_cache.cpp`).
+- 2026-12-14 — scheduler: Added `set_drain_call`, which the scheduler calls when the last task of a run retires (`task_scheduler.hpp`).
+- 2026-12-14 — handle: Made a `std::byte`, `unsigned char` or `char` view read any buffer as its bytes at any offset (`bound_operands.hpp`).
+- 2026-12-14 — cli: Stopped cleaning the build tree when a package digest changes; sushicore's package mirror keeps unchanged files' times (`library_packages.py`).
+- 2026-12-14 — tooling: Required sushicore 0.25.0, whose unlinked checker now runs in `check` (`cli/pyproject.toml`, `tools/settings.py`).
 - 2026-12-10 — tooling: Required sushicore 0.24.0, which removes the pre-commit hook (`cli/pyproject.toml`, `tools/settings.py`).
 - 2026-12-10 — ci: Removed the job that built SushiBLAS against each commit (`.github/workflows/ci.yml`).
 - 2026-12-10 — tools: Removed the pre-commit hook; the checkers run through `python -m sushicore.tools check .` and CI, and the commit-msg hook stays (`tools/hooks/`).
