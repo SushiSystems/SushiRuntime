@@ -389,6 +389,22 @@ The zones and values the USM allocator writes for an allocation and a release.
 | `Medium_UsmAllocatorZones.EachAllocationWritesOneValueOfItsOwnSize` | The value of an allocation is the size of that allocation, one value per allocation. |
 
 
+## benchmark_residency_kernel_cost.cpp
+
+Measures the wall time per node of a chain of dependent kernels on device 0, one buffer per node, for
+each residency (`Shared`, `Device`), element count (256 and 2^22 floats), host readback after each run,
+layer (the default runtime or the one forced onto the scheduler), chain length (100 and 5000 nodes),
+layout (one buffer per node, or windows of one buffer), and the idle memory alive beside the chain
+(none, one 2 GiB buffer, or 1500 buffers of 1 MiB, optionally written by the host once per 64 KiB
+after each run).
+Each row runs its chain 5 times to warm it and 30 times measured, and prints one `SR_MEASUREMENT` line
+in `us_per_node`. The suite is a `Benchmark_` suite, run by `sr bench`; it passes or fails nothing
+about the figures.
+
+| Benchmark | What it measures |
+| --- | --- |
+| `Benchmark_ResidencyKernelCost.WallTimePerNodeOverSharedAndDeviceBuffers` | Microseconds per node of one chain run, for each row. |
+
 ## benchmark_run_overhead.cpp
 
 Measures what the profiler costs one run of a graph with the gate closed, open and observed. The
