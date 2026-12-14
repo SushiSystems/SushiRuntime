@@ -68,8 +68,7 @@ namespace SushiRuntime
      * @brief Views the buffers the task being dispatched bound, in the order the task named them,
      *        each with the layout of its elements.
      *
-     * A buffer of raw bytes is viewed as any trivially copyable type at an aligned offset; any other
-     * buffer only as a type of its own size and alignment. The view is valid during one dispatch.
+     * The view is valid during one dispatch; the types each buffer may be viewed as are in the README.
      * @see modules/foundation/handle/README.md
      */
     class BoundOperands final
@@ -130,7 +129,7 @@ namespace SushiRuntime
                 if (position >= count_)
                     return OperandAddress<T>{nullptr, OperandStatus::OutOfRange};
                 const ElementLayout layout = layout_of(position);
-                const bool bytes = layout.is_bytes();
+                const bool bytes = layout.is_bytes() || is_byte_element<Element>();
                 if (!bytes && (layout.size != sizeof(Element) || layout.alignment != alignof(Element)))
                     return OperandAddress<T>{nullptr, OperandStatus::ElementMismatch};
                 if (byte_offset % (bytes ? alignof(Element) : layout.size) != 0)
@@ -156,6 +155,14 @@ namespace SushiRuntime
             }
 
         private:
+            /** @brief Returns whether @p Element is a byte type, which views any buffer as its bytes. */
+            template <class Element>
+            [[nodiscard]] static constexpr bool is_byte_element() noexcept
+            {
+                return std::is_same_v<Element, std::byte> || std::is_same_v<Element, unsigned char>
+                       || std::is_same_v<Element, char>;
+            }
+
             /// @brief The address of each operand's buffer.
             void* const* table_ = nullptr;
 

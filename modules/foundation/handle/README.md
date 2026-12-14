@@ -113,7 +113,10 @@ them, each with its `ElementLayout`. `at<T>(position, byte_offset)` returns an `
 the address and `OperandStatus::Ok`, or a null address and the reason. It refuses a position past the
 last operand (`OutOfRange`), an element type whose size or alignment differs from the buffer's
 (`ElementMismatch`) and an offset that is not on an element boundary of the type (`Misaligned`). A
-buffer of raw bytes is viewed as any trivially copyable type at an offset aligned for it. The runtime
+buffer of raw bytes is viewed as any trivially copyable type at an offset aligned for it, and a byte
+type (`std::byte`, `unsigned char`, `char`) views any buffer at any offset, because every object's
+storage may be read as its bytes. A `Buffer<T>::as_bytes()` view shares the typed buffer's handle and
+so its `T` layout; this rule is what lets a kernel read it as bytes. The runtime
 knows the layout of a buffer and not the type name, so two types of one size and alignment pass the
 same check. `untyped(position)` returns the table entry with no check, for a launch that holds its own
 pointer types. `of_bytes()` views a table whose buffers are all raw bytes, as a host replay does.

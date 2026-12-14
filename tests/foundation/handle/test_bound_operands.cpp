@@ -112,6 +112,17 @@ namespace
         EXPECT_EQ(operand.status, OperandStatus::ElementMismatch);
     }
 
+    /** @brief Tests that a typed buffer is viewed as its bytes at any offset. */
+    TEST(Small_BoundOperands, ATypedBufferIsViewedAsItsBytesAtAnyOffset)
+    {
+        Table table;
+
+        const auto operand = table.view().at<const std::byte>(0, 3);
+
+        EXPECT_EQ(operand.status, OperandStatus::Ok);
+        EXPECT_EQ(operand.address, reinterpret_cast<const std::byte*>(table.floats.data()) + 3);
+    }
+
     /** @brief Tests that a buffer of raw bytes is viewed as any element type at an aligned offset. */
     TEST(Small_BoundOperands, ARawByteBufferIsViewedAsAnyElementTypeAtAnAlignedOffset)
     {
