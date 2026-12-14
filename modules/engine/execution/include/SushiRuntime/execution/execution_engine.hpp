@@ -74,6 +74,31 @@ namespace SushiRuntime
         };
 
         /**
+         * @brief Names the call an engine makes before each step of one sequence entry.
+         *
+         * The call must rearm the entry's plan; with no call the engine calls
+         * CompiledGraph::rearm() itself.
+         * @see modules/engine/execution/README.md
+         */
+        struct StepPrelude
+        {
+            void* owner = nullptr;                                 /**< Handed back to call. */
+            void (*call)(void* owner, std::size_t step) = nullptr; /**< Takes the entry's zero-based step; must not throw. */
+        };
+
+        /**
+         * @brief Names one plan of a sequence and how many steps it runs.
+         * @pre An entry with no prelude names a plan after CompiledGraph::capture_base_state().
+         * @see modules/engine/execution/README.md
+         */
+        struct SequenceEntry
+        {
+            Internal::Graph::CompiledGraph& graph; /**< The plan; it outlives the sequence. */
+            std::size_t steps;                     /**< Steps the plan runs; at least 1. */
+            StepPrelude prelude{};                 /**< Called before each of its steps. */
+        };
+
+        /**
          * @brief Declares how a compiled graph is run, apart from TaskGraph, which builds it.
          *
          * ChainRun and the surface reach the engine through this interface alone. An engine that
@@ -149,9 +174,25 @@ namespace SushiRuntime
             [[nodiscard]] virtual Result<void> submit(Internal::Graph::CompiledGraph& graph) = 0;
 
             /**
-             * @brief Blocks until the run started by submit() has finished.
-             * @pre supports_asynchronous_run() is true and submit() returned a value.
-             * @return Nothing, or the first failure of the run.
+             * @brief Starts the steps of every entry, in list order, as one pending run.
+             * @pre Exactly one complete() follows a call that returned a value; every plan stays
+             *      alive until it returns.
+             * @return Nothing; Unsupported by default; InvalidState as submit() returns it;
+             *         InvalidGraph for an empty list, an entry of no step or a plan with no root.
+             * @see modules/engine/execution/README.md
+             */
+            [[nodiscard]] virtual Result<void> submit_sequence(const std::vector<SequenceEntry>& /*entries*/)
+            {
+                return make_error(Error{ErrorCode::Unsupported,
+                                        "ExecutionEngine::submit_sequence(): this engine cannot run "
+                                        "a sequence of plans as one run."});
+            }
+
+            /**
+             * @brief Blocks until the run started by submit() or submit_sequence() has finished.
+             * @pre supports_asynchronous_run() is true and the start returned a value.
+             * @return Nothing, or the first failure of the run; a sequence starts no step after
+             *         a failed or cancelled one.
              * @see modules/engine/execution/README.md
              */
             [[nodiscard]] virtual Result<void> complete() = 0;

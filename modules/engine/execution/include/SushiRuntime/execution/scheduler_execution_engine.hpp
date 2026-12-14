@@ -112,14 +112,22 @@ namespace SushiRuntime
             [[nodiscard]] Result<void> submit(Internal::Graph::CompiledGraph& graph) override;
 
             /**
-             * @brief Blocks until the submitted run finishes, then releases the engine.
+             * @brief Starts the first step of a sequence on the worker pool and returns at once;
+             *        the step before's drain call, on a pool thread, starts each later step.
+             * @return What ExecutionEngine::submit_sequence() names.
+             * @see modules/engine/execution/README.md
+             */
+            [[nodiscard]] Result<void> submit_sequence(const std::vector<SequenceEntry>& entries) override;
+
+            /**
+             * @brief Blocks until every step of the submitted run finishes, then releases the engine.
              * @return Nothing, or the first failure of the run: what a task reported, or an
              *         error a device queue held for its asynchronous handler.
              * @see modules/engine/execution/README.md
              */
             [[nodiscard]] Result<void> complete() override;
 
-            /** @brief Whether the submitted run's sentinel has already reported in. */
+            /** @brief Whether the submitted run, or every step of the submitted sequence, has ended. */
             bool run_finished() override;
 
             /** @brief Reads the live work-stealing counters from the scheduler. */

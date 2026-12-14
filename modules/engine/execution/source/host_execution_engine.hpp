@@ -37,6 +37,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <vector>
 
 #include <SushiRuntime/core/clock.hpp>
 #include <SushiRuntime/core/error.hpp>
@@ -44,6 +45,8 @@
 #include <SushiRuntime/core/result.hpp>
 #include <SushiRuntime/execution/execution_engine.hpp>
 #include <SushiRuntime/memory/device_access_gate.hpp>
+
+#include "run_sequence.hpp"
 
 namespace SushiRuntime
 {
@@ -97,16 +100,23 @@ namespace SushiRuntime
                  */
                 [[nodiscard]] Result<void> submit(Internal::Graph::CompiledGraph& graph) override;
 
+                /**
+                 * @brief Readies the first step of a sequence and posts its roots; the last job of
+                 *        each step starts the next.
+                 * @return What ExecutionEngine::submit_sequence() names.
+                 */
+                [[nodiscard]] Result<void> submit_sequence(const std::vector<SequenceEntry>& entries) override;
+
                 /** @brief Submits as submit() does, and hands the observation over when the run ends. */
                 [[nodiscard]] Result<void> submit_observed(Internal::Graph::CompiledGraph& graph) override;
 
                 /**
-                 * @brief Runs the executor until the submitted run ends.
+                 * @brief Runs the executor until every step of the submitted run ends.
                  * @return The first node failure, named, or nothing.
                  */
                 [[nodiscard]] Result<void> complete() override;
 
-                /** @brief Reports whether the submitted run's last node has run. */
+                /** @brief Reports whether the submitted run, or every step of the submitted sequence, has ended. */
                 bool run_finished() override;
 
                 /** @brief Reports whether a run is between submit() and the end of complete(). */
@@ -142,11 +152,17 @@ namespace SushiRuntime
                                        RunObservation& observation) const override;
 
             private:
+                /** @brief Makes @p graph the run in progress and posts its roots. */
+                void start(Internal::Graph::CompiledGraph& graph);
+
                 /** @brief Posts the job that runs one ready node. */
                 void post(Internal::Graph::Node& node);
 
                 /** @brief Runs one node, records its time, and posts the successors it frees. */
                 void dispatch(Internal::Graph::Node& node);
+
+                /** @brief Counts one job out of the step; the last job of a sequence step starts the next step. */
+                void retire_job();
 
                 /** @brief Ends the run when its sentinel is reached. */
                 void finish_run();
@@ -200,6 +216,12 @@ namespace SushiRuntime
 
                 /** @brief The nodes run since the engine was made. */
                 std::size_t completed_ = 0;
+
+                /** @brief The sequence the run in progress walks; inactive for a run of one plan. */
+                RunSequence sequence_;
+
+                /** @brief Whether the last job of a step starts the sequence's next step. */
+                std::atomic<bool> sequence_running_{false};
 
                 /** @brief The step of the run in progress, counted from the last reset_profiling(). */
                 std::uint32_t step_ = 0;

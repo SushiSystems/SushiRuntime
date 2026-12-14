@@ -93,12 +93,27 @@ namespace SushiRuntime
                 return make_error(Error{ErrorCode::InvalidState,
                                         "ExecutionEngine::submit() is not reentrant: a graph run is "
                                         "already in progress on this engine."});
-            running_ = &graph;
-            failure_.reset();
-            failed_.store(false);
-            finished_.store(false);
-            for (Internal::Graph::Node* root : graph.roots)
-                post(*root);
+            sequence_.clear();
+            sequence_running_.store(false);
+            start(graph);
+            return {};
+        }
+
+        Result<void> HostExecutionEngine::submit_sequence(const std::vector<SequenceEntry>& entries)
+        {
+            if (shut_down_)
+                return make_error(Error{ErrorCode::InvalidState, "Execute called after shutdown."});
+            Result<void> checked = RunSequence::check(entries);
+            if (!checked)
+                return checked;
+            if (running_ != nullptr)
+                return make_error(Error{ErrorCode::InvalidState,
+                                        "ExecutionEngine::submit_sequence() is not reentrant: a graph "
+                                        "run is already in progress on this engine."});
+            sequence_.begin(entries);
+            sequence_.prepare_step();
+            sequence_running_.store(true);
+            start(sequence_.graph());
             return {};
         }
 
@@ -115,11 +130,12 @@ namespace SushiRuntime
         {
             SR_VERIFY(running_ != nullptr,
                       "HostExecutionEngine::complete(): no run was submitted; call submit() first.");
-            // A job's count is its last step, so at 0 after the sentinel no job reads the run.
+            // The last job of each step starts the next, so this drains every step of a sequence.
             while (!run_finished())
                 if (!executor_->run_one())
                     std::this_thread::yield();
             running_ = nullptr;
+            sequence_.clear();
             const std::lock_guard<std::mutex> lock(mutex_);
             if (failure_)
                 return make_error(std::move(*failure_));
@@ -128,7 +144,8 @@ namespace SushiRuntime
 
         bool HostExecutionEngine::run_finished()
         {
-            return finished_.load() && outstanding_.load() == 0;
+            // A job's count is its last step, so at 0 after the sentinel no job reads the run.
+            return finished_.load() && outstanding_.load() == 0 && !sequence_running_.load();
         }
 
         bool HostExecutionEngine::run_in_progress() const noexcept
@@ -187,6 +204,16 @@ namespace SushiRuntime
             fill_observation(graph, observation);
         }
 
+        void HostExecutionEngine::start(Internal::Graph::CompiledGraph& graph)
+        {
+            running_ = &graph;
+            failure_.reset();
+            failed_.store(false);
+            finished_.store(false);
+            for (Internal::Graph::Node* root : graph.roots)
+                post(*root);
+        }
+
         void HostExecutionEngine::post(Internal::Graph::Node& node)
         {
             Internal::Graph::Node* const target = &node;
@@ -200,7 +227,7 @@ namespace SushiRuntime
             if (&node == running_->sentinel.get())
             {
                 finish_run();
-                outstanding_.fetch_sub(1);
+                retire_job();
                 return;
             }
 
@@ -222,7 +249,21 @@ namespace SushiRuntime
             node.on_complete(freed);
             for (Internal::Scheduler::Task* successor : freed)
                 post(*static_cast<Internal::Graph::Node*>(successor));
-            outstanding_.fetch_sub(1);
+            retire_job();
+        }
+
+        void HostExecutionEngine::retire_job()
+        {
+            // A successor is counted before its parent retires, so 0 means the step is finalized.
+            if (outstanding_.fetch_sub(1) != 1 || !finished_.load() || !sequence_running_.load())
+                return;
+            if (failed_.load() || cancelled_.load() || !sequence_.advance())
+            {
+                sequence_running_.store(false);
+                return;
+            }
+            sequence_.prepare_step();
+            start(sequence_.graph());
         }
 
         void HostExecutionEngine::record(Internal::Graph::Node& node, const Result<void>& ran,

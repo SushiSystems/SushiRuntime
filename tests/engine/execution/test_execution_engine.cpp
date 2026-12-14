@@ -321,6 +321,7 @@ namespace HostEngineTests
     using SushiRuntime::SeededExecutor;
     using SushiRuntime::Internal::Execution::ExecutionEngine;
     using SushiRuntime::Internal::Execution::RuntimeContext;
+    using SushiRuntime::Internal::Execution::SequenceEntry;
     using SushiRuntime::Internal::Graph::CompiledGraph;
     using SushiRuntime::Internal::Graph::Node;
     using SushiRuntime::Internal::Graph::TaskGraph;
@@ -497,6 +498,35 @@ namespace HostEngineTests
     static_cast<void>(host.engine.complete());
 
     EXPECT_TRUE(order.empty());
+    }
+
+    /** @brief Compiles a replayable plan of one host node that appends @p label to @p order. */
+    CompiledGraph labelled(std::vector<int>& order, int label)
+    {
+        CompiledGraph plan = compile_native_task([&order, label]() { order.push_back(label); });
+        plan.capture_base_state();
+        return plan;
+    }
+
+    /** @brief Tests that a sequence of three plans is one pending run whose one complete() runs them in list order. */
+    TEST(Small_HostExecutionEngine, ASequenceRunsItsPlansInListOrderUnderOneComplete)
+    {
+    HostEngine host;
+    std::vector<int> order;
+    CompiledGraph first = labelled(order, 1);
+    CompiledGraph second = labelled(order, 2);
+    CompiledGraph third = labelled(order, 3);
+    const std::vector<SequenceEntry> entries{{first, 1}, {second, 2}, {third, 1}};
+
+    ASSERT_TRUE(host.engine.submit_sequence(entries).has_value());
+    EXPECT_TRUE(host.engine.run_in_progress());
+    const auto second_run = host.engine.submit(first);
+    ASSERT_TRUE(host.engine.complete().has_value());
+
+    ASSERT_FALSE(second_run.has_value());
+    EXPECT_EQ(second_run.error().code, ErrorCode::InvalidState);
+    EXPECT_EQ(order, (std::vector<int>{1, 2, 2, 3}));
+    EXPECT_FALSE(host.engine.run_in_progress());
     }
 } // namespace HostEngineTests
 

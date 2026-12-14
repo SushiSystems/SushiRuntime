@@ -143,8 +143,9 @@ A task that throws ends a blocking run and an asynchronous one. `execute()` and 
 (`tests/support/host_context.hpp`), through the `ExecutionEngine` port; the engine's class lives in the
 module's `source/`. The cases check a diamond's order, one seed's replay of unordered nodes, that
 `submit()` runs nothing until `complete()`, a refused second submit, a throwing node that skips its
-successor, `Unsupported` for a command group with no host form, the host form run in its place, and a
-cancel that skips the nodes not yet run.
+successor, `Unsupported` for a command group with no host form, the host form run in its place, a
+cancel that skips the nodes not yet run, and a sequence of three plans of 1, 2 and 1 steps that is one
+pending run: a `submit()` during it is refused, and one `complete()` leaves the labels `1, 2, 2, 3`.
 
 ### `HostEngineDeviceWindowTests`
 
@@ -343,6 +344,17 @@ The test uses one explicit queue per device. It iterates the deduplicated queue 
 `sycl::device::get_devices()`. The SYCL list can hold more devices than `context` exposes, for example
 the duplicate OpenMP host device of AdaptiveCpp, so indexing `devices().queue()` by the raw SYCL
 list overruns it and fails with "Queue index out of bounds".
+
+### `ASequenceAdvancesWithNoCallerPolling`
+
+Three plans each store their label in one atomic. The test waits, at most five seconds, for label 3
+before it calls `complete()`, so the scheduler's drain call, not the caller, started plans 2 and 3.
+
+### `ASequenceRunsItsPlansInListOrderUnderOneComplete`
+
+The scheduler engine's form of the host engine's sequence test: three plans of one native node, run
+1, 2 and 1 steps by `submit_sequence()`, are one pending run that refuses a `submit()`, and one
+`complete()` leaves the labels `1, 2, 2, 3`.
 
 ### `MultiStageChain`
 

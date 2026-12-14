@@ -641,6 +641,76 @@ namespace SYCLExecutionTests
         context.memory().release(data, 0);
         context.memory().release(sum, 0);
     }
+
+    /** @brief Compiles a replayable plan of one host node that appends @p label to @p order. */
+    CompiledGraph labelled_plan(std::vector<int>& order, int label)
+    {
+        TaskGraph graph;
+        graph.add_native({}, {}, [&order, label]() { order.push_back(label); });
+        CompiledGraph plan = graph.compile().value();
+        plan.capture_base_state();
+        return plan;
+    }
+
+    /** @brief Tests that a sequence of three plans is one pending run whose one complete() runs them in list order. */
+    TEST(Medium_SyclExecutionTest, ASequenceRunsItsPlansInListOrderUnderOneComplete)
+    {
+        ExecutionEngine& engine = TestSupport::ContextEnvironment::context().execution_engine();
+        std::vector<int> order;
+        CompiledGraph first = labelled_plan(order, 1);
+        CompiledGraph second = labelled_plan(order, 2);
+        CompiledGraph third = labelled_plan(order, 3);
+        const std::vector<SequenceEntry> entries{{first, 1}, {second, 2}, {third, 1}};
+
+        ASSERT_TRUE(engine.submit_sequence(entries).has_value());
+        const bool pending = engine.run_in_progress();
+        const auto second_run = engine.submit(first);
+        ASSERT_TRUE(engine.complete().has_value());
+
+        EXPECT_TRUE(pending);
+        ASSERT_FALSE(second_run.has_value());
+        EXPECT_EQ(second_run.error().code, SushiRuntime::ErrorCode::InvalidState);
+        EXPECT_EQ(order, (std::vector<int>{1, 2, 2, 3}));
+        EXPECT_FALSE(engine.run_in_progress());
+    }
+
+    /** @brief Compiles three replayable plans; plan k stores k in @p reached. */
+    std::vector<CompiledGraph> signalling_plans(std::atomic<int>& reached)
+    {
+        std::vector<CompiledGraph> plans;
+        for (int label = 1; label <= 3; ++label)
+        {
+            TaskGraph graph;
+            graph.add_native({}, {}, [&reached, label]() { reached.store(label, std::memory_order_release); });
+            plans.push_back(graph.compile().value());
+            plans.back().capture_base_state();
+        }
+        return plans;
+    }
+
+    /** @brief Waits, at most five seconds, until @p reached holds @p value, and returns what it holds. */
+    int wait_until_reached(const std::atomic<int>& reached, int value)
+    {
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        while (reached.load(std::memory_order_acquire) != value && std::chrono::steady_clock::now() < deadline)
+            std::this_thread::yield();
+        return reached.load(std::memory_order_acquire);
+    }
+
+    /** @brief Tests that a sequence reaches its last plan while nobody calls complete() or run_finished(). */
+    TEST(Medium_SyclExecutionTest, ASequenceAdvancesWithNoCallerPolling)
+    {
+        ExecutionEngine& engine = TestSupport::ContextEnvironment::context().execution_engine();
+        std::atomic<int> reached{0};
+        std::vector<CompiledGraph> plans = signalling_plans(reached);
+        const std::vector<SequenceEntry> entries{{plans[0], 1}, {plans[1], 1}, {plans[2], 1}};
+
+        ASSERT_TRUE(engine.submit_sequence(entries).has_value());
+        const int seen = wait_until_reached(reached, 3);
+        ASSERT_TRUE(engine.complete().has_value());
+
+        EXPECT_EQ(seen, 3) << "the third plan did not run before complete() was called";
+    }
 } // namespace SYCLExecutionTests
 
 /** @brief Tests that a replayed plan reads what the host wrote between two executions. */

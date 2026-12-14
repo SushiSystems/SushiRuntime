@@ -63,6 +63,7 @@
 #include <SushiRuntime/execution/scheduler_execution_engine.hpp>
 
 #include "run_observation_fill.hpp"
+#include "run_sequence.hpp"
 
 namespace SushiRuntime
 {
@@ -98,6 +99,15 @@ namespace SushiRuntime
                     done = true;
                 }
                 cv.notify_one();
+            }
+
+            /** @brief Takes the published failure, leaving none. */
+            std::optional<Error> take_error()
+            {
+                std::lock_guard<std::mutex> lock(mutex);
+                std::optional<Error> taken = std::move(error);
+                error.reset();
+                return taken;
             }
 
             /** @brief Blocks the caller until signal() reports the run done. */
@@ -198,6 +208,18 @@ namespace SushiRuntime
              */
             RunMarker run_marker;
 
+            /** @brief The sequence the run in progress walks; inactive for a run of one plan. */
+            RunSequence sequence;
+
+            /** @brief Whether the run in progress is a sequence; read and written by the caller's thread. */
+            bool sequence_submitted = false;
+
+            /** @brief Whether the drain call starts the next step of the sequence. */
+            std::atomic<bool> sequence_running{false};
+
+            /** @brief Signalled with the sequence's first failure once no further step starts. */
+            CompletionLatch sequence_done;
+
             /**
              * @brief Constructs the internal implementation.
              *
@@ -213,6 +235,8 @@ namespace SushiRuntime
                   context(context),
                   device_gate(context.device_access_gate())
             {
+                // The drain call is named before a worker can retire a task.
+                scheduler.set_drain_call(&Impl::drained, this);
                 scheduler.start();
 
                 // The coordinator always exists and is off by default (modules/engine/execution/README.md).
@@ -253,7 +277,166 @@ namespace SushiRuntime
                 scheduler.stop();
                 SR_LOG_INFO(K_EXECUTION_LOG_CATEGORY, "All workers joined.");
             }
+
+            /**
+             * @brief Arms the pool for one step of @p graph and submits its roots.
+             * @pre The caller holds the scheduled-run bit and no step is open.
+             * @see modules/engine/execution/README.md
+             */
+            void open_round(Internal::Graph::CompiledGraph& graph, bool sequenced);
+
+            /**
+             * @brief Waits for the open step, drains the pool and the queues' errors.
+             * @return Nothing, or the first failure of the step.
+             * @see modules/engine/execution/README.md
+             */
+            [[nodiscard]] Result<void> close_round();
+
+            /**
+             * @brief Starts the next step of the sequence once the step before is finalized, or
+             *        ends the sequence after its last, a failed or a cancelled step.
+             *
+             * Runs on the thread that retired the step's last task; it waits on nothing.
+             * @see modules/engine/execution/README.md
+             */
+            void step_forward() noexcept;
+
+            /** @brief Forwards the scheduler's drain call to step_forward(). */
+            static void drained(void* impl) noexcept
+            {
+                static_cast<Impl*>(impl)->step_forward();
+            }
         };
+
+        void SchedulerExecutionEngine::Impl::open_round(Internal::Graph::CompiledGraph& graph, bool sequenced)
+        {
+            // TRACE, not INFO: a run happens once per replayed step (modules/engine/execution/README.md).
+            SR_LOG_TRACE(K_EXECUTION_LOG_CATEGORY, "Executing graph ({} root nodes).", graph.roots.size());
+
+            // The sentinel's host_work is wired once per plan (modules/engine/execution/README.md).
+            if (!graph.sentinel->host_work)
+            {
+                graph.sentinel->metadata.name = "graph_completion_sentinel";
+                graph.sentinel->is_sentinel   = true;
+                graph.sentinel->mode          = SushiRuntime::Internal::Scheduler::Task::ExecutionMode::Host;
+
+                auto* latch     = &completion;
+                auto* sched_ptr = &scheduler;
+                Impl* const impl = this;
+                Internal::Graph::CompiledGraph* const plan = &graph;
+                graph.sentinel->host_work =
+                    [latch, sched_ptr, impl, plan]
+                    (sycl::queue&, const std::vector<sycl::event>& dependencies) -> sycl::event
+                    {
+                        // Deps are waited, then the latch is signalled (modules/engine/execution/README.md).
+                        const sycl::event no_event{};
+                        for (auto e : dependencies)
+                            if (e != no_event)
+                                e.wait();
+
+                        // The run's own answer, stored when it was armed, so a plan needs no rewiring for timing.
+                        const bool profiling = plan->profiling;
+
+                        // The outcome is read before re-arming clears it (modules/engine/execution/README.md).
+                        std::optional<Error> failure = sched_ptr->run_error();
+
+                        // Every record of the run is written before its successors ran, so the ledger is whole here.
+                        if (impl->observe_on_completion.exchange(false, std::memory_order_acq_rel) && !failure)
+                        {
+                            RunObservation& observation = plan->observation;
+                            observation.layer = ExecutionLayer::Scheduler;
+                            if (profiling)
+                                fill_observation(*plan, observation);
+                            else
+                                clear_observation(*plan, observation);
+                            plan->part_records = sched_ptr->take_part_records();
+                            impl->context.notify_run(observation);
+                        }
+
+                        // The pool stays armed through the drain tail (modules/engine/execution/README.md).
+                        sched_ptr->arm_for_execution(profiling);
+
+                        latch->signal(std::move(failure));
+                        return {};
+                    };
+            }
+
+            // The latch is reset before roots are submitted (modules/engine/execution/README.md).
+            completion.reset();
+            // A sequence is not timed: its ledger was cleared once, on the caller's thread.
+            const bool profiling = !sequenced && graph.profiling;
+            if (!sequenced)
+                scheduler.set_profiling_ledger(profiling ? &graph.profiling_ledger : nullptr);
+            scheduler.arm_for_execution(profiling);
+            // The step counter advances here, not in arm_for_execution() (modules/engine/execution/README.md).
+            scheduler.advance_dispatch_step();
+
+            // One batched injector pass submits every root (modules/engine/execution/README.md).
+            scheduler.submit_batch(graph.roots);
+        }
+
+        Result<void> SchedulerExecutionEngine::Impl::close_round()
+        {
+            {
+                SR_ZONE_FINE(context.profile_collector(), "run.wait.latch");
+                if (sequence_submitted)
+                    sequence_done.wait();
+                else
+                    completion.wait();
+            }
+
+            // The pool drains before the caller may destroy the graph (modules/engine/execution/README.md).
+            {
+                SR_ZONE_FINE(context.profile_collector(), "run.wait.quiesce");
+                scheduler.wait_quiescent();
+            }
+
+            // The pool is disarmed here, under the submission guard (modules/engine/execution/README.md).
+            scheduler.disarm();
+
+            // The queues are drained of their asynchronous errors whether or not a task failed.
+            Result<void> raised;
+            {
+                SR_ZONE_FINE(context.profile_collector(), "run.wait.errors");
+                raised = devices.raise_asynchronous_errors();
+            }
+
+            if (completion.error || sequence_done.error)
+                SR_LOG_ERROR(K_EXECUTION_LOG_CATEGORY, "Graph execution aborted due to a task error.");
+            else if (!raised)
+                SR_LOG_ERROR(K_EXECUTION_LOG_CATEGORY, "Graph execution failed: a device queue reported an asynchronous "
+                             "error.");
+            else
+                SR_LOG_TRACE(K_EXECUTION_LOG_CATEGORY, "Graph execution completed."); // per step; see open_round()
+
+            std::optional<Error> failure = sequence_submitted ? sequence_done.take_error() : completion.take_error();
+            sequence_submitted = false;
+            sequence.clear();
+            return merge_run_failures(std::move(failure), std::move(raised));
+        }
+
+        void SchedulerExecutionEngine::Impl::step_forward() noexcept
+        {
+            if (!sequence_running.load(std::memory_order_acquire))
+                return;
+            // Every node of the step is finalized here, so its plan may be rearmed for the next.
+            std::optional<Error> failure = completion.take_error();
+            // A queue's asynchronous error of this step ends the sequence, as a task's failure does.
+            if (!failure)
+            {
+                Result<void> raised = devices.raise_asynchronous_errors();
+                if (!raised)
+                    failure = std::move(raised.error());
+            }
+            if (failure || scheduler.run_cancelled() || !sequence.advance())
+            {
+                sequence_running.store(false, std::memory_order_release);
+                sequence_done.signal(std::move(failure));
+                return;
+            }
+            sequence.prepare_step();
+            open_round(sequence.graph(), true);
+        }
 
         /**
          * @brief Constructs an SchedulerExecutionEngine.
@@ -484,74 +667,53 @@ namespace SushiRuntime
 
             // The guard clears the bit only on an early exit (modules/engine/execution/README.md).
             ScheduledRunRelease submit_guard(impl_->run_marker);
-
-            // TRACE, not INFO: a run happens once per replayed step (modules/engine/execution/README.md).
-            SR_LOG_TRACE(K_EXECUTION_LOG_CATEGORY, "Executing graph ({} root nodes).", graph.roots.size());
-
-            // The sentinel's host_work is wired once per plan (modules/engine/execution/README.md).
-            if (!graph.sentinel->host_work)
-            {
-                graph.sentinel->metadata.name = "graph_completion_sentinel";
-                graph.sentinel->is_sentinel   = true;
-                graph.sentinel->mode          = SushiRuntime::Internal::Scheduler::Task::ExecutionMode::Host;
-
-                auto* latch     = &impl_->completion;
-                auto* sched_ptr = &impl_->scheduler;
-                Impl* const impl = impl_.get();
-                Internal::Graph::CompiledGraph* const plan = &graph;
-                graph.sentinel->host_work =
-                    [latch, sched_ptr, impl, plan]
-                    (sycl::queue&, const std::vector<sycl::event>& dependencies) -> sycl::event
-                    {
-                        // Deps are waited, then the latch is signalled (modules/engine/execution/README.md).
-                        const sycl::event no_event{};
-                        for (auto e : dependencies)
-                            if (e != no_event)
-                                e.wait();
-
-                        // The run's own answer, stored when it was armed, so a plan needs no rewiring for timing.
-                        const bool profiling = plan->profiling;
-
-                        // The outcome is read before re-arming clears it (modules/engine/execution/README.md).
-                        std::optional<Error> failure = sched_ptr->run_error();
-
-                        // Every record of the run is written before its successors ran, so the ledger is whole here.
-                        if (impl->observe_on_completion.exchange(false, std::memory_order_acq_rel) && !failure)
-                        {
-                            RunObservation& observation = plan->observation;
-                            observation.layer = ExecutionLayer::Scheduler;
-                            if (profiling)
-                                fill_observation(*plan, observation);
-                            else
-                                clear_observation(*plan, observation);
-                            plan->part_records = sched_ptr->take_part_records();
-                            impl->context.notify_run(observation);
-                        }
-
-                        // The pool stays armed through the drain tail (modules/engine/execution/README.md).
-                        sched_ptr->arm_for_execution(profiling);
-
-                        latch->signal(std::move(failure));
-                        return {};
-                    };
-            }
-
-            // The latch is reset before roots are submitted (modules/engine/execution/README.md).
-            impl_->completion.reset();
-            // Wired before arming; null when this plan does not request profiling.
-            impl_->scheduler.set_profiling_ledger(graph.profiling ? &graph.profiling_ledger : nullptr);
-            impl_->scheduler.arm_for_execution(graph.profiling);
-            // The step counter advances here, not in arm_for_execution() (modules/engine/execution/README.md).
-            impl_->scheduler.advance_dispatch_step();
+            impl_->sequence.clear();
+            impl_->sequence_submitted = false;
 
             // The first node may run once submitted, so the gate opens first; complete() closes it.
             if (impl_->device_gate != nullptr)
                 impl_->device_gate->open();
 
-            // One batched injector pass submits every root (modules/engine/execution/README.md).
-            impl_->scheduler.submit_batch(graph.roots);
+            impl_->open_round(graph, false);
 
             // Handed off successfully: the run now owns the bit until complete().
+            submit_guard.disarm();
+            return {};
+        }
+
+        /**
+         * @brief Starts the first step of a sequence; the scheduler's drain call starts the rest.
+         * @see modules/engine/execution/README.md
+         */
+        Result<void> SchedulerExecutionEngine::submit_sequence(const std::vector<SequenceEntry>& entries)
+        {
+            SR_ZONE(impl_->context.profile_collector(), "run.submit_sequence");
+
+            if (impl_->is_shutdown.load(std::memory_order_acquire))
+                return make_error(Error{ErrorCode::InvalidState, "Execute called after shutdown."});
+            Result<void> checked = RunSequence::check(entries);
+            if (!checked)
+                return checked;
+
+            if (!impl_->run_marker.try_begin_scheduled())
+                return make_error(Error{ErrorCode::InvalidState,
+                                  "ExecutionEngine::submit_sequence() is not reentrant: a graph run "
+                                  "is already in progress on this engine."});
+
+            ScheduledRunRelease submit_guard(impl_->run_marker);
+            impl_->sequence.begin(entries);
+            impl_->sequence.prepare_step();
+            impl_->sequence_done.reset();
+            impl_->sequence_submitted = true;
+            impl_->scheduler.set_profiling_ledger(nullptr);
+
+            if (impl_->device_gate != nullptr)
+                impl_->device_gate->open();
+
+            // From here the drain call of each step starts the next one.
+            impl_->sequence_running.store(true, std::memory_order_release);
+            impl_->open_round(impl_->sequence.graph(), true);
+
             submit_guard.disarm();
             return {};
         }
@@ -569,7 +731,7 @@ namespace SushiRuntime
         }
 
         /**
-         * @brief Waits for the submitted run, drains the pool, releases the engine.
+         * @brief Waits for every step of the submitted run, drains the pool, releases the engine.
          *
          * The blocking half of a run. The flag is released whatever the run returns, so a
          * failed run leaves the engine usable.
@@ -594,49 +756,19 @@ namespace SushiRuntime
                 }
             } const close_gate{impl_->device_gate};
 
-            {
-                SR_ZONE_FINE(impl_->context.profile_collector(), "run.wait.latch");
-                impl_->completion.wait();
-            }
-
-            // The pool drains before the caller may destroy the graph (modules/engine/execution/README.md).
-            {
-                SR_ZONE_FINE(impl_->context.profile_collector(), "run.wait.quiesce");
-                impl_->scheduler.wait_quiescent();
-            }
-
-            // The pool is disarmed here, under the submission guard (modules/engine/execution/README.md).
-            impl_->scheduler.disarm();
-
-            // The queues are drained of their asynchronous errors whether or not a task failed.
-            Result<void> raised;
-            {
-                SR_ZONE_FINE(impl_->context.profile_collector(), "run.wait.errors");
-                raised = impl_->devices.raise_asynchronous_errors();
-            }
-
-            if (impl_->completion.error)
-                SR_LOG_ERROR(K_EXECUTION_LOG_CATEGORY, "Graph execution aborted due to a task error.");
-            else if (!raised)
-                SR_LOG_ERROR(K_EXECUTION_LOG_CATEGORY, "Graph execution failed: a device queue reported an asynchronous "
-                             "error.");
-            else
-                SR_LOG_TRACE(K_EXECUTION_LOG_CATEGORY, "Graph execution completed."); // per step; see the note in submit()
-
-            return merge_run_failures(std::move(impl_->completion.error), std::move(raised));
+            return impl_->close_round();
         }
 
         /**
-         * @brief Whether the submitted run's sentinel has already reported in.
+         * @brief Whether the submitted run's last sentinel has already reported in.
          *
          * Note that this answers "has the DAG finished", not "is it safe to destroy
          * the plan" — the pool still has bookkeeping to drain, which complete()
-         * waits for. Use it to decide whether to keep overlapping work, never as a
-         * substitute for complete().
+         * waits for. For a sequence it answers whether its last step has started and ended.
          */
         bool SchedulerExecutionEngine::run_finished()
         {
-            return impl_->completion.poll();
+            return impl_->sequence_submitted ? impl_->sequence_done.poll() : impl_->completion.poll();
         }
 
         /**
