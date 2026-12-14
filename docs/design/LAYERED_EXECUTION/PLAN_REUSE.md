@@ -72,11 +72,15 @@ is declared beside `add_described_node` for the same reason as `shape_of`.
    difference.
 3. On equality each recorded node is rebound in recording order, the plan is rearmed, and the built
    generation moves to the recorder's.
-4. With an offload coordinator installed, each node's prepared state is cleared and `prepare()` and
+4. When no offload coordinator is installed (`offload_coordinator_ == nullptr`), `PlanCache::reuse`
+   keeps the existing `CompiledGraph::chain_plan`, clears only `chain_plan.recorded` (because
+   rebound closures capture new arguments), and skips `prepare()`, `classify_chain()`, and copying
+   `registrations_`.
+5. With an offload coordinator installed, each node's prepared state is cleared and `prepare()` and
    the chain classification run again, so a coordinator accepts `prepare()` more than once on the
    same nodes.
 
-A reuse drops the step a chain recorded, through the new classification; no update of a recorded
+A reuse drops any recorded `command_graph` step (`chain_plan.recorded`); no update of a recorded
 command graph is attempted.
 
 `Graph::clear()` frees the work of every node, as it promises, and keeps the emptied plan for the

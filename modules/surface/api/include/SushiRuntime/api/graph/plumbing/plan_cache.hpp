@@ -168,7 +168,7 @@ namespace SushiRuntime
                  */
                 [[nodiscard]] std::uint32_t registration_of(std::size_t rule) const noexcept
                 {
-                    return rule < registrations_.size()
+                    return !released_ && rule < registrations_.size()
                         ? registrations_[rule] : Detail::K_NO_REGISTRATION;
                 }
 
@@ -253,6 +253,9 @@ namespace SushiRuntime
 
                 /** @brief Set until the first build, and after a discard. */
                 bool dirty_ = true;
+
+                /** @brief Set by discard(): the nodes hold no work and registrations are hidden until reuse. */
+                bool released_ = false;
 
                 /** @brief The graph's label; a build copies it into the plan. */
                 std::string label_;

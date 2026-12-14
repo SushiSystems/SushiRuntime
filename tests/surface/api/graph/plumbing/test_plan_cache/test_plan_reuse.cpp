@@ -562,3 +562,25 @@ TEST_F(Small_PlanReuse, ARestartedGraphIssuesTheIndicesOfTheFirstBuild)
     EXPECT_EQ(graph.compile_count(), 2u);
     EXPECT_EQ(second, first);
 }
+
+/** @brief Tests that Graph::clear() hides rule registrations and reuse restores them without compiling. */
+TEST_F(Small_PlanReuse, RuleRegistrationsHideOnClearAndReturnOnReuse)
+{
+    Targets targets = make_targets();
+    auto graph = runtime().graph();
+    record_launch(graph, targets, 1, NodeOptions{});
+    graph.run().value();
+    const std::uint32_t original = graph.rule_registration(0);
+    ASSERT_NE(original, Detail::K_NO_REGISTRATION);
+
+    graph.clear();
+    EXPECT_EQ(graph.rule_registration(0), Detail::K_NO_REGISTRATION);
+
+    record_launch(graph, targets, 5, NodeOptions{});
+    graph.run().value();
+
+    EXPECT_EQ(targets.first[0], 5);
+    EXPECT_EQ(graph.compile_count(), 1u);
+    EXPECT_EQ(graph.reuse_count(), 1u);
+    EXPECT_EQ(graph.rule_registration(0), original);
+}
