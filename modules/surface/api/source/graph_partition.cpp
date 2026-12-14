@@ -34,9 +34,11 @@
 #include <utility>
 #include <vector>
 
+#include <SushiRuntime/graph/single_device_check.hpp>
 #include <SushiRuntime/partition_session/partition_apply.hpp>
 #include <SushiRuntime/partition_session/partition_sessions.hpp>
 #include <SushiRuntime/partitioning/problem_hash.hpp>
+#include <SushiRuntime/task/node_placement.hpp>
 #include <SushiRuntime/task/usm_placement_memory.hpp>
 
 namespace SushiRuntime
@@ -138,6 +140,11 @@ namespace SushiRuntime
         Result<void> GraphPartition::place(const std::vector<sushi_ptr<Internal::Graph::Node>>& nodes,
                                            Internal::Execution::RuntimeContext& runtime)
         {
+            if (Internal::Graph::all_nodes_on_single_device(
+                    nodes, Internal::Graph::K_DEFAULT_PLACEMENT,
+                    session_ != nullptr || !placed_addresses_.empty(),
+                    runtime.handle_ports().residency_reader))
+                return {};
             Result<std::optional<Internal::Coherence::GraphPartitionProblem>> graph = answer(nodes, runtime);
             if (!graph)
                 return make_error(std::move(graph.error()));

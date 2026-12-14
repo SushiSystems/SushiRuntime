@@ -7,6 +7,6 @@ sushiruntime_add_module(
     NAME graph TIER engine INTERNAL
     SYCL
     SOURCES compiled_graph.cpp task_graph.cpp
-    DEPENDS core log observability task region report profile
+    DEPENDS core handle log memory observability task region report profile
     PRIVATE_DEPENDS dependency_tracking record_blocks
     EXTERNAL SushiLog::text)

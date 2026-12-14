@@ -1,6 +1,6 @@
 # Plan build cost
 
-**Status:** Open — phases 1 to 6 planned
+**Status:** Open — phases 1 to 7 planned
 **About:** What recording and compiling a task graph costs per node and per build, and how it is kept low.
 **Modules:** `modules/engine/graph`, `modules/engine/dependency_tracking`
 
@@ -162,6 +162,34 @@ Recording from one thread gives the edges it gave before. Recording from several
 that another already implies, and a whole-buffer write empties the index only when its node is the
 only one in flight.
 
+### Single-device fast path in placement and coherence (phase 7)
+
+`plan_region_coherence` (`modules/engine/graph/source/region_coherence.cpp:102`) returns early only
+when `devices().count() < 2`. On any workstation with both a GPU and a CPU (`devices().count() ==
+2`), a single-device graph still allocates `CoherencePlanner`, two `std::set` objects,
+`USMInstanceAllocator`, and `DirectoryPlannedNodeFactory`. `GraphPartition::answer`
+(`modules/engine/graph/source/graph_partition.cpp:56`) similarly constructs `planning_devices()`
+and `make_graph_partition_problem` even when every node is bound to device 0 with no rules or
+splits.
+
+Phase 7 is gated on phase 1's `benchmark_plan_cycle` profiling zones (`plan.partition` and
+`plan.coherence`) showing a share over 1 microsecond per node on a single-device graph. One pure
+predicate `all_nodes_on_single_device(nodes, default_device, placement_rules, buffer_homes)` in
+`modules/engine/graph/` checks both modules' invariants in one place: no placement override, no
+split, no remote worker, and every referenced buffer already resident on that device with no dirty
+home elsewhere. When it holds, `GraphPartition::place` stamps `default_device` in one linear pass
+with zero heap allocations and `plan_region_coherence` returns an empty `CopyPlan`. Any buffer
+whose current home differs returns `std::nullopt` and runs the full `CoherencePlanner`.
+
+### Reusable arena and dense node-indexed build tables (phase 8, Tier 2)
+
+After phase 7 cut 256-node `rebuild_changed - rerun` from 3.39 us/node to 1.04 us/node, each node
+still spends roughly 4,000 CPU cycles during plan rebuilds. Before touching code, phase 1's zone
+breakdown will attribute the remaining 1.04 us/node across heap allocations, hash-map hazard tables,
+and topological ordering; phase 8 then replaces per-build hash maps and node vectors with a reusable
+bump arena, flat `node_id`-indexed arrays, and inline small-vector fan-in buffers targeting
+0.20 to 0.30 us/node.
+
 ## Phases
 
 | Id | Phase | State |
@@ -172,8 +200,10 @@ only one in flight.
 | 4 | A cycle check that costs what the graph can hide. Done when: a graph of independent nodes compiles without the check and every cycle test still refuses its cycle. | planned |
 | 5 | Recording entries from a block. Done when: a second build of the same recording allocates no NodeEntry, RawNodeEntry or AccessNode. | planned |
 | 6 | History by buffer. Done when: an access walks only its own buffer's history, the edge tests pass unchanged, and the tiles row states what remains. | planned |
+| 7 | Single-device fast path in GraphPartition and plan_region_coherence, gated on phase 1 showing a share over 1 us per node. Done when: a single-device graph on a two-device runtime produces the same placement and CopyPlan as the full planner and cuts rebuild_changed host time. | verified |
+| 8 | Reusable bump arena, dense node-indexed build arrays, and small-buffer fan-in for plan rebuilds (Tier 2, gated on zone profiling). Done when: 256-node rebuild_changed - rerun drops from 1.04 us/node toward <= 0.30 us/node with identical compiled plans. | planned |
 
 ## Open questions
 
 - What share of the build is `GraphPartition::place` and `plan_region_coherence` on a single-device
-  graph? The benchmark's zones answer it; skipping either is the plan cache's decision.
+  graph? Phase 1's `plan.partition` and `plan.coherence` zones answer it and gate phase 7.

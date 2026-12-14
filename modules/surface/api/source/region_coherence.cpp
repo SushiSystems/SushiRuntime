@@ -41,6 +41,7 @@
 #include <SushiRuntime/coherence/directory_planned_node_factory.hpp>
 #include <SushiRuntime/coherence/plan_splice.hpp>
 #include <SushiRuntime/coherence/usm_instance_allocator.hpp>
+#include <SushiRuntime/graph/single_device_check.hpp>
 #include <SushiRuntime/memory/usm_request.hpp>
 #include <SushiRuntime/task/handle_location.hpp>
 #include <SushiRuntime/task/join_device.hpp>
@@ -101,6 +102,11 @@ namespace SushiRuntime
             // One device needs no copy, but a split with a part on a worker still needs its fold node.
             if (runtime.devices().count() < 2 && !has_worker_part(nodes))
                 return std::optional<Internal::Coherence::CopyPlan>();
+
+            if (Internal::Graph::all_nodes_on_single_device(
+                    nodes, Internal::Graph::K_DEFAULT_PLACEMENT, false,
+                    runtime.handle_ports().residency_reader))
+                return std::optional<Internal::Coherence::CopyPlan>(Internal::Coherence::CopyPlan{});
 
             const Internal::Graph::USMPlacementMemory memory(runtime.memory(), runtime.handle_ports().residency_reader);
             const Internal::Coherence::SpaceOfNode space_of =

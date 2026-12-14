@@ -96,7 +96,7 @@ which of the two a step paid for.
 
 ## Skipping placement and coherence on one device
 
-`GraphPartition::place` and `plan_region_coherence` run on every build. Whether a single-device
-graph can skip either is not decided here: their cost on such a graph is not measured, and both
-hold rules about copies and horizons that a shortcut would have to restate. The benchmark of the
-build cycle gives their share; a phase is opened if it is worth one.
+`GraphPartition::place` and `plan_region_coherence` run on every build. Their single-device fast
+path (`all_nodes_on_single_device`) is designed in [plan build cost](../PLAN_BUILD_COST/README.md)
+phase 7 and stays gated on phase 1's `benchmark_plan_cycle` zone measurements showing over 1
+microsecond per node.
