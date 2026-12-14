@@ -1,0 +1,7 @@
+
+[[finding]]
+checker = "unlinked/check_unlinked.py"
+rule = "rule_unused_python_private"
+path = "cli/sushiruntime/config.py"
+count = 1
+backlog = "B-225"
