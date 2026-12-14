@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 2026-12-15 — tooling: Required sushicore 0.25.2, whose unlinked checker keeps each stack's rules in its adapters (`cli/pyproject.toml`, `tools/settings.py`).
 - 2026-12-14 — tooling: Required sushicore 0.25.1, whose unlinked checker no longer reports vendored, harness, route and excused files (`cli/pyproject.toml`, `tools/settings.py`).
 - 2026-12-14 — api: Added `RunBatch`, which starts several graphs in list order as one pending run and returns a `BatchRunHandle` with one wait (`run_batch.hpp`).
 - 2026-12-14 — execution: Added `submit_sequence`, which runs a list of plans as one pending run on the host and scheduler engines (`execution_engine.hpp`).
