@@ -295,9 +295,10 @@ The run-time folders of the packages go first on `PATH` (Windows) or `LD_LIBRARY
 for the build, and `build` records them in `.sushiruntime_package_dirs.json` in the tree, so
 `test`, `bench` and `run` put the same folders on the path without resolving again.
 
-`build` also keeps the package digests the tree was built against in
-`.sushiruntime_package_digests.json`. When the packages chosen next have other digests, it runs
-the tree's clean target first, so every object is compiled against the headers the link names.
+Each package reaches CMake through a folder of the runtime's own, which sushicore's
+`PackageMirror` keeps as a copy of the chosen package: a file whose bytes did not change keeps its
+time, so a new digest compiles again only what includes a changed header, and the tree is never
+cleaned for it.
 
 `build --build-dir <path> --lean` and `package --build-dir <path>` are the contract a consumer's
 package build runs. `--lean` builds no tests, examples or benchmarks. `SUSHISTACK_CXX` names the
