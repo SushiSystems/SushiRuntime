@@ -57,6 +57,8 @@
 
 namespace SushiRuntime
 {
+    class RunBatch;
+
     namespace Detail
     {
         /**
@@ -211,9 +213,9 @@ namespace SushiRuntime
                 }
 
                 /**
-                 * @brief Adds a hook this graph calls on the running thread before each step.
-                 * @param hook Callable invoked as hook(std::size_t finished_steps) with the
-                 *        steps the run in progress replayed before this one.
+                 * @brief Adds a hook this graph calls before each step, on any thread and never
+                 *        concurrently with itself for this graph.
+                 * @param hook Called as hook(finished_steps); reads no thread-local state.
                  * @return The graph, so that calls chain.
                  * @see modules/surface/api/include/SushiRuntime/api/graph/plumbing/README.md
                  */
@@ -349,6 +351,43 @@ namespace SushiRuntime
 
             private:
                 friend class RunHandle<Owner>;
+                friend class SushiRuntime::RunBatch;
+
+                /**
+                 * @brief Returns why the graph at @p graph may not join a batch now, or nothing.
+                 * @param graph An Owner.
+                 */
+                [[nodiscard]] static std::optional<Error> batch_refusal(void* graph) noexcept
+                {
+                    return static_cast<StepDriver&>(*static_cast<Owner*>(graph)).entry_refusal();
+                }
+
+                /**
+                 * @brief Builds the plan of the graph at @p graph for a batch.
+                 * @param graph An Owner.
+                 */
+                [[nodiscard]] static Result<void> batch_build(void* graph) noexcept
+                {
+                    return static_cast<StepDriver&>(*static_cast<Owner*>(graph)).build_plan_guarded();
+                }
+
+                /**
+                 * @brief Names the plan, hooks and checks of the graph at @p graph for a batch.
+                 * @param graph An Owner whose plan is built.
+                 */
+                [[nodiscard]] static Detail::StepTarget batch_target(void* graph) noexcept
+                {
+                    return static_cast<StepDriver&>(*static_cast<Owner*>(graph)).target();
+                }
+
+                /**
+                 * @brief Returns the count of runs in flight that cancel() of the graph at @p graph reads.
+                 * @param graph An Owner.
+                 */
+                [[nodiscard]] static std::atomic<std::uint32_t>* batch_in_flight(void* graph) noexcept
+                {
+                    return &static_cast<StepDriver&>(*static_cast<Owner*>(graph)).runs_in_flight_;
+                }
 
                 /** @brief Counts one run of this graph in flight until destroyed, unless kept. */
                 class InFlightMark

@@ -35,6 +35,7 @@
 #include <SushiRuntime/api/data/residency.hpp>
 #include <SushiRuntime/api/data/state.hpp>
 #include <SushiRuntime/api/graph/access.hpp>
+#include <SushiRuntime/api/graph/batch_run_handle.hpp>
 #include <SushiRuntime/api/graph/bound_operands.hpp>
 #include <SushiRuntime/api/graph/device_sized.hpp>
 #include <SushiRuntime/api/graph/dispatch_events.hpp>
@@ -44,6 +45,7 @@
 #include <SushiRuntime/api/graph/plan_view.hpp>
 #include <SushiRuntime/api/graph/recorder.hpp>
 #include <SushiRuntime/api/graph/region.hpp>
+#include <SushiRuntime/api/graph/run_batch.hpp>
 #include <SushiRuntime/api/graph/run_handle.hpp>
 #include <SushiRuntime/api/interop/host_export.hpp>
 #include <SushiRuntime/api/interop/interop.hpp>

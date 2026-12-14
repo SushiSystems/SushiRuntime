@@ -61,6 +61,7 @@ sushiruntime_add_module_tests(
         graph/plumbing/test_region_composer/test_partition_hardware.cpp
         graph/plumbing/test_step_driver/test_step_driver.cpp
         graph/test_access.cpp
+        graph/test_batch_run_handle.cpp
         graph/test_bound_operands.cpp
         graph/test_device_sized.cpp
         graph/test_dispatch_events.cpp
@@ -82,6 +83,7 @@ sushiruntime_add_module_tests(
         graph/plumbing/test_step_driver/test_run_placement.cpp
         graph/test_recorder/test_registration_index.cpp
         graph/test_recorder/test_rule_registration.cpp
+        graph/test_run_batch.cpp
         graph/test_run_handle.cpp
         interop/test_host_export.cpp
         interop/test_interop.cpp
@@ -130,6 +132,7 @@ sushiruntime_add_module_tests(
         graph/plumbing/test_region_composer/test_graph_partition.cpp
         graph/plumbing/test_region_composer/test_partition_hardware.cpp
         graph/plumbing/test_step_driver/test_step_driver.cpp
+        graph/test_batch_run_handle.cpp
         graph/test_device_sized.cpp
         graph/test_dispatch_events.cpp
         graph/test_dynamic_graph/test_dynamic_graph_regions.cpp
@@ -148,6 +151,7 @@ sushiruntime_add_module_tests(
         graph/plumbing/test_step_driver/test_run_placement.cpp
         graph/test_recorder/test_registration_index.cpp
         graph/test_recorder/test_rule_registration.cpp
+        graph/test_run_batch.cpp
         graph/test_run_handle.cpp
         interop/test_host_export.cpp
         interop/test_interop.cpp

@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <vector>
@@ -90,8 +91,14 @@ namespace SushiRuntime
             if (source.slot != nullptr)
                 return source;
 
+            // A batch entry's value, written between entries, stands in for the count's own source.
+            const std::uint64_t entry =
+                LateCountAccess::entry(count).value.load(std::memory_order_acquire);
             const LateCount::Provider* host = LateCountAccess::host(count);
-            source.host_live = (host != nullptr) ? (*host)() : source.capacity;
+            if (entry != EntryCountCell::K_UNSET)
+                source.host_live = static_cast<std::size_t>(entry);
+            else
+                source.host_live = (host != nullptr) ? (*host)() : source.capacity;
             if (source.host_live > source.capacity)
             {
                 record_device_fault(fault, K_DEVICE_FAULT_LATE_COUNT, 0, source.host_live,
@@ -99,6 +106,27 @@ namespace SushiRuntime
                 source.host_live = 0;
             }
             return source;
+        }
+
+        /**
+         * @brief Gives a host count the live value of the batch entry about to run.
+         * @pre The count has no device slot, and no step that resolves it is running.
+         * @see modules/surface/api/include/SushiRuntime/api/detail/README.md
+         */
+        inline void write_entry_count(const LateCount& count, std::size_t value) noexcept
+        {
+            LateCountAccess::entry(count).value.store(static_cast<std::uint64_t>(value),
+                                                      std::memory_order_release);
+        }
+
+        /**
+         * @brief Returns a host count to its own source once a batch has ended.
+         * @pre No step that resolves the count is running.
+         */
+        inline void clear_entry_count(const LateCount& count) noexcept
+        {
+            LateCountAccess::entry(count).value.store(EntryCountCell::K_UNSET,
+                                                      std::memory_order_release);
         }
 
         /**

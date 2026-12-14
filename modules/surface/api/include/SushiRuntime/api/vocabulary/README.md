@@ -204,6 +204,11 @@ points. The Dynamic one is called before the step, on the thread that called run
 The LateCount one is called inside the step, by late_count_source(), when the resolver node is
 submitted; which thread that is depends on the layer that runs the plan.
 
+### LateCountValue
+
+A LateCountValue pairs a `fixed()` or `from_host()` count with the live value one entry of a
+`RunBatch` gives it (api/graph/plumbing/README.md, "Asynchronous runs").
+
 ### LateCount::Provider
 
 Provider is Dynamic::CountProvider, a Delegate with 48 bytes of inline storage. A callable is

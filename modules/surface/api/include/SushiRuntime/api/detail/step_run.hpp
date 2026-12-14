@@ -30,15 +30,20 @@
 
 #pragma once
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
+#include <vector>
 
 #include <SushiRuntime/api/detail/before_step_hooks.hpp>
 #include <SushiRuntime/api/detail/plan.hpp>
 #include <SushiRuntime/api/detail/step_machinery.hpp>
 #include <SushiRuntime/api/graph/run_handle.hpp>
+#include <SushiRuntime/api/vocabulary/late_count.hpp>
 #include <SushiRuntime/context/context_handle.hpp>
 #include <SushiRuntime/core/clock.hpp>
+#include <SushiRuntime/core/error.hpp>
 #include <SushiRuntime/core/export.hpp>
 #include <SushiRuntime/core/result.hpp>
 #include <SushiRuntime/report/run_report.hpp>
@@ -110,6 +115,33 @@ namespace SushiRuntime
             const GraphPartition* partition = nullptr;      /**< The graph's partition, whose session measures its runs; null for none. */
         };
 
+        /**
+         * @brief Names one graph of a batch: what it runs, for how many steps, with which counts.
+         * @see modules/surface/api/include/SushiRuntime/api/graph/plumbing/README.md
+         */
+        struct BatchStep
+        {
+            StepTarget target{};                /**< The graph's plan, hooks and checks. */
+            std::size_t steps = 1;              /**< Steps the graph runs; at least 1. */
+            std::vector<LateCountValue> counts; /**< Host counts written before each of its steps. */
+            bool follows_itself = false;        /**< Whether an earlier entry runs the same graph. */
+            std::optional<Error> failure;       /**< What a step's hooks threw; set while the batch runs. */
+            std::atomic<std::uint32_t>* in_flight = nullptr; /**< The graph's count of runs cancel() reads. */
+            std::size_t started = 0;            /**< Steps of the entry that started. */
+            std::uint64_t first_ns = 0;         /**< Engine clock when its first step started. */
+        };
+
+        /**
+         * @brief Holds what a pending batch must remember from the moment it started.
+         * @see modules/surface/api/include/SushiRuntime/api/graph/plumbing/README.md
+         */
+        struct BatchRunState
+        {
+            RunCounters before{};                  /**< Scheduler counters at submit. */
+            std::size_t device_to_host_before = 0; /**< Transfer counter at submit. */
+            std::size_t host_to_device_before = 0; /**< Transfer counter at submit. */
+        };
+
         /** @brief Says whether a chained run may skip the host wait between steps. */
         enum class StepSync : std::uint8_t
         {
@@ -145,6 +177,26 @@ namespace SushiRuntime
         [[nodiscard]] SUSHIRUNTIME_API Result<void> finish_step(const StepTarget& target,
                                                                 const AsyncRunState& state,
                                                                 RunReport& report);
+
+        /**
+         * @brief Starts every step of a batch, in list order, as one pending run of the engine.
+         * @pre batch is not empty, every graph's plan is built, and batch stays where it is until
+         *      finish_batch() returns.
+         * @return Nothing, or why the batch did not start: InvalidArgument for graphs of two
+         *         runtimes or an entry value for a device count, Unsupported for an engine that
+         *         cannot start a run without blocking, or what the engine refused.
+         */
+        [[nodiscard]] SUSHIRUNTIME_API Result<void> submit_batch(std::vector<BatchStep>& batch,
+                                                                 BatchRunState& state);
+
+        /**
+         * @brief Waits for a started batch, advances each graph's States and fills the report.
+         * @param report The report to fill; the caller has reset it.
+         * @return Nothing, or the first failure of the batch; no State advances then.
+         */
+        [[nodiscard]] SUSHIRUNTIME_API Result<void> finish_batch(std::vector<BatchStep>& batch,
+                                                                 const BatchRunState& state,
+                                                                 RunReport& report);
 
         /** @brief Waits for the step submitted on a runtime and returns how it ended. */
         [[nodiscard]] SUSHIRUNTIME_API Result<void> complete_step(const ContextHandle& context);

@@ -35,11 +35,14 @@
 #include <memory>
 #include <optional>
 #include <utility>
+#include <vector>
 
 #include <SushiRuntime/api/api_log_category.hpp>
 #include <SushiRuntime/api/detail/dropped_outcome.hpp>
+#include <SushiRuntime/api/detail/late_count_resolution.hpp>
 #include <SushiRuntime/context_access/context_access.hpp>
 #include <SushiRuntime/core/error.hpp>
+#include <SushiRuntime/core/error_translation.hpp>
 #include <SushiRuntime/core/result.hpp>
 #include <SushiRuntime/execution/chain_replay.hpp>
 #include <SushiRuntime/execution/chain_run.hpp>
@@ -486,6 +489,176 @@ namespace SushiRuntime
             if (context.coherence_horizon().advance(context.handle_ports().history, 1))
                 fold_partition_ledger(context.partitioning().profiles(), context.settings().device_profile_file,
                                       target.partition);
+            return {};
+        }
+
+        namespace
+        {
+            /**
+             * @brief Readies one step of a batch entry: rearms its plan, advances the States the
+             *        step before wrote, writes the entry's counts and runs the graph's hooks.
+             *
+             * What a hook throws is kept on the entry and cancels the run, whose nodes are skipped.
+             * @param owner The BatchStep of the entry.
+             * @see modules/surface/api/include/SushiRuntime/api/graph/plumbing/README.md
+             */
+            void prepare_batch_step(void* owner, std::size_t step)
+            {
+                BatchStep& entry = *static_cast<BatchStep*>(owner);
+                const StepTarget& target = entry.target;
+                // The plan is rearmed first, so a step whose hooks threw still ends.
+                target.rearm(target.owner);
+                if (step == 0)
+                    entry.first_ns = run_clock(*target.context).now_ns();
+                entry.started = step + 1;
+                const Result<void> prepared = translate_exceptions(ErrorCode::KernelFailed, [&entry, step]()
+                {
+                    const StepTarget& named = entry.target;
+                    if (step != 0 || entry.follows_itself)
+                        named.steps->after_step();
+                    for (const LateCountValue& count : entry.counts)
+                        write_entry_count(count.count, count.value);
+                    named.hooks->run(step);
+                    named.steps->before_step();
+                });
+                if (prepared)
+                    return;
+                if (!entry.failure)
+                    entry.failure = prepared.error();
+                cancel_run(*target.context);
+            }
+
+            /** @brief Returns every count of a batch to its own source. */
+            void clear_batch_counts(const std::vector<BatchStep>& batch) noexcept
+            {
+                for (const BatchStep& entry : batch)
+                    for (const LateCountValue& count : entry.counts)
+                        clear_entry_count(count.count);
+            }
+        } // namespace
+
+        Result<void> submit_batch(std::vector<BatchStep>& batch, BatchRunState& state)
+        {
+            RuntimeContext& context = Internal::ContextAccess::context(*batch.front().target.context);
+            SR_ZONE(context.profile_collector(), "run.submit_batch");
+            for (std::size_t i = 0; i < batch.size(); ++i)
+            {
+                BatchStep& entry = batch[i];
+                if (&Internal::ContextAccess::context(*entry.target.context) != &context)
+                    return make_error(error_without_throwing(ErrorCode::InvalidArgument,
+                        "RunBatch::run_async(): every graph of a batch runs on one runtime; "
+                        "start a batch per runtime."));
+                for (const LateCountValue& count : entry.counts)
+                    if (LateCountAccess::slot(count.count) != nullptr)
+                        return make_error(error_without_throwing(ErrorCode::InvalidArgument,
+                            "RunBatch::add(): a count built by LateCount::from_device() takes "
+                            "its value from its slot; give entry values to fixed() or "
+                            "from_host() counts only."));
+                entry.failure.reset();
+                entry.started = 0;
+                entry.first_ns = 0;
+                entry.follows_itself = false;
+                for (std::size_t j = 0; j < i; ++j)
+                    if (batch[j].target.owner == entry.target.owner)
+                        entry.follows_itself = true;
+            }
+            ExecutionEngine& engine = context.execution_engine();
+            if (!engine.supports_asynchronous_run())
+                return make_error(error_without_throwing(ErrorCode::Unsupported,
+                    "RunBatch::run_async(): the active execution engine cannot start a run "
+                    "without blocking; run each graph with run()."));
+
+            std::vector<Internal::Execution::SequenceEntry> sequence;
+            sequence.reserve(batch.size());
+            for (BatchStep& entry : batch)
+            {
+                CompiledGraph& plan = *engine_plan(entry.target.plan);
+                const StepMachinery& steps = *entry.target.steps;
+                // A step that failed returned before it read its records.
+                discard_faults(steps);
+                steps.resync();
+                // A batch is not timed, so no observer is handed a part of it.
+                plan.profiling = false;
+                sequence.push_back(Internal::Execution::SequenceEntry{
+                    plan, entry.steps, Internal::Execution::StepPrelude{&entry, &prepare_batch_step}});
+            }
+            engine.reset_cancellation();
+            state.before = counters_of(engine.metrics());
+            const Internal::Observability::TransferCounters& transfers = context.transfers();
+            state.device_to_host_before = transfers.device_to_host();
+            state.host_to_device_before = transfers.host_to_device();
+            Result<void> submitted = engine.submit_sequence(sequence);
+            if (!submitted)
+                clear_batch_counts(batch);
+            return submitted;
+        }
+
+        Result<void> finish_batch(std::vector<BatchStep>& batch, const BatchRunState& state,
+                                  RunReport& report)
+        {
+            RuntimeContext& context = Internal::ContextAccess::context(*batch.front().target.context);
+            SR_ZONE(context.profile_collector(), "run.finish_batch");
+            ExecutionEngine& engine = context.execution_engine();
+            const Result<void> completed = engine.complete();
+            const std::uint64_t ended_ns = engine.clock().now_ns();
+            clear_batch_counts(batch);
+            if (!completed)
+                return make_error(completed.error());
+            std::size_t total_tasks = 0;
+            std::size_t total_steps = 0;
+            for (BatchStep& entry : batch)
+            {
+                if (entry.failure)
+                    return make_error(std::move(*entry.failure));
+                total_tasks += entry.target.node_count * entry.started;
+                total_steps += entry.started;
+            }
+            // Each graph closes once, at the last of its entries that started; one never started closes none.
+            std::vector<bool> closes(batch.size(), false);
+            for (std::size_t i = 0; i < batch.size(); ++i)
+            {
+                bool later = false;
+                for (std::size_t j = i + 1; j < batch.size(); ++j)
+                    later = later || (batch[j].target.owner == batch[i].target.owner && batch[j].started != 0);
+                closes[i] = batch[i].started != 0 && !later;
+            }
+            for (std::size_t i = 0; i < batch.size(); ++i)
+            {
+                if (!closes[i])
+                    continue;
+                const StepMachinery& steps = *batch[i].target.steps;
+                if (std::optional<Error> fault = steps.take_fault())
+                    return make_error(std::move(*fault));
+                steps.after_step();
+            }
+            const ExecutionMetrics before = metrics_of(state.before);
+            const ExecutionMetrics after = engine.metrics();
+            fill_run_report(report, context, before, after, total_tasks);
+            report.cancelled = engine.is_cancelled();
+            report.layer = ExecutionLayer::Scheduler;
+            const Internal::Observability::TransferCounters& transfers = context.transfers();
+            write_run_counters(context.profile_collector(), before, after, total_tasks,
+                               transfers.host_to_device() - state.host_to_device_before,
+                               transfers.device_to_host() - state.device_to_host_before);
+            engine.write_run_values();
+            // An entry's steps end where the next entry's first step starts, the last where the batch ended.
+            for (std::size_t i = 0; i < batch.size(); ++i)
+            {
+                const BatchStep& entry = batch[i];
+                if (entry.started == 0)
+                    continue;
+                const std::uint64_t end_ns =
+                    (i + 1 < batch.size() && batch[i + 1].started != 0) ? batch[i + 1].first_ns : ended_ns;
+                measure_partitioned_run(context.partitioning().profiles(), entry.target.partition,
+                                        *engine_plan(entry.target.plan), entry.started,
+                                        static_cast<double>(end_ns - entry.first_ns) * 1e-9);
+            }
+            // Every step of the batch has ended, so no plan reads the coherence maps now.
+            if (context.coherence_horizon().advance(context.handle_ports().history, total_steps))
+                for (std::size_t i = 0; i < batch.size(); ++i)
+                    if (closes[i])
+                        fold_partition_ledger(context.partitioning().profiles(),
+                                              context.settings().device_profile_file, batch[i].target.partition);
             return {};
         }
 

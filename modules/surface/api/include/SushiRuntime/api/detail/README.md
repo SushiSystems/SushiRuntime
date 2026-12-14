@@ -574,6 +574,14 @@ Neither validates the LateCount. Its factories checked the capacity, the residen
 the index when the count was built (api/vocabulary/README.md), so a step compares nothing but the
 live count with the capacity.
 
+### write_entry_count and clear_entry_count
+
+A batch gives a host count a live value per entry. Each copy of a LateCount shares one
+`EntryCountCell`, so the address a recorded resolver captured never changes. write_entry_count()
+stores the entry's value there before each of its steps, after the step before has ended, and
+late_count_source() takes it in place of the provider or the fixed count; clear_entry_count()
+returns the count to its own source when the batch ends. A device count takes no entry value.
+
 ### gather_device_read
 
 gather_device_read() gives a recorder what a device count adds to its resolver: the region of the

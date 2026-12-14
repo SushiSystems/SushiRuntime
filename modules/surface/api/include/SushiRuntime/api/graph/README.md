@@ -13,6 +13,8 @@ symbol or passage it explains, and that header's file block cites this page.
 | `dynamic_graph.hpp` | DynamicGraph: the regions by key, the pending changes and the run entries of StepDriver |
 | `region.hpp` | Region: a Recorder behind the add() surface, and RegionChangeLog |
 | `run_handle.hpp` | RunHandle and AsyncRunState |
+| `run_batch.hpp` | RunBatch: graphs started in list order as one pending run with one wait |
+| `batch_run_handle.hpp` | BatchRunHandle, the handle a RunBatch returns |
 | `recorder.hpp` | Recorder, Recorder::RuleScope and the placement scope Recorder::within() opens |
 | `access.hpp` | Access, what one node reads and writes |
 | `device_sized.hpp` | DeviceSized, a launch that reads its live width on the device |

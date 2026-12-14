@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -50,6 +51,18 @@ namespace SushiRuntime
     namespace Detail
     {
         struct LateCountAccess;
+
+        /**
+         * @brief Holds the live value a batch entry gives a host count, shared by every copy.
+         * @see modules/surface/api/include/SushiRuntime/api/detail/README.md
+         */
+        struct EntryCountCell
+        {
+            /** @brief Stands for "no entry value": the count resolves from its own source. */
+            static constexpr std::uint64_t K_UNSET = std::numeric_limits<std::uint64_t>::max();
+
+            std::atomic<std::uint64_t> value{K_UNSET}; /**< The entry's value, or K_UNSET. */
+        };
     } // namespace Detail
 
     /**
@@ -134,6 +147,19 @@ namespace SushiRuntime
 
             /** @brief Slot a kernel reads the count from; set only by from_device(). */
             Detail::DeviceSlot slot_;
+
+            /** @brief Value a batch entry gives the count; shared by every copy, its address never moves. */
+            std::shared_ptr<Detail::EntryCountCell> entry_ = std::make_shared<Detail::EntryCountCell>();
+    };
+
+    /**
+     * @brief Pairs a host count with the live value one batch entry gives it.
+     * @see modules/surface/api/include/SushiRuntime/api/graph/plumbing/README.md
+     */
+    struct LateCountValue
+    {
+        LateCount count;   /**< A count built by fixed() or from_host(). */
+        std::size_t value; /**< Its live value for the entry; at most its capacity. */
     };
 
     namespace Detail
@@ -167,6 +193,12 @@ namespace SushiRuntime
             static const LivenessObserver& slot_life(const LateCount& count) noexcept
             {
                 return count.slot_.life;
+            }
+
+            /** @brief Returns the cell a batch entry writes the count's value into. */
+            static EntryCountCell& entry(const LateCount& count) noexcept
+            {
+                return *count.entry_;
             }
         };
     } // namespace Detail

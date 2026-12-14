@@ -565,6 +565,28 @@ faults on Windows with CUDA; see `docs/backlog/README.md`.
 | `ARegionRecordedAgainAfterADropIsExtendedAgain` | Dropping the region and extending it again raises the count to two. |
 | `AStaticGraphTakesAnExtension` | A static `Graph` records an extension beside an ordinary `add()` that reads the extension's buffer. Four steps advance both, so the form is not specific to regions and survives a chained replay. |
 
+## test_batch_run_handle.cpp
+
+The file covers `BatchRunHandle` on a host runtime (`Small_BatchRunHandle`).
+
+| Test | What it proves |
+| --- | --- |
+| `AnEmptyBatchIsASuccessfulNoOp` | A batch of no graph is not pending, and its `wait()` returns a successful report. |
+| `ASecondWaitIsRefusedAsInvalidState` | After one `wait()` the handle owns no batch, so a second returns `InvalidState`; the graph ran once. |
+
+## test_run_batch.cpp
+
+The file covers `RunBatch` and the `BatchRunHandle` it returns, on a host runtime (`Small_RunBatch`),
+where nothing runs until the test waits.
+
+| Test | What it proves |
+| --- | --- |
+| `ThreeGraphsRunInListOrderUnderOneWait` | Graphs of 1, 2 and 1 steps are one pending batch, and one `wait()` leaves the labels `1, 2, 2, 3`. |
+| `ASecondBatchWhileOneIsPendingIsRefused` | A second batch returns `InvalidState` while the first is pending, and the first still runs. |
+| `CancelOnAGraphOfAPendingBatchStartsNoLaterStep` | `cancel()` on the first graph of a pending batch of two leaves the report cancelled and neither graph's node run. |
+| `AnAsynchronousErrorInTheFirstStepStartsNoLaterStep` | On the program's runtime (`Medium_RunBatch`, oneAPI only), a host_task that throws in the first of three graphs fails the batch with `KernelFailed`, and the markers of the other two stay zero. |
+| `TwoEntriesOfOnePlanEachSeeTheirOwnCount` | One plan in two entries, with entry values 1 and 3 for one `from_host()` count: its resolver adds one at the index of the live count it sees, so indices 1 and 3 hold one and 0 and 2 hold zero. |
+
 ## test_run_handle.cpp
 
 The file covers `Graph::run_async()`, `DynamicGraph::run_async()` and the `RunHandle` they return.
