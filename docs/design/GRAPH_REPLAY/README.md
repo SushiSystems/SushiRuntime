@@ -1,6 +1,6 @@
 # SushiRuntime: replaying a graph's device work as one submission
 
-**Status:** Open — phases 1 to 8 built (to be verified); phases 9 to 14 planned
+**Status:** Open — phases 1-14 to be verified
 **About:** SushiEngine's matter device solver is launch-bound on the device.
 **Modules:** modules/engine/execution
 
@@ -343,7 +343,7 @@ records a host-only `NodeEventRecord` directly without querying `get_profiling_i
 | 11 | Device-resident ring-slotted parameter slab for `ChainReplay`: pack host-supplied `replay_words` into a contiguous device slab updated by one coalesced H2D copy per step, removing per-warp host-USM PCIe reads and lifting the inter-step `last_->wait_and_throw()` stall in `run(steps)`. Test: multi-step `LateWindow` replay matches Layer 1 bit for bit with one wait per run | planned |
 | 12 | Direct `SubmitForm::Fixed` kernel recording path for single-kernel BLAS/consumer dispatches (paired with `SushiBLAS::GraphTaskSink`), removing `ExecutionMode::Host` task wrapping for fixed-count `for_each`. Test: static graphs with independent fixed-count `for_each` nodes stay on Chain/Replay instead of falling back to Scheduler and match bit for bit | planned |
 | 13 | Chained and replayed `RunBatch`: run batches whose plans are all chainable on one device through Layer 1 / Layer 2 on one device timeline with one completion signal or wait, falling back to Scheduler only when a plan is non-chainable. Test: multi-graph `RunBatch` matches per-graph `run()` bit for bit and reports `ExecutionLayer::Replay` or `Chain` | planned |
-| 14 | Host-only event guard in ChainRun::record_events: PendingEvent carries has_device_event so ForceReference tasks record a host span without calling get_profiling_info or logging UnreadableEvent. Done when: a profiled ChainRun containing a ForceReference task emits zero UnreadableEvent warnings and records a valid host span. | verified |
+| 14 | Host-only event guard in ChainRun::record_events: PendingEvent carries has_device_event so ForceReference tasks record a host span without calling get_profiling_info or logging UnreadableEvent. Done when: a profiled ChainRun containing a ForceReference task emits zero UnreadableEvent warnings and records a valid host span. | built |
 
 Each phase ends with the spike's table re-measured through `Graph::run` on every device the
 machine has, so the gain is shown, not assumed. Phases 1, 2 and 4 have not had that measurement.

@@ -1,6 +1,6 @@
 # Plan build cost
 
-**Status:** Open — phases 1 to 7 planned
+**Status:** Open — phases 1-8 to be verified
 **About:** What recording and compiling a task graph costs per node and per build, and how it is kept low.
 **Modules:** `modules/engine/graph`, `modules/engine/dependency_tracking`
 
@@ -200,7 +200,7 @@ bump arena, flat `node_id`-indexed arrays, and inline small-vector fan-in buffer
 | 4 | A cycle check that costs what the graph can hide. Done when: a graph of independent nodes compiles without the check and every cycle test still refuses its cycle. | planned |
 | 5 | Recording entries from a block. Done when: a second build of the same recording allocates no NodeEntry, RawNodeEntry or AccessNode. | planned |
 | 6 | History by buffer. Done when: an access walks only its own buffer's history, the edge tests pass unchanged, and the tiles row states what remains. | planned |
-| 7 | Single-device fast path in GraphPartition and plan_region_coherence, gated on phase 1 showing a share over 1 us per node. Done when: a single-device graph on a two-device runtime produces the same placement and CopyPlan as the full planner and cuts rebuild_changed host time. | verified |
+| 7 | Single-device fast path in GraphPartition and plan_region_coherence, gated on phase 1 showing a share over 1 us per node. Done when: a single-device graph on a two-device runtime produces the same placement and CopyPlan as the full planner and cuts rebuild_changed host time. | built |
 | 8 | Reusable bump arena, dense node-indexed build arrays, and small-buffer fan-in for plan rebuilds (Tier 2, gated on zone profiling). Done when: 256-node rebuild_changed - rerun drops from 1.04 us/node toward <= 0.30 us/node with identical compiled plans. | planned |
 
 ## Open questions
