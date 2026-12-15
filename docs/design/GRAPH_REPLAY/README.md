@@ -1,6 +1,6 @@
 # SushiRuntime: replaying a graph's device work as one submission
 
-**Status:** Open — phases 1-15, 17, 19 to be verified
+**Status:** Open — phases 1-14, 17, 19 to be verified
 **About:** SushiEngine's matter device solver is launch-bound on the device.
 **Modules:** modules/engine/execution
 
@@ -385,7 +385,7 @@ recording.
 | 12 | Direct `SubmitForm::Fixed` kernel recording path for single-kernel BLAS/consumer dispatches (paired with `SushiBLAS::GraphTaskSink`), removing `ExecutionMode::Host` task wrapping for fixed-count `for_each`. Test: static graphs with independent fixed-count `for_each` nodes stay on Chain/Replay instead of falling back to Scheduler and match bit for bit | planned |
 | 13 | Chained and replayed `RunBatch`: run batches whose plans are all chainable on one device through Layer 1 / Layer 2 on one device timeline with one completion signal or wait, falling back to Scheduler only when a plan is non-chainable. Test: multi-graph `RunBatch` matches per-graph `run()` bit for bit and reports `ExecutionLayer::Replay` or `Chain` | planned |
 | 14 | Host-only event guard in ChainRun::record_events: PendingEvent carries has_device_event so ForceReference tasks record a host span without calling get_profiling_info or logging UnreadableEvent. Done when: a profiled ChainRun containing a ForceReference task emits zero UnreadableEvent warnings and records a valid host span. | built |
-| 15 | The comparison in the tree (REPLAY_COST_MODEL.md): applications/benchmarks/graph_runtimes runs W1 to W5 of BENCHMARKS.md on the scheduler, the chain and the replay, as one run(steps) and as steps calls of run(1), and writes one CSV with median, interquartile range, 95th percentile, the layer RunReport named and the machine. Done when: sr bench graph_runtimes prints every row on CUDA and BENCHMARKS.md carries replay rows from it | building |
+| 15 | The comparison in the tree (REPLAY_COST_MODEL.md): applications/benchmarks/graph_runtimes runs W1 to W5 of BENCHMARKS.md on the scheduler, the chain and the replay, as one run(steps) and as steps calls of run(1), and writes one CSV with median, interquartile range, 95th percentile, the layer RunReport named and the machine. Done when: sr bench graph_runtimes prints every row on CUDA and BENCHMARKS.md carries replay rows from it | verified |
 | 16 | A lean replayed step (REPLAY_COST_MODEL.md): event-less execute_graph when no window reads host words, and the step's own cost split by zones and cut where it does nothing for an untimed replay. Done when: phase 15 shows a replayed one-node step within 0.5 us of the graph launch floor L, bytes equal to layer 1 | withdrawn |
 | 17 | Lanes chosen by cost (REPLAY_COST_MODEL.md): a LanePlanner with single, every-edge and costed kinds over phase 9's explicit recording, device constants from a replay probe, edges between lanes pruned by per-lane vector clocks. Done when: phase 15 shows W2 at W = 256 in at most half of Raw CUDA Graph's row and W3 within 5% of it, outputs bit-identical to the scheduler | planned |
 | 18 | Several steps per launch (REPLAY_COST_MODEL.md): a count-driven, untimed run of a plan with no hooks and no host words replays k recorded steps per launch, k from a node budget B. Done when: phase 15 shows W1 at N = 1 at most 1.5 us per step with bytes equal to layer 1, and a plan with a hook keeps one step per launch | verified |
@@ -397,8 +397,7 @@ machine has, so the gain is shown, not assumed. Phases 1, 2 and 4 have not had t
 ### Work
 
 <!-- work:begin -->
-- [2026_12_15_GRAPH_RUNTIME_COMPARISON](../../agent/2026_12_15_GRAPH_RUNTIME_COMPARISON/PLAN.md): 15, 16
-- [2026_12_15_STEPS_PER_LAUNCH](../../agent/2026_12_15_STEPS_PER_LAUNCH/PLAN.md): 18
+No open work.
 <!-- work:end -->
 
 ## Open questions

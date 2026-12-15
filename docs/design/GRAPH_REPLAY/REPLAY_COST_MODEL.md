@@ -232,7 +232,7 @@ and the plan launches one step at a time until it is classified again.
 
 Measured on the test bed, W1 on the replay in `run(steps)` went from 5.26 to 1.19 us per step at
 N = 1 and from 1.89 to 1.09 us per node at N = 4; N = 16, one step per launch, stayed in its range
-([BENCHMARKS.md](../../reference/BENCHMARKS.md#after-graph_replay-phase-18)).
+([BENCHMARKS.md](../../reference/BENCHMARKS.md#steps-per-launch-and-recording-cost)).
 
 ## Phase 19: a recording that survives plan reuse
 

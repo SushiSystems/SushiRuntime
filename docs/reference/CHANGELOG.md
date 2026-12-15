@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 2026-12-15 — benchmarks: Reran the comparison with contenders, 182 rows and a second run for the spread; a one-node replayed step takes 1.19 us against raw CUDA Graph's 5.02, and phase 15 is verified (`BENCHMARKS.md`, B-228).
 - 2026-12-15 — design: Recorded GRAPH_REPLAY ruling 10, no native CUDA path, and withdrew phase 16, whose 0.5 us target needs one (`GRAPH_REPLAY/README.md`, `REPLAY_COST_MODEL.md`).
 - 2026-12-15 — benchmarks: Moved `build_type` and `sycl_runtime` from the CSV header into each row, format 3, so a file several programs append to names each row's program (`csv_report.cpp`).
 - 2026-12-15 — benchmarks: Replaced the switches over `Workload` with one table of workload facts and one runner table per catalog, so a new workload is one more row (`workload.cpp`, `workload_table.hpp`).

@@ -1,6 +1,6 @@
 # Graph runtime comparison: plan
 
-**Status:** Open — jobs 1 to 5, 9 and 10 done on 2026-12-15, every one of the 180 rows verified, backlog entry B-228; job 6 built, its gain inside the spread; job 7 withdrawn by measurement; job 8 withdrawn by GRAPH_REPLAY ruling 10, no native CUDA path; the table is rerun after the SOLID fixes.
+**Status:** Shipped — 2026-12-15. Jobs 1 to 5, 9 and 10 done; job 6 built, its gain inside the spread; job 7 withdrawn by measurement; job 8 withdrawn by GRAPH_REPLAY ruling 10, no native CUDA path. The table was rerun with contenders after the SOLID fixes, 182 rows verified, and B-228 closed.
 **Implements:** GRAPH_REPLAY phase 15, GRAPH_REPLAY phase 16
 **Designs:** LAYERED_EXECUTION
 
@@ -51,7 +51,7 @@ one session, in the order of the table.
   about 0.1 us in SushiRuntime's step loop. Both rows wait on the device 16 to 17% of the time. The
   toolchain has no graph submit without a handler, so the 0.5 us goes only with a native CUDA path,
   which GRAPH_REPLAY ruling 10 rules out; phase 18 pays it once per launch
-  instead ([its plan](../2026_12_15_STEPS_PER_LAUNCH/PLAN.md)). Later in the session every row
+  instead ([REPLAY_COST_MODEL.md](../../design/GRAPH_REPLAY/REPLAY_COST_MODEL.md), phase 18). Later in the session every row
   had moved: raw CUDA Graph's one-node step took 5.30 us under the profiler against 4.61 in the
   comparison, and SushiRuntime's replayed step 5.22 us without it, so a gap of 0.1 us cannot be
   read from medians of 15 samples taken at different times.
