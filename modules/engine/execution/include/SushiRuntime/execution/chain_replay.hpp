@@ -66,7 +66,7 @@ namespace SushiRuntime
          * @brief Settles once per plan whether a chained plan replays, recording its step the
          *        first time.
          * @param graph A plan whose chain.chainable is true.
-         * @return Whether graph.chain.recorded holds the plan's recorded step.
+         * @return Whether graph.chain.replay.step() holds the plan's recorded step.
          * @pre No run of the plan is in flight.
          * @see docs/design/GRAPH_REPLAY/README.md
          */
@@ -76,8 +76,8 @@ namespace SushiRuntime
         /**
          * @brief Records once per plan launch_steps() copies of its step as one command graph.
          * @param graph A plan prepare_replay() returned true for.
-         * @return Whether graph.chain.unrolled holds the recording; false when one launch runs one
-         *         step or the recording failed.
+         * @return Whether graph.chain.replay.launch() holds the recording; false when one launch
+         *         runs one step or the recording failed.
          * @pre No run of the plan is in flight.
          * @see docs/design/GRAPH_REPLAY/REPLAY_COST_MODEL.md
          */

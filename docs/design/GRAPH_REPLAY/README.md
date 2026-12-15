@@ -205,12 +205,12 @@ can be compared with its replay.
 The step loop picks the layer per run: the scheduler when the plan is not chainable or the runtime
 forces the scheduler, layer 1 when the graph did not opt in, the run is timed or `force_chain` is on,
 and layer 2 otherwise. The first such run records the plan, not the compile, so a plan that never
-replays records nothing. The recording lives on the plan's chain record (`ChainPlan::recorded`), so
-a recompile builds a plan without one and every composition, which classifies the plan again,
-replaces the chain record and drops it; the next run records once more. A run of a fixed step count
-may record several steps as one launch too, `ChainPlan::unrolled`, which the same events drop
+replays records nothing. The recording lives on the plan's chain record, in its
+`ReplayRecordings`, so a recompile builds a plan without one and every composition, which
+classifies the plan again, replaces the chain record and drops it; the next run records once more.
+A run of a fixed step count may record several steps as one launch too, which the same events drop
 ([phase 18](REPLAY_COST_MODEL.md#phase-18-several-steps-per-launch)). A refusal or a failed
-recording sets `ChainPlan::not_replayable`, and the plan stays on layer 1 until it is classified
+recording sets the recordings' refusal, and the plan stays on layer 1 until it is classified
 again; it is never retried in between.
 
 The recording runs on a private in-order queue of the plan's device, so no other submission to the

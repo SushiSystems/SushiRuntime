@@ -53,6 +53,7 @@
 #include <SushiRuntime/sycl/error_translation.hpp>
 #include <SushiRuntime/device/device_queue_set.hpp>
 #include <SushiRuntime/device/queue_flavour.hpp>
+#include <SushiRuntime/graph/replay_recordings.hpp>
 #include <SushiRuntime/task/late_bindings.hpp>
 #include <SushiRuntime/task/node.hpp>
 #include <SushiRuntime/task/submit_form.hpp>
@@ -377,9 +378,10 @@ namespace SushiRuntime
         bool prepare_replay(RuntimeContext& context, Internal::Graph::CompiledGraph& graph)
         {
             Internal::Graph::ChainPlan& chain = graph.chain;
-            if (chain.recorded != nullptr)
+            Internal::Graph::ReplayRecordings& replay = chain.replay;
+            if (replay.step() != nullptr)
                 return true;
-            if (chain.not_replayable != nullptr)
+            if (replay.refusal() != nullptr)
                 return false;
 
             sycl::queue& queue = context.devices().queue(chain.queue_index, Internal::Device::QueueFlavour{true, false});
@@ -389,15 +391,15 @@ namespace SushiRuntime
             if (refusal != nullptr)
             {
                 SR_LOG_DEBUG(K_EXECUTION_LOG_CATEGORY, "The plan runs as a chain, not replayed: {}.", refusal);
-                chain.not_replayable = refusal;
+                replay.refuse(refusal);
                 return false;
             }
 
 #if SR_HAS_SYCL_GRAPH
             SR_ZONE(context.profile_collector(), "chain.record");
-            const Result<void> recorded = SYCL::translate_exceptions([&chain, &queue]()
+            const Result<void> recorded = SYCL::translate_exceptions([&chain, &replay, &queue]()
             {
-                chain.recorded = std::make_unique<RecordedChain>(queue, chain.order, 1);
+                replay.keep_step(std::make_unique<RecordedChain>(queue, chain.order, 1));
             });
             if (!recorded)
             {
@@ -405,7 +407,7 @@ namespace SushiRuntime
                             "Recording the plan of {} nodes as a command graph failed: {}; it runs as a chain "
                             "until it is compiled or composed again.",
                             chain.order.size(), recorded.error().message);
-                chain.not_replayable = K_RECORDING_FAILED;
+                replay.refuse(K_RECORDING_FAILED);
                 return false;
             }
             return true;
@@ -421,19 +423,20 @@ namespace SushiRuntime
         bool prepare_launch_steps(RuntimeContext& context, Internal::Graph::CompiledGraph& graph)
         {
             Internal::Graph::ChainPlan& chain = graph.chain;
-            if (chain.unrolled != nullptr)
+            Internal::Graph::ReplayRecordings& replay = chain.replay;
+            if (replay.launch() != nullptr)
                 return true;
             const std::size_t steps = launch_steps(chain);
-            if (chain.unrolling_failed || steps < 2)
+            if (replay.is_launch_refused() || steps < 2)
                 return false;
 
 #if SR_HAS_SYCL_GRAPH
             const Internal::Device::QueueFlavour untimed_in_order{true, false};
             sycl::queue& queue = context.devices().queue(chain.queue_index, untimed_in_order);
             SR_ZONE(context.profile_collector(), "chain.record_launch");
-            const Result<void> recorded = SYCL::translate_exceptions([&chain, &queue, steps]()
+            const Result<void> recorded = SYCL::translate_exceptions([&chain, &replay, &queue, steps]()
             {
-                chain.unrolled = std::make_unique<RecordedChain>(queue, chain.order, steps);
+                replay.keep_launch(std::make_unique<RecordedChain>(queue, chain.order, steps));
             });
             if (!recorded)
             {
@@ -442,7 +445,7 @@ namespace SushiRuntime
                             "failed: {}; each launch runs one step until the plan is compiled "
                             "or composed again.",
                             steps, chain.order.size(), recorded.error().message);
-                chain.unrolling_failed = true;
+                replay.refuse_launch();
                 return false;
             }
             return true;
@@ -456,8 +459,8 @@ namespace SushiRuntime
          * @brief Binds the run to the plan's untimed in-order queue and marks it in progress.
          */
         ChainReplay::ChainReplay(RuntimeContext& context, Internal::Graph::CompiledGraph& graph)
-            : recorded_(*graph.chain.recorded),
-              unrolled_(graph.chain.unrolled.get()),
+            : recorded_(*graph.chain.replay.step()),
+              unrolled_(graph.chain.replay.launch()),
               collector_(context.profile_collector()),
               queue_(context.devices().queue(graph.chain.queue_index, Internal::Device::QueueFlavour{true, false})),
               window_(context.device_access_gate()),

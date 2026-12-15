@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 2026-12-15 — graph: Grouped a plan's replay recordings, its launch and their refusals in `ReplayRecordings`, which `ChainPlan` holds once (`replay_recordings.hpp`).
 - 2026-12-15 — runtime: Replayed up to 16 nodes of a fixed-count run's steps per launch; W1's one-node replayed step went from 5.26 to 1.19 us (`launch_budget.hpp`, `step_run.cpp`, B-231).
 - 2026-12-15 — benchmarks: Added the build type, SYCL runtime and driver model to the comparison's CSV header, and W4's `record` variant, a recording's cost per node (`graph_runtimes/`, B-229).
 - 2026-12-15 — design: Recorded where a replayed step's 0.6 us above raw CUDA Graph goes, 0.5 us in SYCL's graph submit, and verified GRAPH_REPLAY phase 18 (`REPLAY_COST_MODEL.md`).

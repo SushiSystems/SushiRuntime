@@ -376,6 +376,13 @@ allocates nothing once its vectors have grown.
 
 A `ChainPlan` also holds `not_chainable`, the first reason a plan could not run as a chain, a string literal that is null when it can.
 
+A `ChainPlan` holds what layer 2 recorded for it in one `ReplayRecordings` (`replay_recordings.hpp`):
+the recording of one step, the recording of several steps as one launch, why the plan never
+replays and whether recording a launch failed. A plan reuse calls `drop()`, which forgets the
+recordings and the failed launch, whose closures hold the old work, and keeps the refusal, since the
+plan is the same shape. A recomposition calls `clear()`, which forgets the refusal too. Grouping the
+four in one type lets a fifth kind of recording change one header, not the chain plan.
+
 A `CompiledGraph` also holds `profiling`, which says the run in flight dispatches its device nodes on the
 profiling queues. Each run sets it once, when the run is armed, from whether the runtime has an observer,
 so it is a per-run value and not a property of the plan: no plan goes stale when an observer is added or removed.

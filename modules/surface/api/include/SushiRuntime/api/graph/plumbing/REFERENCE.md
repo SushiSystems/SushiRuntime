@@ -119,8 +119,8 @@ chain_unclassified() is true while the chain is allowed and no commit since has 
 plan; DynamicGraph composes again at its next run when it is.
 
 Every classification replaces the plan's chain record, so it drops the command graphs an earlier
-composition recorded, one step and several steps a launch, and release_chain() drops both through
-`ChainPlan::drop_recordings()`; the next replayed run records the new plan once
+composition recorded, one step and several steps a launch, and release_chain() drops both and the
+refusal through `ReplayRecordings::clear()`; the next replayed run records the new plan once
 (`docs/design/GRAPH_REPLAY/README.md`, layer 2).
 
 ### commit: undo before free

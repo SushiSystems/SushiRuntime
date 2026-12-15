@@ -32,10 +32,9 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <memory>
 #include <vector>
 #include <sycl/sycl.hpp>
-#include <SushiRuntime/graph/recorded_steps.hpp>
+#include <SushiRuntime/graph/replay_recordings.hpp>
 #include <SushiRuntime/task/node_widths.hpp>
 
 namespace SushiRuntime
@@ -85,35 +84,11 @@ namespace SushiRuntime
             std::vector<PendingEvent> pending_events;
 
             /**
-             * @brief The step layer 2 recorded for this plan, or null; a new classification
-             *        drops it, so a recompile or a recomposition records again.
+             * @brief What layer 2 recorded for this plan and what it refused; a new
+             *        classification starts empty, so a recompile or a recomposition records again.
              * @see docs/design/GRAPH_REPLAY/README.md
              */
-            std::unique_ptr<RecordedSteps> recorded;
-
-            /**
-             * @brief Why the plan never replays, a string literal; null until a replay was
-             *        refused or its recording failed, and then for the plan's lifetime.
-             */
-            const char* not_replayable = nullptr;
-
-            /**
-             * @brief Several steps of the plan recorded as one launch, or null; a new
-             *        classification drops it with the one-step recording.
-             * @see docs/design/GRAPH_REPLAY/REPLAY_COST_MODEL.md
-             */
-            std::unique_ptr<RecordedSteps> unrolled;
-
-            /** @brief Whether recording several steps failed; each launch then runs one step. */
-            bool unrolling_failed = false;
-
-            /** @brief Drops every recording of the plan, so its next replayed run records again. */
-            void drop_recordings() noexcept
-            {
-                recorded.reset();
-                unrolled.reset();
-                unrolling_failed = false;
-            }
+            ReplayRecordings replay;
         };
 
     } // namespace Graph

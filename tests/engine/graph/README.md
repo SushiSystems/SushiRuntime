@@ -120,6 +120,17 @@ The file tests ChainPlan and PendingEvent: an empty plan that does not chain unt
 | `AnUnclassifiedCompiledPlanDoesNotChain` | A compiled plan no classification has run on does not chain. |
 | `APendingEventStartsWithUnknownWidths` | A pending event's widths start unknown. |
 
+## test_replay_recordings.cpp
+
+`FixedSteps` is a recording that holds a count of steps and submits nothing.
+
+| Test | What it proves |
+| --- | --- |
+| `NewRecordingsHoldNothing` | New recordings hold no step, no launch and no refusal. |
+| `KeptRecordingsAreReturnedApart` | A kept step and a kept launch come back apart, each with its own count. |
+| `DropForgetsTheRecordingsAndKeepsTheRefusal` | `drop()` forgets both recordings and a failed launch, and keeps the plan's refusal. |
+| `ClearForgetsTheRefusalToo` | `clear()` forgets the refusal too. |
+
 ## test_compiled_graph.cpp: the node table of a plan
 
 | Test | What it proves |

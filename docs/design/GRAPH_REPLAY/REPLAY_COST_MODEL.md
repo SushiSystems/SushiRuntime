@@ -222,10 +222,9 @@ copy reads what those calls change. The last `steps mod k` steps replay the one-
 Cancellation is seen between launches, so a cancelled run may finish up to k - 1 more steps.
 
 `prepare_launch_steps()` records the launch once per plan and keeps it beside the one-step
-recording, as `ChainPlan::unrolled`. `ChainPlan::drop_recordings()` drops both wherever the plan
-cache and the region composer dropped the one. A recording that throws sets
-`ChainPlan::unrolling_failed` and logs once, and the plan launches one step at a time until it is
-classified again.
+recording, in the plan's `ReplayRecordings`, whose `drop()` the plan cache calls and whose
+`clear()` the region composer calls. A recording that throws marks the launch refused and logs once,
+and the plan launches one step at a time until it is classified again.
 
 Measured on the test bed, W1 on the replay in `run(steps)` went from 5.26 to 1.19 us per step at
 N = 1 and from 1.89 to 1.09 us per node at N = 4; N = 16, one step per launch, stayed in its range
