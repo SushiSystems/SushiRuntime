@@ -576,7 +576,11 @@ Turning it on over a plan composed while it was off composes the plan again at t
 as a chain replay one recorded command graph per step, and returns the graph. It is off by default; a
 `DynamicGraph` also needs `allow_chain(true)`. The first replayed run after a compile or a composition
 records the plan, and every run after it submits that recording once per step; `RunReport::layer`
-names `ExecutionLayer::Replay`. A timed run, a runtime built with `RuntimeConfig::force_chain`, and a
+names `ExecutionLayer::Replay`. A `run(steps)` of a plan of at most 8 nodes, with no
+`before_each_step()` hook and no `add_dynamic()` window, launches several steps at once: a launch
+holds up to 16 nodes, so a one-node plan runs 16 steps per launch. Its first such run records that
+launch as well, and a `cancel()` lets the launch in flight finish. A timed run, a runtime built with
+`RuntimeConfig::force_chain`, and a
 plan holding a task body, a State rule or a node sized on the device run on the chain instead. A
 recording that throws keeps the plan on the chain until it is compiled or composed again, and says so
 once in the log (`docs/design/GRAPH_REPLAY/README.md`, layer 2).

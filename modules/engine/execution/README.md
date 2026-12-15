@@ -40,8 +40,9 @@ like an unnamed one, and so is a node the installed coordinator keeps nothing fo
 
 ## chain_replay.hpp
 
-`ChainReplay`, `prepare_replay()`, `replay_refusal()` and `replays_on()` replay a chained plan as one
-recorded command graph per step; [their page](source/chain_replay.md) records why they behave as they do.
+`ChainReplay`, `prepare_replay()`, `prepare_launch_steps()`, `replay_refusal()` and `replays_on()`
+replay a chained plan as one recorded command graph per step, or per launch of several steps;
+[their page](source/chain_replay.md) records why they behave as they do.
 
 ## chain_run.hpp
 
@@ -287,6 +288,11 @@ body built over the context's parts gets a host queue for each device, a differe
 `HostReachableMemory` and `host_step_refusal()` say whether a plan's steps may run on the calling
 thread ([their page](source/host_step_plan.md)), and `HostStepRun` runs them there
 ([its page](source/host_step_run.md)).
+
+## launch_budget.hpp
+
+`launch_steps()` and `K_LAUNCH_NODE_BUDGET` set how many steps one launch of a replayed plan runs;
+[the replay's page](source/chain_replay.md) records the rule.
 
 ## offload_host.hpp
 

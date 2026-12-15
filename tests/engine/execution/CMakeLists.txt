@@ -19,6 +19,7 @@ sushiruntime_add_module_tests(
         test_execution_engine.cpp
         test_host_step_plan.cpp
         test_host_step_run.cpp
+        test_launch_budget.cpp
         test_run_failures.cpp
         test_run_marker.cpp
         test_run_observer_registry.cpp

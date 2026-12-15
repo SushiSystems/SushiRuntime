@@ -28,6 +28,7 @@
  * @author Mustafa Garip
  */
 
+#include <cstddef>
 #include <memory>
 #include <type_traits>
 
@@ -56,16 +57,16 @@ namespace
                 destroyed_ = true;
             }
 
-            /** @brief Submits nothing; no test calls it. */
-            sycl::event replay(sycl::queue&) override
+            /** @brief Says it holds one step. */
+            std::size_t steps() const noexcept override
             {
-                return {};
+                return 1;
             }
 
-            /** @brief Reads no host words. */
-            bool reads_host_words() const noexcept override
+            /** @brief Submits nothing; no test calls it. */
+            void submit(sycl::queue&) override
             {
-                return false;
+
             }
 
         private:

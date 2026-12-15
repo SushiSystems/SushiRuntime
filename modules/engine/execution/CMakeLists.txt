@@ -13,6 +13,7 @@ sushiruntime_add_module(
         host_execution_engine.cpp
         host_step_plan.cpp
         host_step_run.cpp
+        launch_budget.cpp
         scheduler_execution_engine.cpp
         runtime_coherence_parts.cpp
         runtime_context.cpp

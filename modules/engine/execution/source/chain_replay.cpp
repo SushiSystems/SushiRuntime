@@ -45,6 +45,7 @@
 #else
 #define SR_HAS_SYCL_GRAPH 0
 #endif
+#include <SushiRuntime/core/assert.hpp>
 #include <SushiRuntime/core/error.hpp>
 #include <SushiRuntime/core/result.hpp>
 #include <SushiRuntime/log/logger.hpp>
@@ -57,6 +58,7 @@
 #include <SushiRuntime/task/submit_form.hpp>
 #include <SushiRuntime/task/task_submission.hpp>
 #include <SushiRuntime/execution/execution_log_category.hpp>
+#include <SushiRuntime/execution/launch_budget.hpp>
 #include <SushiRuntime/execution/runtime_context.hpp>
 
 namespace SushiRuntime
@@ -76,6 +78,19 @@ namespace SushiRuntime
 #if SR_HAS_SYCL_GRAPH
             /** @brief Names the reason a plan stays on layer 1 after its recording threw. */
             constexpr const char* K_RECORDING_FAILED = "recording or finalizing the command graph threw";
+
+            /** @brief Lists the backends layer 2 was verified on; no other backend replays. */
+            constexpr sycl::backend K_REPLAY_BACKENDS[] = {sycl::backend::ext_oneapi_cuda,
+                                                           sycl::backend::opencl};
+
+            /** @brief Returns whether @p backend is one of K_REPLAY_BACKENDS. */
+            constexpr bool is_replay_backend(sycl::backend backend) noexcept
+            {
+                for (const sycl::backend verified : K_REPLAY_BACKENDS)
+                    if (verified == backend)
+                        return true;
+                return false;
+            }
 
             /** @brief Records into a command graph on a private queue and ends the recording on every path. */
             class RecordingScope
@@ -162,17 +177,21 @@ namespace SushiRuntime
             {
                 public:
                     /**
-                     * @brief Records every node of @p order on a private in-order queue of
-                     *        @p queue's device, then finalizes the graph.
+                     * @brief Records every node of @p order @p copies times on a private in-order
+                     *        queue of @p queue's device, then finalizes the graph.
                      * @param order Nodes replay_refusal() accepted, in the chain's order.
+                     * @pre @p copies is at least one; one when a node of @p order is LateWindow.
                      * @throws What allocating, recording or finalizing throws.
                      */
-                    RecordedChain(const sycl::queue& queue, const std::vector<Node*>& order)
-                        : context_(queue.get_context())
+                    RecordedChain(const sycl::queue& queue, const std::vector<Node*>& order,
+                                  std::size_t copies)
+                        : context_(queue.get_context()), copies_(copies)
                     {
                         for (const Node* node : order)
                             if (node->submit_form == SubmitForm::LateWindow)
                                 windows_.push_back(node->bindings_);
+                        SR_ASSERT(copies_ == 1 || (copies_ > 1 && windows_.empty()),
+                                  "Only a plan that reads no host words records several steps.");
 
                         if (!windows_.empty())
                         {
@@ -186,17 +205,9 @@ namespace SushiRuntime
                                               sycl::property_list{sycl::property::queue::in_order{}});
                         GraphExtension::command_graph<> graph(context_, queue.get_device());
                         RecordingScope scope(graph, recording);
-                        std::size_t window = 0;
-                        for (Node* node : order)
-                        {
-                            if (node->submit_form != SubmitForm::LateWindow)
-                            {
-                                submit_recorded(recording, *node);
-                                continue;
-                            }
-                            const WordsLoan loan(*node->bindings_, words_of(window++));
-                            submit_recorded(recording, *node);
-                        }
+                        // The in-order queue orders each copy after the one before it.
+                        for (std::size_t copy = 0; copy < copies_; ++copy)
+                            record_order(recording, order);
                         scope.end();
                         executable_.emplace(graph.finalize());
                     }
@@ -208,10 +219,50 @@ namespace SushiRuntime
                             sycl::free(words_, context_);
                     }
 
+                    /** @brief Returns how many copies of the step the graph holds. */
+                    std::size_t steps() const noexcept override
+                    {
+                        return copies_;
+                    }
+
                     /**
-                     * @brief Copies each late-bound node's controls into its words, then submits the step.
+                     * @brief Submits the step with no event when no node reads host words, and
+                     *        otherwise after the step in flight, with its controls copied first.
                      */
-                    sycl::event replay(sycl::queue& queue) override
+                    void submit(sycl::queue& queue) override
+                    {
+                        if (windows_.empty())
+                        {
+                            GraphExtension::execute_graph(queue, *executable_);
+                            return;
+                        }
+
+                        // The words of the step in flight are read on the device; they change only after it.
+                        if (in_flight_)
+                            in_flight_->wait_and_throw();
+                        write_words();
+                        in_flight_ = queue.ext_oneapi_graph(*executable_);
+                    }
+
+                private:
+                    /** @brief Records each node of @p order once, a late-bound one on its words. */
+                    void record_order(sycl::queue& recording, const std::vector<Node*>& order)
+                    {
+                        std::size_t window = 0;
+                        for (Node* node : order)
+                        {
+                            if (node->submit_form != SubmitForm::LateWindow)
+                            {
+                                submit_recorded(recording, *node);
+                                continue;
+                            }
+                            const WordsLoan loan(*node->bindings_, words_of(window++));
+                            submit_recorded(recording, *node);
+                        }
+                    }
+
+                    /** @brief Copies each late-bound node's controls into its words. */
+                    void write_words() noexcept
                     {
                         for (std::size_t k = 0; k < windows_.size(); ++k)
                         {
@@ -224,16 +275,8 @@ namespace SushiRuntime
                             words[LateBindings::K_REPLAY_WORD_BASE] =
                                 static_cast<std::uint64_t>(bindings.base.load(std::memory_order_relaxed));
                         }
-                        return queue.ext_oneapi_graph(*executable_);
                     }
 
-                    /** @brief Returns whether a late-bound node reads host words. */
-                    bool reads_host_words() const noexcept override
-                    {
-                        return !windows_.empty();
-                    }
-
-                private:
                     /** @brief Returns the words of the late-bound node at @p window in the chain's order. */
                     std::uint64_t* words_of(std::size_t window) const noexcept
                     {
@@ -241,10 +284,12 @@ namespace SushiRuntime
                     }
 
                     sycl::context context_;                          /**< The context the words are allocated in. */
+                    std::size_t copies_;                             /**< Steps the graph holds. */
                     std::vector<std::shared_ptr<LateBindings>> windows_; /**< Controls of each late-bound node, in order. */
                     std::uint64_t* words_ = nullptr;                 /**< K_REPLAY_WORDS host-USM words per window. */
                     std::optional<GraphExtension::command_graph<GraphExtension::graph_state::executable>>
                         executable_;                                 /**< The finalized step. */
+                    std::optional<sycl::event> in_flight_;           /**< The last step submitted, kept when it reads words. */
             };
 
 #endif // SR_HAS_SYCL_GRAPH
@@ -313,10 +358,8 @@ namespace SushiRuntime
 #if SR_HAS_SYCL_GRAPH
             try
             {
-                const sycl::backend backend = device.get_backend();
-                if (backend != sycl::backend::ext_oneapi_cuda && backend != sycl::backend::opencl)
-                    return false;
-                return device.has(sycl::aspect::ext_oneapi_limited_graph);
+                return is_replay_backend(device.get_backend()) &&
+                       device.has(sycl::aspect::ext_oneapi_limited_graph);
             }
             catch (const sycl::exception&)
             {
@@ -354,7 +397,7 @@ namespace SushiRuntime
             SR_ZONE(context.profile_collector(), "chain.record");
             const Result<void> recorded = SYCL::translate_exceptions([&chain, &queue]()
             {
-                chain.recorded = std::make_unique<RecordedChain>(queue, chain.order);
+                chain.recorded = std::make_unique<RecordedChain>(queue, chain.order, 1);
             });
             if (!recorded)
             {
@@ -372,10 +415,49 @@ namespace SushiRuntime
         }
 
         /**
+         * @brief Records once per plan the launch of launch_steps() steps, and reports whether
+         *        the plan holds it.
+         */
+        bool prepare_launch_steps(RuntimeContext& context, Internal::Graph::CompiledGraph& graph)
+        {
+            Internal::Graph::ChainPlan& chain = graph.chain;
+            if (chain.unrolled != nullptr)
+                return true;
+            const std::size_t steps = launch_steps(chain);
+            if (chain.unrolling_failed || steps < 2)
+                return false;
+
+#if SR_HAS_SYCL_GRAPH
+            const Internal::Device::QueueFlavour untimed_in_order{true, false};
+            sycl::queue& queue = context.devices().queue(chain.queue_index, untimed_in_order);
+            SR_ZONE(context.profile_collector(), "chain.record_launch");
+            const Result<void> recorded = SYCL::translate_exceptions([&chain, &queue, steps]()
+            {
+                chain.unrolled = std::make_unique<RecordedChain>(queue, chain.order, steps);
+            });
+            if (!recorded)
+            {
+                SR_LOG_WARN(K_EXECUTION_LOG_CATEGORY,
+                            "Recording {} steps of a plan of {} nodes as one command graph "
+                            "failed: {}; each launch runs one step until the plan is compiled "
+                            "or composed again.",
+                            steps, chain.order.size(), recorded.error().message);
+                chain.unrolling_failed = true;
+                return false;
+            }
+            return true;
+#else
+            static_cast<void>(context);
+            return false;
+#endif
+        }
+
+        /**
          * @brief Binds the run to the plan's untimed in-order queue and marks it in progress.
          */
         ChainReplay::ChainReplay(RuntimeContext& context, Internal::Graph::CompiledGraph& graph)
             : recorded_(*graph.chain.recorded),
+              unrolled_(graph.chain.unrolled.get()),
               collector_(context.profile_collector()),
               queue_(context.devices().queue(graph.chain.queue_index, Internal::Device::QueueFlavour{true, false})),
               window_(context.device_access_gate()),
@@ -405,15 +487,18 @@ namespace SushiRuntime
         Result<void> ChainReplay::submit_step()
         {
             SR_ZONE(collector_, "chain.replay_step");
-            return SYCL::translate_exceptions([this]()
-            {
-                // The words of the step in flight are read on the device; they change only after it.
-                if (last_)
-                    last_->wait_and_throw();
-                sycl::event replayed = recorded_.replay(queue_);
-                if (recorded_.reads_host_words())
-                    last_ = std::move(replayed);
-            });
+            return SYCL::translate_exceptions([this]() { recorded_.submit(queue_); });
+        }
+
+        /**
+         * @brief Submits one replay of the plan's unrolled recording without waiting.
+         */
+        Result<void> ChainReplay::submit_launch()
+        {
+            SR_ASSERT(unrolled_ != nullptr,
+                      "A launch of several steps needs prepare_launch_steps() first.");
+            SR_ZONE(collector_, "chain.replay_launch");
+            return SYCL::translate_exceptions([this]() { unrolled_->submit(queue_); });
         }
 
         /**
@@ -422,11 +507,7 @@ namespace SushiRuntime
         Result<void> ChainReplay::wait()
         {
             SR_ZONE(collector_, "chain.wait");
-            return SYCL::translate_exceptions([this]()
-            {
-                queue_.wait_and_throw();
-                last_.reset();
-            });
+            return SYCL::translate_exceptions([this]() { queue_.wait_and_throw(); });
         }
 
         /**

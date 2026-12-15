@@ -49,6 +49,7 @@
 #include <SushiRuntime/execution/execution_engine.hpp>
 #include <SushiRuntime/execution/host_step_plan.hpp>
 #include <SushiRuntime/execution/host_step_run.hpp>
+#include <SushiRuntime/execution/launch_budget.hpp>
 #include <SushiRuntime/execution/runtime_context.hpp>
 #include <SushiRuntime/execution/runtime_settings.hpp>
 #include <SushiRuntime/graph/compiled_graph.hpp>
@@ -188,6 +189,21 @@ namespace SushiRuntime
                 return executed;
             }
 
+            /**
+             * @brief Readies the host for one step of an in-order run: advances the States the
+             *        step before wrote when @p advance_previous, then runs the caller's hooks,
+             *        binds the late controls and rearms the plan.
+             */
+            void ready_step(const StepTarget& target, std::size_t step, bool advance_previous)
+            {
+                if (advance_previous)
+                    target.steps->after_step();
+                // The caller's hooks run first, so a late-bound control reads what they set.
+                target.hooks->run(step);
+                target.steps->before_step();
+                target.rearm(target.owner);
+            }
+
             /** @brief Submits one step of a chained run, stamping its index into event records. */
             Result<void> submit_one(Internal::Execution::ChainRun& run, std::size_t step)
             {
@@ -208,7 +224,7 @@ namespace SushiRuntime
 
             /**
              * @brief Runs the steps from this thread on one in-order queue, as a chain or a replay.
-             * @tparam InOrderRun ChainRun or ChainReplay, bound to the target's plan.
+             * @tparam InOrderRun ChainRun, ChainReplay or HostStepRun, bound to the target's plan.
              * @return The number of steps run, or the fault a step recorded.
              * @see modules/surface/api/include/SushiRuntime/api/graph/plumbing/README.md
              */
@@ -224,12 +240,7 @@ namespace SushiRuntime
                 while (keep_going(executed) && !engine.is_cancelled())
                 {
                     // The step queued before this one has not advanced the States yet.
-                    if (advance_unchecked && executed != 0)
-                        steps.after_step();
-
-                    target.hooks->run(executed);
-                    steps.before_step();
-                    target.rearm(target.owner);
+                    ready_step(target, executed, advance_unchecked && executed != 0);
                     Result<void> submitted = submit_one(run, executed);
                     if (!submitted)
                         return make_error(std::move(submitted.error()));
@@ -270,7 +281,46 @@ namespace SushiRuntime
             }
 
             /**
-             * @brief Runs the steps as replays of the plan's recorded step from this thread.
+             * @brief Runs a fixed count of replayed steps @p per_launch a launch, and the steps
+             *        short of a whole launch one at a time, waiting once at the end.
+             * @param per_launch The steps of the plan's unrolled recording, two or more.
+             * @pre The target has no hooks; the run's nodes read no host state a step changes.
+             * @return The number of steps run, or the fault a step recorded.
+             * @see docs/design/GRAPH_REPLAY/REPLAY_COST_MODEL.md
+             */
+            Result<std::size_t> run_launches(Internal::Execution::ChainReplay& replay,
+                                             const StepTarget& target, StepPredicate keep_going,
+                                             ExecutionEngine& engine, std::size_t per_launch)
+            {
+                const StepMachinery& steps = *target.steps;
+                std::size_t executed = 0;
+                while (keep_going(executed) && !engine.is_cancelled())
+                {
+                    const bool whole = keep_going(executed + per_launch - 1);
+                    const std::size_t launched = whole ? per_launch : 1;
+                    // Each step of the launch readies the host as a step of its own would.
+                    for (std::size_t step = executed; step < executed + launched; ++step)
+                        ready_step(target, step, step != 0);
+                    Result<void> submitted = whole ? replay.submit_launch() : replay.submit_step();
+                    if (!submitted)
+                        return make_error(std::move(submitted.error()));
+                    executed += launched;
+                }
+                Result<void> finished = replay.finish();
+                if (!finished)
+                    return make_error(std::move(finished.error()));
+                if (std::optional<Error> fault = steps.take_fault())
+                    return make_error(std::move(*fault));
+
+                // The last step advances the States once its launch is checked.
+                if (executed != 0)
+                    steps.after_step();
+                return executed;
+            }
+
+            /**
+             * @brief Runs the steps as replays of the plan's recordings from this thread; a fixed
+             *        count of at least one launch runs several steps a launch.
              * @pre prepare_replay() returned true for the target's plan.
              * @return The number of steps run, or the fault a step recorded.
              * @see docs/design/GRAPH_REPLAY/README.md
@@ -279,7 +329,14 @@ namespace SushiRuntime
                                              RuntimeContext& context, ExecutionEngine& engine,
                                              StepSync sync)
             {
-                Internal::Execution::ChainReplay replay(context, *engine_plan(target.plan));
+                CompiledGraph& plan = *engine_plan(target.plan);
+                const std::size_t per_launch =
+                    sync == StepSync::AtEnd ? Internal::Execution::launch_steps(plan.chain) : 1;
+                const bool unrolled = per_launch > 1 && keep_going(per_launch - 1) &&
+                                      Internal::Execution::prepare_launch_steps(context, plan);
+                Internal::Execution::ChainReplay replay(context, plan);
+                if (unrolled)
+                    return run_launches(replay, target, keep_going, engine, per_launch);
                 return run_in_order(replay, target, keep_going, engine, sync);
             }
 

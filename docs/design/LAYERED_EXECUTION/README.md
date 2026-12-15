@@ -298,6 +298,11 @@ README change in the same commit.
 
 The opt-in submit funnel of the scheduler is designed on [a page of GRAPH_REPLAY](../GRAPH_REPLAY/SUBMIT_FUNNEL.md).
 
+### Several steps per launch
+
+The step loop that replays several steps per launch, `run_launches` in `step_run.cpp`, is designed on
+[a page of GRAPH_REPLAY](../GRAPH_REPLAY/REPLAY_COST_MODEL.md#phase-18-several-steps-per-launch).
+
 ### Release at submit
 
 On the scheduler path, a worker that submits a kernel node claims each successor whose only

@@ -496,7 +496,7 @@ namespace SushiRuntime
                     plan_.chain.chainable = false;
                     plan_.chain.not_chainable = nullptr;
                     plan_.chain.order.clear();
-                    plan_.chain.recorded.reset();
+                    plan_.chain.drop_recordings();
                     plan_.chain.not_replayable = nullptr;
                     chain_classified_ = false;
                 }

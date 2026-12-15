@@ -48,6 +48,7 @@
 #include <SushiRuntime/api/vocabulary/dependencies.hpp>
 #include <SushiRuntime/api/vocabulary/dynamic.hpp>
 #include <SushiRuntime/execution/chain_replay.hpp>
+#include <SushiRuntime/execution/launch_budget.hpp>
 #include <SushiRuntime/test_runner/log_capture.hpp>
 
 #include "run_recorder.hpp"
@@ -67,6 +68,10 @@ namespace ReplayTests
         constexpr std::size_t K_MAX_BASE = 7;
         constexpr std::size_t K_STEPS = 24;
         constexpr std::size_t K_RUNS = 3;
+
+        /** @brief Counts the steps of one launch of a one-node plan and three more. */
+        constexpr std::size_t K_LAUNCH_AND_THREE =
+            SushiRuntime::Internal::Execution::K_LAUNCH_NODE_BUDGET + 3;
 
         constexpr DynamicGraph::RegionKey K_KEY_FIXED = 10;
         constexpr DynamicGraph::RegionKey K_KEY_WINDOW = 20;
@@ -228,6 +233,60 @@ namespace ReplayTests
                 DynamicGraph world_;    /**< Last, so it is destroyed before what it reads. */
         };
 
+        /** @brief Owns a Graph of the fixed kernel, whose replay runs several steps a launch. */
+        class FixedWorkload final
+        {
+            public:
+                /** @brief Records the kernel on a fresh seeded buffer. */
+                FixedWorkload(Runtime& rt, bool replay) : acc_(seeded(rt)), graph_(rt.graph())
+                {
+                    record_fixed(graph_, acc_);
+                    graph_.allow_replay(replay);
+                }
+
+                FixedWorkload(const FixedWorkload&) = delete;
+                FixedWorkload& operator=(const FixedWorkload&) = delete;
+                FixedWorkload(FixedWorkload&&) = delete;
+                FixedWorkload& operator=(FixedWorkload&&) = delete;
+                ~FixedWorkload() = default;
+
+                /** @brief Runs @p steps steps and returns the layer the report names. */
+                ExecutionLayer run(std::size_t steps) { return graph_.run(steps).value().layer; }
+
+                /**
+                 * @brief Adds a kernel that folds @p word into @p out, and a hook that writes
+                 *        @p word before each step.
+                 */
+                void add_hooked_kernel(Buffer<Word>& word, Buffer<Word>& out)
+                {
+                    const Word* w = word.data();
+                    Word* o = out.data();
+                    graph_.add(K_N, Reads(word), Writes(out),
+                               [w, o](std::size_t i) { o[i] = o[i] * 5u + w[0]; });
+                    Word* written = word.data();
+                    graph_.before_each_step([written](std::size_t finished_steps)
+                    {
+                        written[0] = static_cast<Word>(finished_steps * 11u + 1u);
+                    });
+                }
+
+                /** @brief Returns the accumulator's words. */
+                std::vector<Word> image() const { return words_of(acc_); }
+
+            private:
+                Buffer<Word> acc_; /**< Written by the fixed kernel. */
+                Graph graph_;      /**< Last, so it is destroyed before what it reads. */
+        };
+
+        /** @brief Returns a buffer of K_N zero words. */
+        Buffer<Word> zeroed(Runtime& rt)
+        {
+            Buffer<Word> buffer = rt.buffer<Word>(K_N).value();
+            for (std::size_t i = 0; i < K_N; ++i)
+                buffer[i] = 0u;
+            return buffer;
+        }
+
         /** @brief Asserts two images hold the same bytes. */
         void expect_same_bytes(const std::vector<Word>& expected, const std::vector<Word>& actual, std::size_t run)
         {
@@ -298,15 +357,18 @@ namespace ReplayTests
         });
         world.allow_chain(true).allow_replay(true);
 
+        // A composition records its step once, and its launch of several steps once.
+        const std::size_t one_node_launch = SushiRuntime::Internal::Execution::K_LAUNCH_NODE_BUDGET;
         EXPECT_EQ(world.run(K_STEPS).value().layer, ExecutionLayer::Replay);
         EXPECT_EQ(world.run(K_STEPS).value().layer, ExecutionLayer::Replay);
-        EXPECT_EQ(calls, 1u) << "two runs of one composition replay one recording";
+        EXPECT_EQ(calls, 1u + one_node_launch) << "two runs of one composition record it once";
         const std::size_t composed = world.compose_count();
 
         record_fixed(world.region(K_KEY_LATE), acc);
         EXPECT_EQ(world.run(K_STEPS).value().layer, ExecutionLayer::Replay);
         EXPECT_EQ(world.compose_count(), composed + 1);
-        EXPECT_EQ(calls, 2u) << "the new composition records once";
+        EXPECT_EQ(calls, 2u + one_node_launch + one_node_launch / 2)
+            << "the new composition records once";
         for (std::size_t i = 0; i < K_N; ++i)
             ASSERT_EQ(marks[i], static_cast<Word>(3 * K_STEPS)) << "at i=" << i;
     }
@@ -413,5 +475,94 @@ namespace ReplayTests
         EXPECT_EQ(g.run(K_STEPS).value().layer, ExecutionLayer::Chain);
         EXPECT_EQ(count_messages(capture, "not replayed: a node is a task body"), 1u);
         EXPECT_EQ(marks[0], static_cast<Word>(K_STEPS));
+    }
+
+    /** @brief Tests that a one-kernel graph replayed a launch at a time keeps the chain's bytes. */
+    TEST_F(Medium_Replay, AReplayOfALaunchAndThreeStepsLeavesTheBytesOfTheChain)
+    {
+        FixedWorkload replayed(runtime(), true);
+        FixedWorkload chained(runtime(), false);
+        for (std::size_t run = 0; run < K_RUNS; ++run)
+        {
+            EXPECT_EQ(replayed.run(K_LAUNCH_AND_THREE), replay_layer(runtime()));
+            EXPECT_EQ(chained.run(K_LAUNCH_AND_THREE), ExecutionLayer::Chain);
+            expect_same_bytes(chained.image(), replayed.image(), run);
+        }
+    }
+
+    /** @brief Tests that a run of a launch and three steps records the launch once. */
+    TEST_F(Medium_Replay, ARunOfALaunchAndThreeStepsRecordsTheLaunchOnce)
+    {
+        if (replay_layer(runtime()) != ExecutionLayer::Replay)
+            GTEST_SKIP() << "the runtime's backend does not replay";
+
+        Buffer<Word> marks = zeroed(runtime());
+        Word* p = marks.data();
+        std::size_t calls = 0;
+        auto g = runtime().graph();
+        g.add(Reads{}, Writes(marks), [&calls, p](sycl::handler& h)
+        {
+            ++calls;
+            h.parallel_for(sycl::range<1>(K_N), [p](sycl::id<1> i) { p[i[0]] += 1u; });
+        });
+        g.allow_replay(true);
+
+        EXPECT_EQ(g.run(K_LAUNCH_AND_THREE).value().layer, ExecutionLayer::Replay);
+        EXPECT_EQ(g.run(K_LAUNCH_AND_THREE).value().layer, ExecutionLayer::Replay);
+
+        EXPECT_EQ(calls, 1u + SushiRuntime::Internal::Execution::K_LAUNCH_NODE_BUDGET)
+            << "the step and the launch are each recorded once";
+        for (std::size_t i = 0; i < K_N; ++i)
+            ASSERT_EQ(marks[i], static_cast<Word>(2 * K_LAUNCH_AND_THREE)) << "at i=" << i;
+    }
+
+    /** @brief Tests that a launch whose recording throws runs one step a launch and logs once. */
+    TEST_F(Medium_Replay, AFailedLaunchRecordingReplaysOneStepALaunchAndLogsOnce)
+    {
+        if (replay_layer(runtime()) != ExecutionLayer::Replay)
+            GTEST_SKIP() << "the runtime's backend does not replay, so nothing is recorded";
+
+        Buffer<Word> marks = zeroed(runtime());
+        Word* p = marks.data();
+        std::size_t calls = 0;
+        auto g = runtime().graph();
+        // The first call records the step; the second is the launch's first copy, and it throws.
+        g.add(Reads{}, Writes(marks), [&calls, p](sycl::handler& h)
+        {
+            if (calls++ == 1)
+                throw std::runtime_error("forced launch recording failure");
+            h.parallel_for(sycl::range<1>(K_N), [p](sycl::id<1> i) { p[i[0]] += 1u; });
+        });
+        g.allow_replay(true);
+
+        const TestRunner::LogCapture capture;
+        for (std::size_t run = 0; run < K_RUNS; ++run)
+            EXPECT_EQ(g.run(K_LAUNCH_AND_THREE).value().layer, ExecutionLayer::Replay);
+
+        EXPECT_EQ(count_messages(capture, "as one command graph failed"), 1u);
+        EXPECT_EQ(calls, 2u) << "a failed launch is not recorded again";
+        for (std::size_t i = 0; i < K_N; ++i)
+            ASSERT_EQ(marks[i], static_cast<Word>(K_RUNS * K_LAUNCH_AND_THREE)) << "at i=" << i;
+    }
+
+    /** @brief Tests that a hook writing what a replayed kernel reads keeps the chain's bytes. */
+    TEST_F(Medium_Replay, AReplayedGraphWithAHookLeavesTheBytesOfTheChain)
+    {
+        Buffer<Word> replayed_word = zeroed(runtime());
+        Buffer<Word> chained_word = zeroed(runtime());
+        Buffer<Word> replayed_out = seeded(runtime());
+        Buffer<Word> chained_out = seeded(runtime());
+        FixedWorkload replayed(runtime(), true);
+        FixedWorkload chained(runtime(), false);
+        replayed.add_hooked_kernel(replayed_word, replayed_out);
+        chained.add_hooked_kernel(chained_word, chained_out);
+
+        for (std::size_t run = 0; run < K_RUNS; ++run)
+        {
+            EXPECT_EQ(replayed.run(K_LAUNCH_AND_THREE), replay_layer(runtime()));
+            EXPECT_EQ(chained.run(K_LAUNCH_AND_THREE), ExecutionLayer::Chain);
+            expect_same_bytes(words_of(chained_out), words_of(replayed_out), run);
+            expect_same_bytes(chained.image(), replayed.image(), run);
+        }
     }
 } // namespace ReplayTests

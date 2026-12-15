@@ -23,13 +23,14 @@
 
 /**
  * @file recorded_steps.hpp
- * @brief Declares RecordedSteps, the one recorded step a chainable plan replays.
+ * @brief Declares RecordedSteps, the recorded steps a chainable plan replays.
  * @author Mustafa Garip
  * @see docs/design/GRAPH_REPLAY/README.md
  */
 
 #pragma once
 
+#include <cstddef>
 #include <sycl/sycl.hpp>
 
 namespace SushiRuntime
@@ -37,7 +38,7 @@ namespace SushiRuntime
     namespace Internal::Graph
     {
         /**
-         * @brief Holds one step of a plan recorded as a command graph, owned by the plan's ChainPlan.
+         * @brief Holds steps of a plan recorded as one command graph; the plan's ChainPlan owns it.
          * @see docs/design/GRAPH_REPLAY/README.md
          */
         class RecordedSteps
@@ -46,16 +47,16 @@ namespace SushiRuntime
                 /** @brief Frees the recorded graph and the host words it reads. */
                 virtual ~RecordedSteps() = default;
 
-                /**
-                 * @brief Writes the late-bound controls of this step into the recorded words,
-                 *        then submits the recorded step to @p queue without waiting.
-                 * @pre No earlier replay that reads the words is still running.
-                 * @return The event of the replayed step.
-                 */
-                [[nodiscard]] virtual sycl::event replay(sycl::queue& queue) = 0;
+                /** @brief Returns how many steps of the plan one submission runs, at least one. */
+                [[nodiscard]] virtual std::size_t steps() const noexcept = 0;
 
-                /** @brief Returns whether a replay reads host words written before it. */
-                [[nodiscard]] virtual bool reads_host_words() const noexcept = 0;
+                /**
+                 * @brief Submits the recorded step to @p queue without waiting for it, once the
+                 *        step before has read the host words this one rewrites.
+                 * @pre Every submission of this recording goes to @p queue.
+                 * @throws What waiting for the step before or submitting throws.
+                 */
+                virtual void submit(sycl::queue& queue) = 0;
 
             protected:
                 RecordedSteps() = default;

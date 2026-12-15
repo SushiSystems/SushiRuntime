@@ -542,7 +542,10 @@ cancel() is safe to call concurrently with a blocking run(), run_for() or run_un
 another thread: the active step drains its remaining tasks without launching new kernels and
 returns, the driver stops before the next step, and the resulting RunReport has cancelled set. It
 also stops this graph's pending run_async() step, whose report then has cancelled set. Cancellation
-is a clean stop, not an error, and cancel() is `noexcept`: the engine sets one atomic flag.
+is a clean stop, not an error, and cancel() is `noexcept`: the engine sets one atomic flag. A
+replayed `run(steps)` that launches several steps at once stops before its next launch, so up to
+k - 1 steps of the launch in flight still run (`docs/design/GRAPH_REPLAY/REPLAY_COST_MODEL.md`,
+phase 18).
 
 cancel() acts only on the graph it is called on. The engine's flag belongs to the whole runtime, so
 the driver counts its own runs in flight, a blocking run from before its cancellation reset until

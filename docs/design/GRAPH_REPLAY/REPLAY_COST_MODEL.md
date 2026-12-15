@@ -1,0 +1,310 @@
+# Replay cost model
+
+Phases 15 to 19 of [GRAPH_REPLAY](README.md). This page reads the head-to-head table in
+[`BENCHMARKS.md`](../../reference/BENCHMARKS.md), which runs SushiRuntime against Raw CUDA 12.6,
+Taskflow 4.1.0 and Kokkos 5.3.99 on Windows. It fits a cost model to that table, separates the
+rows no runtime can win from the rows a design wins, and designs the replay that wins them.
+
+## What the table leaves out
+
+The table comes from a harness that is not in the tree, so no row can be run again with
+`sr bench`. Its rows are medians of 15 samples with no spread. Whether the 0.4% between
+SushiRuntime and Kokkos CUDA Stream on W5 is a difference cannot be read from it.
+
+No SushiRuntime row names layer 2: the W1 rows name layers 0 and 1, and the other rows name none.
+`ChainReplay`, built in phases 3 and 6, runs only after `allow_replay(true)`, and no benchmark in
+the tree calls it
+(`benchmark_graph.cpp`, `benchmark_plan_cycle.cpp`, `benchmark_dynamic_graph.cpp`). B-144 has asked
+for that measurement since phase 6.
+
+W1 states "100 steps at N = 1" without saying whether that is one `run(100)` or a hundred calls
+of `run(1)`. The two differ by the run's fixed cost, and a frame loop pays the second.
+
+The methodology names the GPU and the compilers. Launch-bound rows on Windows also move with the
+facts below, which the page does not state; on the test bed they read:
+
+| Fact | Value on the test bed |
+| --- | --- |
+| CPU | AMD Ryzen 5 7600X, 6 cores, 12 threads |
+| Driver and model | NVIDIA 621.40, WDDM |
+| Hardware-accelerated GPU scheduling | On (`HwSchMode` = 2) |
+| Power plan | High performance |
+
+## A cost model fitted to the table
+
+A least-squares line through each W1 row at N = 16, 256 and 1024 gives the cost one more node
+adds to a step:
+
+| Runtime | Added per node (us) | One step at N = 1 (us) |
+| --- | ---: | ---: |
+| Raw CUDA Graph | 1.00 | 4.30 |
+| Taskflow CUDA Graph | 0.99 | 5.10 |
+| Kokkos Graph | 1.13 | 4.94 |
+| Raw CUDA Stream | 4.84 | 4.74 |
+| Kokkos CUDA Stream | 5.48 | 5.54 |
+| SushiRuntime layer 1 | 5.35 | 7.63 |
+| SushiRuntime layer 0 | 7.97 | 36.98 |
+
+The graph rows do not fit a fixed cost plus a cost per node. Their lines cross zero near N = 0,
+yet a one-node step costs 4.3 us. A replayed step costs the larger of two floors: `L`, the time the
+host and the driver take to issue one graph launch, and the device time of its nodes in sequence,
+about `t_node` = 1.0 us per dependent kernel on this GPU.
+
+```
+t_step = max(L, N * t_node)
+```
+
+`L` is about 4.3 us for one `cuGraphLaunch` through WDDM here. From N = 16 up the device floor
+hides it. Eager submission follows the same rule with every kernel its own launch, and a stream
+launch costs more than a graph node: Raw CUDA Stream completes one kernel every 4.84 us, while its
+host issues one every 3.0 us.
+
+SushiRuntime layer 1 issues a kernel every 5.35 us, 0.51 us behind raw CUDA. A SYCL submit costs
+5 us against 3.0 us for a native launch from one thread ([SUBMIT_FUNNEL.md](SUBMIT_FUNNEL.md)), so
+the host sets layer 1's pace. Its N = 1 step costs 2.3 us more than its slope: the step loop's own
+work. Layer 0 costs 29 us more, because `run_scheduled` hands every step to a worker and waits.
+
+The other workloads fit the same two floors:
+
+- **W2.** Each graph runtime pays 3.9 to 4.5 us per independent branch (slope over W = 16, 64 and
+  256), four times what a dependent node costs in W1. For 1-thread kernels the concurrent form is
+  slower than a sequence. SushiRuntime's 5.7 us per branch is close to its layer-1 node cost.
+- **W3.** The graph runtimes run each diagonal of the wavefront at once: 0.43 us per node at 8x8,
+  0.25 at 16x16. SushiRuntime's 6.07 us per node is one kernel after another.
+- **W4.** The graph runtimes pay 5.9 to 7.0 us per node to build, instantiate and run, with no
+  fixed cost. SushiRuntime's reused plan pays 5.49 us per node and 20 us per rebuild; a full
+  rebuild pays 7.05 us per node. A reuse drops the plan's recording (`plan_cache.cpp:263-271`).
+- **W5.** Sixteen kernels of about 15 us each put every runtime on the device floor. The 30 us
+  between SushiRuntime and Raw CUDA Graph is 1.9 us of launch gap per stage.
+
+## Where each row can go
+
+A recorded graph of opaque dependent kernels costs at least `t_node` per node on the device,
+whichever runtime recorded it, and a runtime that runs the caller's kernels unchanged cannot fuse
+them. On W1 from N = 16, on W3 and on W5, Raw CUDA Graph sits on that floor and Taskflow is
+within 3.3% of it. Against Taskflow those rows can tie and no more. Kokkos Graph pays 1.13 us per
+W1 node and 8 to 9% more than raw on W3, so a replay on the floor beats it there by that margin.
+
+The other rows have a lever:
+
+| Row | Lever | Predicted | Taskflow | Kokkos | Phase |
+| --- | --- | ---: | ---: | ---: | --- |
+| W1, N = 1 | k steps per launch, `max(L / k, N * t_node)` | 1.0 to 1.5 us per step | 5.10 | 4.94 | 18 |
+| W1, N = 16 | replay | 1.08 us per node | 1.08 | 1.23 | 16 |
+| W1, N from 256 | replay | 1.0 us per node | 0.99 | 1.12 | 16 |
+| W2, W = 256 | one lane, or few, in place of W branches | 260 us | 1146 | 1007 | 17 |
+| W3 | every useful edge, lanes bounded by cost | 27.4 and 63.8 us | 28.3, 64.0 | 29.5, 69.6 | 9, 17 |
+| W4, N = 256 | the recording kept across plan reuse | 1.2 to 2.0 us per node | 5.88 | 6.88 | 19 |
+| W5 | replay | 0.240 ms | 0.241 | 0.243 | 16 |
+
+Each prediction is the two floors applied to the table's own constants. None is measured. Phase
+15 measures every row, and a phase whose row does not move is withdrawn.
+
+## Phase 15: the comparison in the tree
+
+A scenario benchmark in `applications/benchmarks/graph_runtimes/`, run as
+`sr bench graph_runtimes -- <options>`, runs W1 to W5 as `BENCHMARKS.md` defines them. With no
+option it runs all five at the table's sizes. The workload, its size, the layer and the call shape
+are options. Each row runs on every layer the plan can take: the scheduler (`force_scheduler`),
+the chain (`force_chain`) and the replay (`allow_replay(true)`). It runs in two call shapes: one
+`run(steps)`, and `steps` calls of `run(1)`.
+
+It writes one CSV: workload, size, the layer `RunReport` named, call shape, median, interquartile
+range, 95th percentile and run count. A header holds the machine and the program: CPU, GPU,
+driver and driver model, GPU scheduling mode, power plan, SYCL runtime, build type. It also prints
+the constants phase 17's probe measures on that machine. W4's `record` variant builds a new plan
+every iteration, untimed, and times its first replayed step against its second, which gives a
+recording's record-and-finalize time per node against the node count.
+
+The contenders live beside it in `contenders/`, a CMake project of its own that
+`sr bench graph_runtimes --contenders` builds with `nvcc`, Kokkos and Taskflow; the runtime links
+none of them. Every program lists its rows and the CLI runs each row in a process of its own. Rows
+that shared one process measured the GPU in whatever P-state the row before left: after 1.5 s at
+13 to 15% load the RTX 3080 Ti drops from P2 to P3 and keeps it, and the next rows ran 1.82 times
+slower. A new CUDA context starts in P2 again.
+
+## Phase 16: a lean replayed step
+
+The target is a replayed one-node step within 0.5 us of `L`. Three costs sit on the path today:
+
+1. `RecordedSteps::submit` submits without an event, through the toolchain's
+   `sycl::ext::oneapi::experimental::execute_graph(queue, graph)`, unless a window reads host words.
+   Then it keeps the event and waits on it before it writes the next step's words. Built. The
+   one-node replayed step took 5.57 us before and 5.10 us after, medians of five runs whose ranges
+   overlap, so no gain is claimed. It stays because the recording now owns the wait its windows
+   need, and `RecordedSteps` has one method in place of two.
+2. Withdrawn. `run_in_order` stores every node's in-degree each step (`compiled_graph.cpp:125-134`),
+   which `ChainRun` and `ChainReplay` never read. Skipping it on those layers moved no row: a
+   one-node chained step took 5.89 us with the stores and 6.22 us without, inside the spread of
+   five runs. The stores are relaxed and cost nanoseconds.
+3. `run_steps` pays a fixed cost once per run (`step_run.cpp:362-424`): `discard_faults`,
+   `resync`, two metric snapshots, `fill_run_report`, four profiler counters, `write_run_values`,
+   `observe_run`, `measure_partitioned_run` and the coherence horizon. The comparison puts it
+   inside the noise. Over four runs a one-node replay took 10.45 to 11.04 us as `run(1)`, against
+   10.01 to 10.55 us for raw CUDA Graph's launch and synchronize, and a step inside `run(steps)`
+   already pays 0.62 us of that excess: 5.23 us against 4.61. The gap is per step, in the step
+   loop, SYCL's `execute_graph` and the adapter's launch.
+
+   A trace of the adapter (`SYCL_UR_TRACE=2`) through `sr bench` shows one
+   `urEnqueueCommandBufferExp` per replayed step, with no wait list and no returned event, and no
+   other adapter call. VTune's user-mode sampling, attached to a W1 replay row at N = 1, splits the
+   step: 4.2 us in `cuGraphLaunch`, as in raw CUDA Graph's row; about 0.5 us in SYCL's
+   handler-based graph submit (the handler's construction and destruction, `finalize`, allocation
+   and a lock); about 0.1 us in SushiRuntime's step loop, of which `is_cancelled` takes 35 to
+   38 ns through three pointers and `rearm` about 25 ns. Both rows wait on the device 16 to 17% of
+   the time, so the host paces both. The toolchain offers no graph submit without a handler, and
+   the owner kept a native CUDA path set aside on 2026-12-15, so the 0.5 us stays and this phase's
+   target of 0.5 us above `L` is out of reach. Phase 18 pays it once per launch.
+
+## Phase 17: lanes chosen by cost
+
+Phase 9 records the compiled DAG with `command_graph::add` and `make_edge`. Recording every edge
+reproduces what the graph runtimes pay on W2, about 4 us per branch. One lane is today's
+recording, which gives up W3's concurrency. The plan's shape and its kernels' lengths decide
+between them, so a planner chooses per plan:
+
+1. **Node cost** `c(v)`: the median device time of `v` from the plan's profiling ledger when a
+   timed run left one, otherwise `t_node` per wave of its launched width, a wave being the device's
+   resident work-items.
+2. **Device constants** `ReplayCosts`: `L`, `t_node`, `t_edge` for one edge between lanes and
+   `t_lane` for one lane at launch. A probe replays four small recordings once per device per
+   process: a chain, W roots into one join, one root into W branches, and a diamond lattice. The
+   second and third separate the two causes W2's cost can have, the join's in-degree or the
+   branch count at launch; the table cannot tell them apart.
+3. **Schedule**: for each K in 1, 2, 4 up to the plan's width, list-schedule the topological order
+   onto K lanes by upward rank (HEFT), with `t_edge` the cost of an edge between lanes and zero
+   within one. The prediction is the schedule's length plus `K * t_lane`. The smallest wins; a tie
+   goes to the smaller K.
+4. **Edges**: within a lane each node follows the one before it. Between lanes an edge `u -> v` is
+   kept only when no kept edge already orders `u` before `v`. Each lane keeps a vector clock of
+   the last position it has synchronised with on every other lane, so pruning costs O(E + N K).
+
+The plan is computed once, when the plan is recorded. Every hazard of the compiled DAG is an
+emitted edge or implied by one, so a schedule is one valid order of the DAG and outputs stay
+bit-identical, as phase 9 argues. `LanePlan` holds contiguous arrays: the lane of each node, each
+lane's nodes by offset, and the kept edges as index pairs.
+
+## Phase 18: several steps per launch
+
+When `L` exceeds a step's device time, a replay pays `L` every step. Recording k copies of the step
+into one graph pays it once per k steps. The factor is `k = floor(B / N)` for a node budget `B` of
+16 nodes, `K_LAUNCH_NODE_BUDGET` in `launch_budget.hpp`; a plan whose k is under two launches one
+step at a time. GRAPH_REPLAY's ruling against unrolling came from the finalize time of a large
+unrolled graph, and W4's `record` variant bears it out: a recording costs about 5 us per node from
+16 to 64 nodes, 8.06 at 256 and 20.1 at 1024. A 16-node launch costs 79 us, once per plan.
+
+The budget alone sets k. A term `ceil(L / predicted step time)` needs `L` and the step's device
+time, which phase 17's probe gives and nothing measures yet. With `L / t_node` about 4.3 on the
+test bed, a one-node launch of 16 copies holds 3.7 times `L` of device work. From N = 5 a step's
+device time already exceeds `L`, so the k of 2 or 3 the budget gives there moves no row and costs
+only its recording and the remainder. The remainder is the price of a large k: a run launches
+`floor(steps / k)` unrolled graphs and `steps mod k` single steps, so at N = 1 a run of 31 steps
+pays 16 launches where k = 5 would pay 7.
+
+The copies are recorded one after another on the private in-order queue that records the one-step
+graph, so the queue orders copy i + 1 after copy i and no join node is needed. A recording from a
+`LanePlan` will need one empty node per boundary: the sinks of copy i precede it and it precedes the
+sources of copy i + 1, at most 2K edges for K lanes.
+
+A run takes the unrolled recording only when all of these hold:
+
+- the step count is fixed when the run starts (`StepSync::AtEnd`, as in `run(steps)`), and not in
+  `run_for` or a predicate;
+- the graph has no hooks, which already make every step wait, and no late-bound window, whose
+  copies would read one set of host words;
+- the run is untimed, as every replay is;
+- the run has at least k steps, so a plan whose runs are shorter never records the launch.
+
+The host readies each step of a launch as it readies a step of its own: it advances the States,
+runs `before_step` and rearms the plan k times, then submits once. Every node of a replayed plan
+is `Fixed` or a late-bound window, and a `Fixed` node submits the same work at every step, so no
+copy reads what those calls change. The last `steps mod k` steps replay the one-step recording.
+Cancellation is seen between launches, so a cancelled run may finish up to k - 1 more steps.
+
+`prepare_launch_steps()` records the launch once per plan and keeps it beside the one-step
+recording, as `ChainPlan::unrolled`. `ChainPlan::drop_recordings()` drops both wherever the plan
+cache and the region composer dropped the one. A recording that throws sets
+`ChainPlan::unrolling_failed` and logs once, and the plan launches one step at a time until it is
+classified again.
+
+Measured on the test bed, W1 on the replay in `run(steps)` went from 5.26 to 1.19 us per step at
+N = 1 and from 1.89 to 1.09 us per node at N = 4; N = 16, one step per launch, stayed in its range
+([BENCHMARKS.md](../../reference/BENCHMARKS.md#after-graph_replay-phase-18)).
+
+## Phase 19: a recording that survives plan reuse
+
+`PlanCache::reuse` rebinds every node to the new recording's work and drops its recordings, so a
+reused plan records and finalizes again at its next replayed run: 8.06 us per node at N = 256 in
+W4's `record` rows. On W4 the CUDA graph runtimes
+instantiate every iteration; a reused plan need not.
+
+1. A reuse keeps the recording and marks the chain plan as rebound.
+2. Each node carries a capture fingerprint: the bytes of its kernel functor and of its bound kernel
+   pointers. The emitter writes it when the functor is trivially copyable and at most 256 bytes,
+   and writes none otherwise. When every rebound node's fingerprint equals the recorded one, the
+   recording replays as it is, since equal bytes are equal arguments. Padding bytes that differ
+   cost an update and never a wrong result.
+3. Otherwise `RefreshableSteps::refresh` records the rebound nodes into a modifiable graph with the
+   same lane plan and calls `executable_command_graph::update`, which needs the executable
+   finalized with `property::graph::updatable`.
+4. An update that throws drops the recording, as a reuse does today.
+
+The phase starts by measuring, at N = 16 and 256, one replay of an updatable executable against a
+plain one, and one update against one finalize. If `updatable` slows every replay, only a plan
+reused at least once is finalized with it.
+
+## Windows
+
+WDDM sets `L`. One launch costs 4.3 us per graph and 4.8 us per stream kernel on the test bed, and
+these floors are what replay removes, so the replay phases move Windows rows most. The table holds
+no Linux run; phase 15 records the driver model so the two can be compared once one exists.
+
+`WorkerThreads::dispatch_loop` sleeps `std::chrono::microseconds(100)` after 100 idle rounds with
+no event in flight (`worker_threads.cpp:99-103`). On Windows the sleep lasts until the system tick,
+15.6 ms unless another program asks for a finer one; the comparison records it per row as
+`sleep_100us_median_us`. A pause made finer, a waitable timer created with
+`CREATE_WAITABLE_TIMER_HIGH_RESOLUTION`, lasted 513 us on Windows 10 build 19044 and slowed every
+layer-0 row, 1.3 to 1.4 times on W1 and 1.6 to 2.6 times on W2 and W3: idle workers that wake
+thirty times as often take the cores the busy ones run on. The sleep stays as it is.
+
+## SOLID seams
+
+- `LanePlanner` is the interface of phase 17, with one type per policy: `SingleLanePlanner`,
+  today's shape and the fallback; `EveryEdgePlanner`, phase 9's; `CostedLanePlanner`. A new
+  policy is a new type.
+- `ReplayCosts` is a value. `ReplayCostSource` gives it, as `ProbedReplayCosts` or, in tests,
+  `StatedReplayCosts`.
+- `NodeCostSource` gives `c(v)`, as `LedgerNodeCosts` or `WaveNodeCosts`.
+- `RecordedSteps` stays the step loop's only view of a recording. `submit` decides whether the
+  step needs an event, and `steps()` says how many steps one submission runs. `RecordedChain`
+  records the chain's order k times and is the `QueueRecordedChain` of phase 17;
+  `ExplicitRecordedGraph` records from a `LanePlan` and k copies.
+- `RefreshableSteps` is a second interface holding `refresh`, and only `ExplicitRecordedGraph`
+  implements it. A reuse keeps a recording that has it and drops one that has not, so the queue
+  kind carries no method it cannot honour.
+- The budget is its own unit, `launch_budget`, and the unrolled replay has its own step loop,
+  `run_launches` in `step_run.cpp`. `ChainReplay` gains `submit_launch()` beside `submit_step()`
+  and no branch; a replay class of its own would repeat `ChainReplay`'s queue, device gate, run
+  mark and drain. `ChainRun` is unchanged.
+- Phases 16, 18 and 19 write in two modules that LAYERED_EXECUTION owns: `step_run.cpp`,
+  `node_emitters.hpp` and `plan_cache.cpp` in `modules/surface/api`, and the fingerprint on `Node`
+  in `modules/engine/task`. The work that builds each adds its line to LAYERED_EXECUTION.
+
+## Set aside
+
+- **A loop on the device.** A conditional node could run `steps` iterations from one launch, but
+  the toolchain's graph extension declares no conditional node.
+- **Dynamic parameters and dynamic command groups.** Decision 2 set them aside; phase 19's whole
+  graph update needs neither.
+- **Kernel fusion.** The runtime runs opaque caller kernels.
+- **A native CUDA graph through interop.** It is CUDA only and bypasses the queue's event model
+  the ledger reads, the reason [SUBMIT_FUNNEL.md](SUBMIT_FUNNEL.md) sets aside native submission.
+- **Programmatic dependent launch.** It needs compute capability 9.0; the test GPU is 8.6.
+- **A table of recordings keyed by shape across graphs.** One cache serves one graph, the reason
+  [plan reuse](../LAYERED_EXECUTION/PLAN_REUSE.md) gives for plans.
+
+## Rulings
+
+The owner ruled on 2026-12-15; GRAPH_REPLAY's Solution holds the rulings, numbered 5 to 9. The
+comparison's contenders live in the repository beside SushiRuntime's side, the one ruling that
+differs from this page's first recommendation.

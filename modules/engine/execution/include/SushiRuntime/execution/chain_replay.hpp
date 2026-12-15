@@ -23,7 +23,7 @@
 
 /**
  * @file chain_replay.hpp
- * @brief Declares ChainReplay, which replays a chained plan's recorded step once per step.
+ * @brief Declares ChainReplay, which replays a chained plan's recorded steps.
  * @author Mustafa Garip
  * @see modules/engine/execution/source/chain_replay.md
  */
@@ -74,7 +74,19 @@ namespace SushiRuntime
                                                            Internal::Graph::CompiledGraph& graph);
 
         /**
-         * @brief Replays a plan's recorded step from the calling thread, one submission per step.
+         * @brief Records once per plan launch_steps() copies of its step as one command graph.
+         * @param graph A plan prepare_replay() returned true for.
+         * @return Whether graph.chain.unrolled holds the recording; false when one launch runs one
+         *         step or the recording failed.
+         * @pre No run of the plan is in flight.
+         * @see docs/design/GRAPH_REPLAY/REPLAY_COST_MODEL.md
+         */
+        [[nodiscard]] SUSHIRUNTIME_API bool
+        prepare_launch_steps(RuntimeContext& context, Internal::Graph::CompiledGraph& graph);
+
+        /**
+         * @brief Replays a plan's recorded steps from the calling thread, one submission per
+         *        step or per launch of several.
          * @see modules/engine/execution/source/chain_replay.md
          */
         class SUSHIRUNTIME_API ChainReplay
@@ -82,7 +94,8 @@ namespace SushiRuntime
             public:
                 /**
                  * @brief Binds the run to the plan's untimed in-order queue and marks it in progress.
-                 * @param graph A plan prepare_replay() returned true for; must outlive this object.
+                 * @param graph A plan prepare_replay() returned true for; must outlive this object,
+                 *        and keep its recordings while it lives.
                  */
                 ChainReplay(RuntimeContext& context, Internal::Graph::CompiledGraph& graph);
 
@@ -98,11 +111,18 @@ namespace SushiRuntime
                 ChainReplay& operator=(ChainReplay&&) = delete;
 
                 /**
-                 * @brief Submits one replay of the recorded step without waiting, after the
-                 *        replay before it when the recorded step reads host words.
-                 * @return Nothing, or what the submission or that wait threw, as an error.
+                 * @brief Submits one replay of the recorded step without waiting for it.
+                 * @return Nothing, or what RecordedSteps::submit() threw, as an error.
                  */
                 [[nodiscard]] Result<void> submit_step();
+
+                /**
+                 * @brief Submits one replay of the plan's unrolled recording, which runs
+                 *        RecordedSteps::steps() steps, without waiting for it.
+                 * @pre prepare_launch_steps() returned true for the plan before this was made.
+                 * @return Nothing, or what RecordedSteps::submit() threw, as an error.
+                 */
+                [[nodiscard]] Result<void> submit_launch();
 
                 /**
                  * @brief Blocks until every submitted step has finished.
@@ -118,9 +138,9 @@ namespace SushiRuntime
 
             private:
                 Internal::Graph::RecordedSteps& recorded_; /**< The plan's recorded step. */
+                Internal::Graph::RecordedSteps* unrolled_; /**< Its steps of one launch, or null. */
                 Profile::Collector& collector_;   /**< The context's collector this run's zones record into. */
                 sycl::queue& queue_;              /**< Untimed in-order queue on the plan's device. */
-                std::optional<sycl::event> last_; /**< The replay in flight, kept only when replays read host words. */
                 bool finished_ = false;           /**< Whether finish() drained the queue. */
                 Internal::Memory::DeviceAccessScope window_; /**< Keeps the device gate open while the run lives. */
                 ChainedRunMark run_mark_;         /**< The run's mark; last, so it outlasts the drain. */

@@ -1,6 +1,6 @@
 # SushiRuntime: replaying a graph's device work as one submission
 
-**Status:** Open — phases 1-14 to be verified
+**Status:** Open — phases 1-17, 19 to be verified
 **About:** SushiEngine's matter device solver is launch-bound on the device.
 **Modules:** modules/engine/execution
 
@@ -78,11 +78,31 @@ The owner took all four decisions as recommended:
 4. **Untested backends.** Layer 2 is enabled only on backends the spike or CI has run; Level
    Zero, HIP and native CPU take layer 1 until they have.
 
+On 2026-12-15 the owner ruled on the five decisions of [the cost model page](REPLAY_COST_MODEL.md)
+and left the engineering verdicts below them to the work:
+
+5. **The comparison lives in the repository.** Every runtime's side of the head-to-head table,
+   Raw CUDA, Taskflow and Kokkos included, is source under `applications/benchmarks/graph_runtimes/`,
+   so a reader runs the table with `sr bench graph_runtimes`. The contenders build in a tree of
+   their own with `cl` and `nvcc`, the compilers Kokkos was built with.
+6. **Steps per launch.** Layer 2 may record k steps per launch for a count-driven run, bounded by
+   a node budget; `cancel()` then takes effect at the next launch.
+7. **A recording kept across plan reuse.** Equal capture fingerprints keep it; otherwise a
+   whole-graph update; otherwise it is dropped as before.
+8. **A public lane switch.** `RuntimeConfig::replay_lanes` selects `Costed`, `Single` or
+   `EveryEdge`.
+9. **The idle pause** is a function of `modules/platform/topology`, beside
+   `pin_current_thread_to_core`.
+
 ## Literature review
 
 | Source | Taken | Set aside, and why |
 | --- | --- | --- |
 | Intel oneAPI DPC++ `sycl_ext_oneapi_graph` specification (explicit graph building API: `command_graph::add`, `make_edge`, `finalize`, `ext_oneapi_graph`) | Explicit node-and-edge graph construction from the compiled DAG so independent nodes run concurrently inside one executable graph submission. | Queue-recording-only capture for multi-lane plans: an in-order queue serialises every lane into a single chain; dynamic graph parameters remain set aside per decision 2. |
+| H. Topcuoglu, S. Hariri, M.-Y. Wu, "Performance-effective and low-complexity task scheduling for heterogeneous computing", IEEE TPDS 13(3), 2002 (HEFT) | Upward-rank list scheduling with a cost on each edge between processors; phase 17 schedules onto lanes with the cost of an edge between lanes. | Processors of different speeds: every lane runs on one device. |
+| D.-L. Lin, T.-W. Huang, "Efficient GPU Computation Using Task Graph Parallelism", Euro-Par 2021 | Transforming a task graph before it becomes a CUDA graph, balancing the load of each stream and keeping the graph small; phase 17 bounds the lanes a recording uses. | Stream capture: phase 9 adds nodes and edges to a `command_graph` directly. |
+| F. Mattern, "Virtual Time and Global States of Distributed Systems", 1989 | Vector clocks; phase 17 keeps one per lane to drop an edge that another edge already implies. | A clock per event: lanes are sequential, so one per lane is enough. |
+| NVIDIA, "Employing CUDA Graphs in a Dynamic Environment", developer blog | Updating an instantiated graph whose topology is unchanged in place of instantiating it again; phase 19 uses the graph extension's whole-graph update. | A table of graphs keyed across callers: one plan cache serves one graph ([plan reuse](../LAYERED_EXECUTION/PLAN_REUSE.md)). |
 
 ## Design
 
@@ -168,8 +188,8 @@ replays correctly. Any exception during record or finalize marks the plan layer 
 lifetime and says so once in the log. A replayed step is one submission; `run(steps)` is `steps`
 submissions back to back and one wait.
 
-Layer 2 records one step and replays it; it never unrolls steps, because the large unrolled
-graph's finalize is far slower on the GPU.
+Layer 2 records one step, or k steps within a node budget (phase 18, ruling 6); it never unrolls
+past the budget, because a large unrolled graph's finalize is far slower on the GPU.
 
 #### The opt-in and the record's lifetime
 
@@ -187,7 +207,9 @@ forces the scheduler, layer 1 when the graph did not opt in, the run is timed or
 and layer 2 otherwise. The first such run records the plan, not the compile, so a plan that never
 replays records nothing. The recording lives on the plan's chain record (`ChainPlan::recorded`), so
 a recompile builds a plan without one and every composition, which classifies the plan again,
-replaces the chain record and drops it; the next run records once more. A refusal or a failed
+replaces the chain record and drops it; the next run records once more. A run of a fixed step count
+may record several steps as one launch too, `ChainPlan::unrolled`, which the same events drop
+([phase 18](REPLAY_COST_MODEL.md#phase-18-several-steps-per-launch)). A refusal or a failed
 recording sets `ChainPlan::not_replayable`, and the plan stays on layer 1 until it is classified
 again; it is never retried in between.
 
@@ -326,6 +348,17 @@ profiling timestamps from every node's `sycl::event`, logging `UnreadableEvent` 
 `bool has_device_event` on `PendingEvent` (set `false` for host-only execution) so `record_events`
 records a host-only `NodeEventRecord` directly without querying `get_profiling_info`.
 
+### Replay shaped by measured cost (phases 15 to 19)
+
+The head-to-head table in `BENCHMARKS.md` has no row on layer 2 and no spread, and its harness is
+not in the tree. Fitted to that table, a replayed step costs `max(L, N * t_node)`: about 4.3 us to
+launch one graph through WDDM, against 1.0 us per dependent node. [The cost model
+page](REPLAY_COST_MODEL.md) holds the fit, the rows no runtime can win, and five phases: the
+comparison in the tree (15), a replayed step within 0.5 us of `L` (16), lanes chosen by a HEFT
+schedule over measured constants (17), several steps per launch when `L` exceeds a step's device
+time (18), and a recording that survives plan reuse (19). Phase 17 builds on phase 9's explicit
+recording.
+
 ## Phases
 
 | Id | Phase | State |
@@ -344,6 +377,11 @@ records a host-only `NodeEventRecord` directly without querying `get_profiling_i
 | 12 | Direct `SubmitForm::Fixed` kernel recording path for single-kernel BLAS/consumer dispatches (paired with `SushiBLAS::GraphTaskSink`), removing `ExecutionMode::Host` task wrapping for fixed-count `for_each`. Test: static graphs with independent fixed-count `for_each` nodes stay on Chain/Replay instead of falling back to Scheduler and match bit for bit | planned |
 | 13 | Chained and replayed `RunBatch`: run batches whose plans are all chainable on one device through Layer 1 / Layer 2 on one device timeline with one completion signal or wait, falling back to Scheduler only when a plan is non-chainable. Test: multi-graph `RunBatch` matches per-graph `run()` bit for bit and reports `ExecutionLayer::Replay` or `Chain` | planned |
 | 14 | Host-only event guard in ChainRun::record_events: PendingEvent carries has_device_event so ForceReference tasks record a host span without calling get_profiling_info or logging UnreadableEvent. Done when: a profiled ChainRun containing a ForceReference task emits zero UnreadableEvent warnings and records a valid host span. | built |
+| 15 | The comparison in the tree (REPLAY_COST_MODEL.md): applications/benchmarks/graph_runtimes runs W1 to W5 of BENCHMARKS.md on the scheduler, the chain and the replay, as one run(steps) and as steps calls of run(1), and writes one CSV with median, interquartile range, 95th percentile, the layer RunReport named and the machine. Done when: sr bench graph_runtimes prints every row on CUDA and BENCHMARKS.md carries replay rows from it | building |
+| 16 | A lean replayed step (REPLAY_COST_MODEL.md): event-less execute_graph when no window reads host words, and the step's own cost split by zones and cut where it does nothing for an untimed replay. Done when: phase 15 shows a replayed one-node step within 0.5 us of the graph launch floor L, bytes equal to layer 1 | building |
+| 17 | Lanes chosen by cost (REPLAY_COST_MODEL.md): a LanePlanner with single, every-edge and costed kinds over phase 9's explicit recording, device constants from a replay probe, edges between lanes pruned by per-lane vector clocks. Done when: phase 15 shows W2 at W = 256 in at most half of Raw CUDA Graph's row and W3 within 5% of it, outputs bit-identical to the scheduler | planned |
+| 18 | Several steps per launch (REPLAY_COST_MODEL.md): a count-driven, untimed run of a plan with no hooks and no host words replays k recorded steps per launch, k from a node budget B. Done when: phase 15 shows W1 at N = 1 at most 1.5 us per step with bytes equal to layer 1, and a plan with a hook keeps one step per launch | verified |
+| 19 | A recording that survives plan reuse (REPLAY_COST_MODEL.md): equal capture fingerprints keep it, otherwise a whole-graph update of an updatable executable, otherwise it is dropped as today. Done when: phase 15 shows W4 reused on replay at most 2.0 us per node at N = 256 with bytes equal, and a reuse with changed captures updates without a finalize | planned |
 
 Each phase ends with the spike's table re-measured through `Graph::run` on every device the
 machine has, so the gain is shown, not assumed. Phases 1, 2 and 4 have not had that measurement.
@@ -351,7 +389,8 @@ machine has, so the gain is shown, not assumed. Phases 1, 2 and 4 have not had t
 ### Work
 
 <!-- work:begin -->
-No open work.
+- [2026_12_15_GRAPH_RUNTIME_COMPARISON](../../agent/2026_12_15_GRAPH_RUNTIME_COMPARISON/PLAN.md): 15, 16
+- [2026_12_15_STEPS_PER_LAUNCH](../../agent/2026_12_15_STEPS_PER_LAUNCH/PLAN.md): 18
 <!-- work:end -->
 
 ## Open questions
