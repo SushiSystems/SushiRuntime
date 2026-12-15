@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 2026-12-15 — benchmarks: Moved `build_type` and `sycl_runtime` from the CSV header into each row, format 3, so a file several programs append to names each row's program (`csv_report.cpp`).
 - 2026-12-15 — benchmarks: Replaced the switches over `Workload` with one table of workload facts and one runner table per catalog, so a new workload is one more row (`workload.cpp`, `workload_table.hpp`).
 - 2026-12-15 — api: Split `step_run.cpp`: `layer_choice.cpp` picks a run's layer, `layer_steps.cpp` drives its steps and `batch_steps.cpp` holds a batch's step prelude (`step_layers.md`).
 - 2026-12-15 — graph: Grouped a plan's replay recordings, its launch and their refusals in `ReplayRecordings`, which `ChainPlan` holds once (`replay_recordings.hpp`).

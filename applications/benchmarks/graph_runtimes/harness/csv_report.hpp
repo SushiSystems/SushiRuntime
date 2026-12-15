@@ -39,7 +39,7 @@
 namespace GraphRuntimes
 {
     /** @brief Version of the result file's columns; README.md lists every version. */
-    constexpr int K_RESULT_FORMAT_VERSION = 2;
+    constexpr int K_RESULT_FORMAT_VERSION = 3;
 
     /** @brief Holds what one measured row writes beside its label. */
     struct RowResult
@@ -53,7 +53,7 @@ namespace GraphRuntimes
         std::string note;            /**< A failure, or empty. */
     };
 
-    /** @brief Holds what the header of a result file says about the program that started it. */
+    /** @brief Holds what each row says of the program that measured it. */
     struct ProgramFacts
     {
         std::string build_type;   /**< The configuration the program was built in. */
@@ -64,15 +64,16 @@ namespace GraphRuntimes
     [[nodiscard]] std::string compiled_build_type();
 
     /**
-     * @brief Appends rows to a CSV file; a new file starts with its format version, the
-     *        machine's and the program's facts as comment lines and the column line.
+     * @brief Appends rows to a CSV file that several programs share; a new file starts with its
+     *        format version and the machine's facts as comment lines and the column line, and
+     *        each row names the program's facts.
      */
     class CsvReport
     {
         public:
             /**
-             * @brief Binds the report to @p path, the program's facts and the reader of the
-             *        machine's, which runs only when a row starts a new file.
+             * @brief Binds the report to @p path, the facts of the program its rows name and the
+             *        reader of the machine's, which runs only when a row starts a new file.
              */
             CsvReport(std::string path, ProgramFacts program, MachineFacts (*read_machine)());
 
@@ -84,7 +85,7 @@ namespace GraphRuntimes
 
         private:
             std::string path_;               /**< The result file. */
-            ProgramFacts program_;           /**< What a new file's header says of the program. */
+            ProgramFacts program_;           /**< What each row says of the program. */
             MachineFacts (*read_machine_)(); /**< Reads what it says of the machine. */
     };
 } // namespace GraphRuntimes

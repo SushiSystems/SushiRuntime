@@ -95,26 +95,29 @@ TEST(Medium_CsvReport, ANewFileStartsWithItsVersionAndColumns)
     ASSERT_TRUE(report.append(CaseLabel{}, result_noting("")));
 
     const std::vector<std::string> lines = lines_of(path);
-    ASSERT_EQ(lines.size(), 11u);
-    EXPECT_EQ(lines[0], "# format_version: 2");
+    ASSERT_EQ(lines.size(), 9u);
+    EXPECT_EQ(lines[0], "# format_version: 3");
     EXPECT_EQ(lines[2], "# processor: cpu");
-    EXPECT_EQ(lines[9].rfind("runtime,runtime_version,device,", 0), 0u);
+    EXPECT_EQ(lines[5], "# driver_model: WDDM");
+    EXPECT_EQ(lines[7].rfind("runtime,runtime_version,build_type,sycl_runtime,device,", 0), 0u);
     std::filesystem::remove(path);
 }
 
-/** @brief Tests that a new file names the driver model, the build type and the SYCL runtime. */
-TEST(Medium_CsvReport, ANewFileNamesTheDriverModelTheBuildAndTheSyclRuntime)
+/** @brief Tests that rows two programs append to one file each name their own program. */
+TEST(Medium_CsvReport, EachRowNamesTheBuildAndTheSyclRuntimeOfItsProgram)
 {
-    const std::filesystem::path path = fresh_file("facts");
-    const CsvReport report(path.string(), stated_program(), &stated_machine);
+    const std::filesystem::path path = fresh_file("programs");
+    const CsvReport runtime(path.string(), stated_program(), &stated_machine);
+    const ProgramFacts contender_program{"RelWithDebInfo", "none"};
+    const CsvReport contender(path.string(), contender_program, &stated_machine);
 
-    ASSERT_TRUE(report.append(CaseLabel{}, result_noting("")));
+    ASSERT_TRUE(runtime.append(CaseLabel{}, result_noting("")));
+    ASSERT_TRUE(contender.append(CaseLabel{}, result_noting("")));
 
     const std::vector<std::string> lines = lines_of(path);
-    ASSERT_EQ(lines.size(), 11u);
-    EXPECT_EQ(lines[5], "# driver_model: WDDM");
-    EXPECT_EQ(lines[7], "# build_type: Release");
-    EXPECT_EQ(lines[8], "# sycl_runtime: DPC++ 8.0.0");
+    ASSERT_EQ(lines.size(), 10u);
+    EXPECT_EQ(lines[8].rfind(",,Release,DPC++ 8.0.0,", 0), 0u);
+    EXPECT_EQ(lines[9].rfind(",,RelWithDebInfo,none,", 0), 0u);
     std::filesystem::remove(path);
 }
 
@@ -141,7 +144,7 @@ TEST(Medium_CsvReport, ASecondRowIsAppendedWithoutASecondHeader)
     ASSERT_TRUE(report.append(CaseLabel{}, result_noting("")));
     ASSERT_TRUE(report.append(CaseLabel{}, result_noting("")));
 
-    EXPECT_EQ(lines_of(path).size(), 12u);
+    EXPECT_EQ(lines_of(path).size(), 10u);
     std::filesystem::remove(path);
 }
 

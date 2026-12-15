@@ -92,14 +92,13 @@ namespace GraphRuntimes
                 << "# gpu_scheduling: " << field(machine.gpu_scheduling) << "\n"
                 << "# driver_model: " << field(machine.driver_model) << "\n"
                 << "# power_scheme: " << field(machine.power_scheme) << "\n"
-                << "# build_type: " << field(program_.build_type) << "\n"
-                << "# sycl_runtime: " << field(program_.sycl_runtime) << "\n"
-                << "runtime,runtime_version,device,path,ran_path,variant,shape,memory,workload,"
-                   "size,steps,unit,median,lower_quartile,upper_quartile,p95,minimum,maximum,"
-                   "samples,sleep_100us_median_us,verified,note\n";
+                << "runtime,runtime_version,build_type,sycl_runtime,device,path,ran_path,variant,"
+                   "shape,memory,workload,size,steps,unit,median,lower_quartile,upper_quartile,p95,"
+                   "minimum,maximum,samples,sleep_100us_median_us,verified,note\n";
         }
         const SampleStatistics& s = result.statistics;
         out << field(label.runtime) << ',' << field(result.runtime_version) << ','
+            << field(program_.build_type) << ',' << field(program_.sycl_runtime) << ','
             << field(result.device) << ',' << field(label.path) << ','
             << field(result.ran_path) << ',' << field(label.variant) << ','
             << call_shape_name(label.shape) << ',' << memory_kind_name(label.memory) << ','

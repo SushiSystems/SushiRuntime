@@ -11,6 +11,7 @@ The file tests `run_benchmark()` over a fake catalog whose runners complete at o
 | `AnUnverifiedRowExitsOne` | One output that differs makes the run exit 1. |
 | `APathFilterMeasuresThatPathAlone` | `--path` makes the runner of the named path and no other. |
 | `ListingTheRowsMeasuresNone` | `--list-rows` exits 0 and makes no runner. |
+| `ARunnerThatTimesItselfGivesTheRowItsOwnTime` | A runner whose `timed_micros()` answers gives the row that time, divided by the workload's divisor, in place of the driver's clock. |
 
 ## test_call_shape.cpp, test_memory_kind.cpp, test_rebuild_variant.cpp
 
@@ -22,14 +23,16 @@ The file tests the result file in the test's temporary folder.
 
 | Test | What it proves |
 | --- | --- |
-| `ANewFileStartsWithItsVersionAndColumns` | A new file opens with `# format_version: 1`, the machine facts and the column line. |
+| `ANewFileStartsWithItsVersionAndColumns` | A new file opens with `# format_version: 3`, the machine facts with the driver model, and the column line. |
+| `EachRowNamesTheBuildAndTheSyclRuntimeOfItsProgram` | Two programs appending to one file each write their own build type and SYCL runtime into their rows. |
+| `TheMachineIsReadForTheFirstRowAlone` | The machine's facts are read once, for the row that starts the file. |
 | `ASecondRowIsAppendedWithoutASecondHeader` | A second row adds one line. |
 | `ACommaInANoteBecomesASpace` | A comma in a text field is written as a space, so a row keeps its columns. |
 
 ## test_machine_facts.cpp
 
 The file reads the machine the tests run on: a named operating system, a positive count of
-logical processors, and a processor name without trailing spaces.
+logical processors, a processor name without trailing spaces, and a driver model.
 
 ## test_row_arguments.cpp
 

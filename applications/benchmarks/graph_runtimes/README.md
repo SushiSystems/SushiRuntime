@@ -145,13 +145,13 @@ The file is CSV, appended to across runs and programs. A new file starts with co
 each `# <key>: <value>`: `format_version`; the machine's `operating_system`, `processor`,
 `logical_processors`, `gpu_scheduling` (Windows hardware-accelerated GPU scheduling),
 `driver_model` (each NVIDIA GPU's, as `nvidia-smi` names it: `WDDM` or `TCC`) and `power_scheme`
-(the active Windows power plan's GUID); then the program's `build_type` (the CMake configuration it
-was built in) and `sycl_runtime` (the DPC++ library and compiler, or `none` for a contender). The
-facts are those of the program that started the file. The column line follows.
+(the active Windows power plan's GUID). The column line follows. SushiRuntime's program and each
+contender's append to the same file, so what differs between programs is a column of each row.
 
 | Column | Holds |
 | --- | --- |
 | `runtime`, `runtime_version` | Who ran the row, and its version |
+| `build_type`, `sycl_runtime` | The CMake configuration the row's program was built in, and the DPC++ library and compiler it runs on, or `none` for a contender |
 | `device` | The GPU and its driver, as the runtime names them |
 | `path`, `ran_path` | The path asked for, and the path that ran |
 | `variant` | `reuse`, `rebuild` or `record` for W4, `none` otherwise |
@@ -170,7 +170,8 @@ A comma, a quote or a line break inside a text field is written as a space, so n
 | `format_version` | Read as |
 | --- | --- |
 | 1 | As 2, without `driver_model`, `build_type` and `sycl_runtime` in the header |
-| 2 | Current; written by every program |
+| 2 | As 3, with `build_type` and `sycl_runtime` in the header, naming the program that started the file, and not in each row |
+| 3 | Current; written by every program |
 
 ## Layout
 
