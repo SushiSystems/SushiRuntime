@@ -71,6 +71,26 @@ TEST(Small_Workload, AStepRecordsTheNodesItsWorkloadNames)
     EXPECT_EQ(nodes_per_step({Workload::Pipeline, 1024, 1}), 16u);
 }
 
+/** @brief Tests that the rebuild workload alone records and builds its graph every iteration. */
+TEST(Small_Workload, OnlyTheRebuildWorkloadRebuildsEveryIteration)
+{
+    EXPECT_TRUE(rebuilds_every_iteration(Workload::Rebuild));
+    EXPECT_FALSE(rebuilds_every_iteration(Workload::Chain));
+    EXPECT_FALSE(rebuilds_every_iteration(Workload::Pipeline));
+}
+
+/** @brief Tests that every workload's default shapes are its own and not empty. */
+TEST(Small_Workload, EveryWorkloadRunsDefaultShapesOfItsOwn)
+{
+    for (const Workload workload : every_workload())
+    {
+        const std::vector<WorkloadShape> shapes = default_shapes(workload);
+        EXPECT_FALSE(shapes.empty()) << workload_name(workload);
+        for (const WorkloadShape& shape : shapes)
+            EXPECT_EQ(shape.workload, workload) << workload_name(workload);
+    }
+}
+
 /** @brief Tests that a chain is timed per node and a pipeline per step. */
 TEST(Small_Workload, AChainIsTimedPerNodeAndAPipelinePerStep)
 {

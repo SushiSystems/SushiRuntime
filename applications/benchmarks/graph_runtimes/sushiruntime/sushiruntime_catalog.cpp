@@ -47,34 +47,55 @@
 
 #include "row_plan.hpp"
 #include "workload_runners.hpp"
+#include "workload_table.hpp"
 
 namespace GraphRuntimes
 {
     namespace
     {
-        /** @brief Returns the factory of the runner of @p setup's workload. */
+        /** @brief Makes the runner of one row; only a rebuilding workload reads the variant. */
+        using RunnerMaker = std::unique_ptr<WorkloadRunner> (*)(const RowSetup&, RebuildVariant);
+
+        /** @brief Pairs a workload with the maker of its rows' runners. */
+        struct WorkloadRunnerMaker
+        {
+            Workload workload; /**< The workload. */
+            RunnerMaker make;  /**< Makes the runner of one of its rows. */
+        };
+
+        /** @brief Returns the runner of a row of a stepped workload, which has no variant. */
+        template <std::unique_ptr<WorkloadRunner> (*Make)(const RowSetup&)>
+        std::unique_ptr<WorkloadRunner> stepped(const RowSetup& setup, RebuildVariant)
+        {
+            return Make(setup);
+        }
+
+        /** @brief Returns the runner of a rebuild row: the record runner or a rebuild runner. */
+        std::unique_ptr<WorkloadRunner> rebuilt(const RowSetup& setup, RebuildVariant variant)
+        {
+            if (variant == RebuildVariant::Record)
+                return make_record_runner(setup);
+            return make_rebuild_runner(setup, variant);
+        }
+
+        /** @brief Lists the maker of every workload's runners; a new workload is one more row. */
+        constexpr WorkloadRunnerMaker K_RUNNER_MAKERS[] = {
+            {Workload::Chain, &stepped<&make_chain_runner>},
+            {Workload::FanOut, &stepped<&make_fan_out_runner>},
+            {Workload::Wavefront, &stepped<&make_wavefront_runner>},
+            {Workload::Rebuild, &rebuilt},
+            {Workload::Pipeline, &stepped<&make_pipeline_runner>},
+        };
+
+        /** @brief Returns the factory of the runner of @p setup's row. */
         std::function<std::unique_ptr<WorkloadRunner>()> factory_of(
             const RowSetup& setup, const std::optional<RebuildVariant>& variant)
         {
-            switch (setup.workload.workload)
+            const RunnerMaker make = row_of(K_RUNNER_MAKERS, setup.workload.workload).make;
+            return [setup, make, kept = variant.value_or(RebuildVariant::Rebuild)]
             {
-                case Workload::Chain:
-                    return [setup] { return make_chain_runner(setup); };
-                case Workload::FanOut:
-                    return [setup] { return make_fan_out_runner(setup); };
-                case Workload::Wavefront:
-                    return [setup] { return make_wavefront_runner(setup); };
-                case Workload::Rebuild:
-                    if (variant == RebuildVariant::Record)
-                        return [setup] { return make_record_runner(setup); };
-                    return [setup, kept = variant.value_or(RebuildVariant::Rebuild)]
-                    {
-                        return make_rebuild_runner(setup, kept);
-                    };
-                case Workload::Pipeline:
-                    break;
-            }
-            return [setup] { return make_pipeline_runner(setup); };
+                return make(setup, kept);
+            };
         }
 
         /** @brief Returns the label of a SushiRuntime row. */

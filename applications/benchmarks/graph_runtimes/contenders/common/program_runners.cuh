@@ -41,6 +41,7 @@
 #include "workload.hpp"
 #include "workload_programs.cuh"
 #include "workload_runner.hpp"
+#include "workload_table.hpp"
 
 namespace GraphRuntimes
 {
@@ -170,26 +171,35 @@ namespace GraphRuntimes
             std::size_t iterations_; /**< Iterations per sample. */
     };
 
+    /** @brief Pairs a stepped workload with the maker of its runner. */
+    struct StepRunnerMaker
+    {
+        Workload workload;                                             /**< The workload. */
+        std::unique_ptr<WorkloadRunner> (*make)(const ContenderRow&); /**< Makes its runner. */
+    };
+
+    /** @brief Returns the runner of @p row, a row of Program's workload, on Backend. */
+    template <class Program, class Backend>
+    std::unique_ptr<WorkloadRunner> make_program_runner(const ContenderRow& row)
+    {
+        return std::make_unique<StepRunner<Program, Backend>>(row);
+    }
+
     /**
-     * @brief Returns the runner of a stepped row on Backend.
+     * @brief Returns the runner of a stepped row on Backend; a new stepped workload is one more
+     *        row of the table.
      * @pre The row's workload is not the rebuild workload, whose rows make_rebuild_runner makes.
      */
     template <class Backend>
     std::unique_ptr<WorkloadRunner> make_step_runner(const ContenderRow& row)
     {
-        switch (row.workload.workload)
-        {
-            case Workload::Chain:
-                return std::make_unique<StepRunner<ChainProgram, Backend>>(row);
-            case Workload::FanOut:
-                return std::make_unique<StepRunner<FanOutProgram, Backend>>(row);
-            case Workload::Wavefront:
-                return std::make_unique<StepRunner<WavefrontProgram, Backend>>(row);
-            case Workload::Rebuild:
-            case Workload::Pipeline:
-                break;
-        }
-        return std::make_unique<StepRunner<PipelineProgram, Backend>>(row);
+        static constexpr StepRunnerMaker K_MAKERS[] = {
+            {Workload::Chain, &make_program_runner<ChainProgram, Backend>},
+            {Workload::FanOut, &make_program_runner<FanOutProgram, Backend>},
+            {Workload::Wavefront, &make_program_runner<WavefrontProgram, Backend>},
+            {Workload::Pipeline, &make_program_runner<PipelineProgram, Backend>},
+        };
+        return row_of(K_MAKERS, row.workload.workload).make(row);
     }
 
     /** @brief Returns the runner of a rebuild row on Backend in Variant. */

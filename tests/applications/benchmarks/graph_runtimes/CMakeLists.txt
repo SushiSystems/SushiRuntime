@@ -33,6 +33,7 @@ sushiruntime_add_test_program(NAME sr_graph_runtimes_tests MODULE graph_runtimes
         "${CMAKE_CURRENT_SOURCE_DIR}/harness/test_workload.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/harness/test_workload_oracles.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/harness/test_workload_runner.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/harness/test_workload_table.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/sushiruntime/test_chain_recording.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/sushiruntime/test_graph_session.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/sushiruntime/test_runtime_path.cpp"

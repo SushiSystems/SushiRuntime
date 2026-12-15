@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 2026-12-15 — benchmarks: Replaced the switches over `Workload` with one table of workload facts and one runner table per catalog, so a new workload is one more row (`workload.cpp`, `workload_table.hpp`).
 - 2026-12-15 — api: Split `step_run.cpp`: `layer_choice.cpp` picks a run's layer, `layer_steps.cpp` drives its steps and `batch_steps.cpp` holds a batch's step prelude (`step_layers.md`).
 - 2026-12-15 — graph: Grouped a plan's replay recordings, its launch and their refusals in `ReplayRecordings`, which `ChainPlan` holds once (`replay_recordings.hpp`).
 - 2026-12-15 — execution: Replaced `ExecutionEngine::is_cancelled()` with the pure `cancel_signal()`, a `CancelSignal` a step loop takes once per run and reads with one atomic load (`cancel_signal.hpp`).

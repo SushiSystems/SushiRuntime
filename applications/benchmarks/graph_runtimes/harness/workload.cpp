@@ -23,121 +23,128 @@
 
 /**
  * @file workload.cpp
- * @brief Implements the names, default sizes and units of the comparison's workloads.
+ * @brief Implements the queries over the table of the comparison's workloads, one row each.
  * @author Mustafa Garip
  */
 
 #include "workload.hpp"
 
+#include "workload_table.hpp"
+
 namespace GraphRuntimes
 {
     namespace
     {
-        /** @brief Pairs a workload with its command-line name. */
-        struct NamedWorkload
+        /** @brief Bounds the sizes one workload runs by default. */
+        constexpr std::size_t K_MAX_TABLE_SIZES = 4;
+
+        /** @brief Holds one size the table runs and the steps one sample takes at it. */
+        struct TableSize
         {
-            Workload workload; /**< The workload. */
-            const char* name;  /**< Its name. */
+            std::size_t size;  /**< N, W, G or the element count. */
+            std::size_t steps; /**< Steps, or rebuild iterations, per sample. */
         };
 
-        /** @brief Lists every workload with its name, in table order. */
-        constexpr NamedWorkload K_NAMES[] = {
-            {Workload::Chain, "chain"},
-            {Workload::FanOut, "fan_out"},
-            {Workload::Wavefront, "wavefront"},
-            {Workload::Rebuild, "rebuild"},
-            {Workload::Pipeline, "pipeline"},
+        /** @brief Returns N, the kernels of a chain. */
+        constexpr std::size_t chain_nodes(std::size_t size) noexcept
+        {
+            return size;
+        }
+
+        /** @brief Returns W + 1, the branches and their join. */
+        constexpr std::size_t fan_out_nodes(std::size_t size) noexcept
+        {
+            return size + 1;
+        }
+
+        /** @brief Returns G * G, the cells of the grid. */
+        constexpr std::size_t wavefront_nodes(std::size_t size) noexcept
+        {
+            return size * size;
+        }
+
+        /** @brief Returns the stages of the pipeline, whatever its element count. */
+        constexpr std::size_t pipeline_nodes(std::size_t) noexcept
+        {
+            return K_PIPELINE_STAGES;
+        }
+
+        /** @brief Holds what the harness says of one workload; a new workload is one more row. */
+        struct WorkloadFacts
+        {
+            Workload workload;                          /**< The workload. */
+            const char* name;                           /**< Its name in options and the CSV. */
+            std::size_t (*nodes)(std::size_t) noexcept; /**< Nodes a step records at a size. */
+            bool per_node;                              /**< Whether rows report us per node. */
+            bool rebuilds;                              /**< Whether rows rebuild per iteration. */
+            std::size_t size_count;                     /**< Sizes the table runs by default. */
+            TableSize sizes[K_MAX_TABLE_SIZES];         /**< The first size_count hold them. */
+        };
+
+        /** @brief Lists every workload, W1 to W5, in table order. */
+        constexpr WorkloadFacts K_WORKLOADS[] = {
+            {Workload::Chain, "chain", &chain_nodes, true, false, 4,
+             {{1, 100}, {16, 50}, {256, 10}, {1024, 5}}},
+            {Workload::FanOut, "fan_out", &fan_out_nodes, false, false, 3,
+             {{16, 10}, {64, 10}, {256, 10}}},
+            {Workload::Wavefront, "wavefront", &wavefront_nodes, false, false, 2,
+             {{8, 10}, {16, 10}}},
+            {Workload::Rebuild, "rebuild", &chain_nodes, true, true, 2, {{16, 10}, {256, 10}}},
+            {Workload::Pipeline, "pipeline", &pipeline_nodes, false, false, 1,
+             {{std::size_t{1} << 20, 5}}},
         };
     } // namespace
 
     const char* workload_name(Workload workload) noexcept
     {
-        for (const NamedWorkload& named : K_NAMES)
-            if (named.workload == workload)
-                return named.name;
-        return "unknown";
+        return row_of(K_WORKLOADS, workload).name;
     }
 
     std::optional<Workload> parse_workload(const std::string& name)
     {
-        for (const NamedWorkload& named : K_NAMES)
-            if (name == named.name)
-                return named.workload;
+        for (const WorkloadFacts& facts : K_WORKLOADS)
+            if (name == facts.name)
+                return facts.workload;
         return std::nullopt;
     }
 
     std::vector<Workload> every_workload()
     {
         std::vector<Workload> workloads;
-        for (const NamedWorkload& named : K_NAMES)
-            workloads.push_back(named.workload);
+        for (const WorkloadFacts& facts : K_WORKLOADS)
+            workloads.push_back(facts.workload);
         return workloads;
     }
 
     std::vector<WorkloadShape> default_shapes(Workload workload)
     {
-        switch (workload)
-        {
-            case Workload::Chain:
-                return {{workload, 1, 100}, {workload, 16, 50}, {workload, 256, 10},
-                        {workload, 1024, 5}};
-            case Workload::FanOut:
-                return {{workload, 16, 10}, {workload, 64, 10}, {workload, 256, 10}};
-            case Workload::Wavefront:
-                return {{workload, 8, 10}, {workload, 16, 10}};
-            case Workload::Rebuild:
-                return {{workload, 16, 10}, {workload, 256, 10}};
-            case Workload::Pipeline:
-                break;
-        }
-        return {{Workload::Pipeline, std::size_t{1} << 20, 5}};
+        const WorkloadFacts& facts = row_of(K_WORKLOADS, workload);
+        std::vector<WorkloadShape> shapes;
+        for (std::size_t i = 0; i < facts.size_count; ++i)
+            shapes.push_back({workload, facts.sizes[i].size, facts.sizes[i].steps});
+        return shapes;
     }
 
     std::size_t nodes_per_step(const WorkloadShape& shape) noexcept
     {
-        switch (shape.workload)
-        {
-            case Workload::Chain:
-            case Workload::Rebuild:
-                return shape.size;
-            case Workload::FanOut:
-                return shape.size + 1;
-            case Workload::Wavefront:
-                return shape.size * shape.size;
-            case Workload::Pipeline:
-                break;
-        }
-        return K_PIPELINE_STAGES;
+        return row_of(K_WORKLOADS, shape.workload).nodes(shape.size);
+    }
+
+    bool rebuilds_every_iteration(Workload workload) noexcept
+    {
+        return row_of(K_WORKLOADS, workload).rebuilds;
     }
 
     const char* time_unit(Workload workload) noexcept
     {
-        switch (workload)
-        {
-            case Workload::Chain:
-            case Workload::Rebuild:
-                return "us_per_node";
-            case Workload::FanOut:
-            case Workload::Wavefront:
-            case Workload::Pipeline:
-                break;
-        }
-        return "us_per_step";
+        return row_of(K_WORKLOADS, workload).per_node ? "us_per_node" : "us_per_step";
     }
 
     double unit_divisor(const WorkloadShape& shape) noexcept
     {
         const double steps = static_cast<double>(shape.steps);
-        switch (shape.workload)
-        {
-            case Workload::Chain:
-            case Workload::Rebuild:
-                return steps * static_cast<double>(shape.size);
-            case Workload::FanOut:
-            case Workload::Wavefront:
-            case Workload::Pipeline:
-                break;
-        }
+        if (row_of(K_WORKLOADS, shape.workload).per_node)
+            return steps * static_cast<double>(shape.size);
         return steps;
     }
 } // namespace GraphRuntimes

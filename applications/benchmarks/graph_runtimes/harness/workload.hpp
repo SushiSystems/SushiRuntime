@@ -77,6 +77,12 @@ namespace GraphRuntimes
     /** @brief Returns the count of nodes one step of @p shape records. */
     [[nodiscard]] std::size_t nodes_per_step(const WorkloadShape& shape) noexcept;
 
+    /**
+     * @brief Returns whether a row of @p workload records and builds its graph every iteration,
+     *        so it runs one call shape and a row per rebuild variant.
+     */
+    [[nodiscard]] bool rebuilds_every_iteration(Workload workload) noexcept;
+
     /** @brief Returns the unit a row of @p workload reports its time in. */
     [[nodiscard]] const char* time_unit(Workload workload) noexcept;
 

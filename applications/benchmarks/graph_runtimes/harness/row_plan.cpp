@@ -41,7 +41,7 @@ namespace GraphRuntimes
                     RowPlan row;
                     row.path = path;
                     row.workload = shape;
-                    if (workload == Workload::Rebuild)
+                    if (rebuilds_every_iteration(workload))
                     {
                         row.shape = CallShape::Each;
                         for (const RebuildVariant variant : paths[path].rebuilds)
