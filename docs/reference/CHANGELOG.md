@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 2026-12-15 — tooling: Required sushicore 0.25.4, whose unlinked checker leaves Unity projects out (`cli/pyproject.toml`, `tools/settings.py`).
 - 2026-12-15 — tooling: Required sushicore 0.25.3, which reads binary Unity references and FindAssets type filters (`cli/pyproject.toml`, `tools/settings.py`).
 - 2026-12-15 — design: Marked PLAN_BUILD_COST phase 7, the single-device fast path, and GRAPH_REPLAY phase 14, the host-only event guard, built.
 - 2026-12-15 — tooling: Dropped the _ENV_OVERRIDES known finding, which sushicore 0.25.2 no longer reports (B-225).
