@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- 2026-12-15 — dependencies: Pinned sushicore to exactly 0.25.4, so a new sushicore release no longer changes the checkers CI runs here (`cli/pyproject.toml`).
+- 2026-12-15 — dependencies: Moved the exact sushicore 0.25.4 pin to `.github/constraints.txt`, read through `PIP_CONSTRAINT`; `cli/pyproject.toml` keeps the lower bound the pin checker requires.
 
 ## v0.8.1 — 2026-12-15
 
