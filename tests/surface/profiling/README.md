@@ -415,6 +415,28 @@ the figures.
 | --- | --- |
 | `Benchmark_RunOverhead.CostOfOneRunInEachState` | The per-run cost of the zones at the level this library was compiled at, for four states. |
 
+## benchmark_replayed_rebuild.cpp
+
+Splits the host time of a replayed chain that is recorded again before every run into the zones a run
+enters (B-230). A `Graph` on the program's runtime of the default shape holds 256 dependent one-item
+kernels over 257 counters, the chain of the comparison's rebuild workload W4, and allows a replay.
+Every run calls `clear()`, records the 256 kernels again and runs one step, one run to a period of a
+session open with no source, 100 runs a row after 10 unrecorded ones. The `rebuild` row renames the
+graph every run, so the plan is built from nothing; the `reuse` row records the same captures, so the
+plan and its recording are kept; the `reuse_changed` row changes one captured value every run, so the
+reused plan's recording is updated where the device allows it and recorded again elsewhere.
+
+Each row prints one `SR_MEASUREMENT` line in microseconds a node: `recording_median` is the
+`clear()` and the `add()` calls, `run_wall_*` a steady clock around `Graph::run()`, and one median for
+each of the zones `plan.build`, `plan.compile`, `chain.settle`, `chain.refresh`, `chain.update`,
+`chain.prepare`, `chain.lanes`, `chain.probe_costs`, `chain.record`, `chain.finalize`, `chain.replay`
+and `chain.wait`, a zone a run did not enter counting zero. `layer=replay` says every run replayed.
+The suite is a `Benchmark_` suite, run by `sr bench`; it passes or fails nothing about the figures.
+
+| Benchmark | What it measures |
+| --- | --- |
+| `Benchmark_ReplayedRebuild.ZonesOfAReplayedChainRecordedAgainEveryRun` | Host microseconds a node of each zone of a rebuilt, a reused and a reused-and-changed replayed chain. |
+
 ## benchmark_timed_chain_submit.cpp
 
 Measures what device timing adds to the host time of a chained submit (RW-140). One chainable static

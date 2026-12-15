@@ -362,6 +362,15 @@ backends on layer 1; the tests that need a recording skip on those.
 | `TheForceChainFlagOfTheConfigKeepsAReplayOnTheChain` | A runtime built with `RuntimeConfig::force_chain` runs an opted-in graph on the chain. |
 | `AStateRuleIsRefusedWithItsReason` | A State rule keeps the plan on the chain, and the debug record names the reason once. |
 | `ATaskBodyIsRefusedWithItsReason` | A task body keeps the plan on the chain, and the debug record names the reason once. |
+| `AReplayOfALaunchAndThreeStepsLeavesTheBytesOfTheChain` | A fixed run of one 16-step launch and three steps more leaves the chain twin's bytes after each of three runs. |
+| `ARunOfALaunchAndThreeStepsRecordsTheLaunchOnce` | Two such runs call the command group 17 times, once for the step's recording and 16 for the launch's, and every step ran. |
+| `AFailedLaunchRecordingReplaysOneStepALaunchAndLogsOnce` | A command group that throws while the launch is recorded leaves the runs on the replay one step a launch: one warning, no second recording, and every step ran. |
+| `AReplayedGraphWithAHookLeavesTheBytesOfTheChain` | A `before_each_step` hook writes a word that a kernel reads, and after each of three runs both buffers of the replay hold the chain twin's bytes. |
+| `AWideGraphOnCostedLanesLeavesTheBytesOfTheChain` | Four independent branches of three kernels and a join that reads them all, replayed on the lanes `ReplayLanes::Costed` chooses, leave the chain twin's bytes after each of three runs. |
+| `AWideGraphOnOneLaneLeavesTheBytesOfTheChain` | The same under `ReplayLanes::Single`. |
+| `AWideGraphWithEveryEdgeLeavesTheBytesOfTheChain` | The same under `ReplayLanes::EveryEdge`. |
+| `AReusedPlanWithChangedCapturesReplaysTheNewWork` | A graph cleared and recorded again before each run, whose two kernels capture a value that changes from run to run, reuses its plan and leaves the chain twin's bytes: the replay runs the new captures, whether it kept, updated or recorded again. |
+| `AReusedPlanWithEqualCapturesLeavesTheBytesOfTheChain` | The same graph recorded with the same captures every run leaves the chain twin's bytes. |
 
 ## test_step_driver/test_run_placement.cpp
 

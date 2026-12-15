@@ -64,6 +64,7 @@
 #include <SushiRuntime/api/vocabulary/late_count.hpp>
 #include <SushiRuntime/api/vocabulary/placement.hpp>
 #include <SushiRuntime/core/assert.hpp>
+#include <SushiRuntime/core/capture_fingerprint.hpp>
 #include <SushiRuntime/core/clock.hpp>
 #include <SushiRuntime/core/determinism.hpp>
 #include <SushiRuntime/core/error.hpp>

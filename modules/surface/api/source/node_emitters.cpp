@@ -376,6 +376,7 @@ namespace SushiRuntime
                                                                          registration);
             node.host_form = description.host_form;
             node.submit_form = engine_form(description.submit_form);
+            node.capture_fingerprint = description.fingerprint;
             node.kernel_addressing = description.rebindable
                 ? Internal::Graph::KernelAddressing::Rebindable
                 : Internal::Graph::KernelAddressing::FixedToHome;
@@ -516,6 +517,7 @@ namespace SushiRuntime
         {
             row_of(description.kind).rebind(node, description);
             node.host_form = description.host_form;
+            node.capture_fingerprint = description.fingerprint;
             node.kernel_pointers_.reset();
             forget_offload_decision(node);
         }
@@ -534,6 +536,7 @@ namespace SushiRuntime
             node.checked_host_work = nullptr;
             node.native_work = nullptr;
             node.host_form = nullptr;
+            node.capture_fingerprint = CaptureFingerprint();
             node.kernel_pointers_.reset();
         }
     } // namespace Detail

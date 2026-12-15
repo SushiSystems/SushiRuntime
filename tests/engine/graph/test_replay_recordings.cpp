@@ -64,6 +64,12 @@ namespace
 
             }
 
+            /** @brief Says the recording is current; no test calls it. */
+            bool is_current() override
+            {
+                return true;
+            }
+
         private:
             std::size_t steps_; /**< The steps one submission would run. */
     };
@@ -128,4 +134,55 @@ TEST(Small_ReplayRecordings, ClearForgetsTheRefusalToo)
     EXPECT_EQ(recordings.step(), nullptr);
     EXPECT_EQ(recordings.refusal(), nullptr);
     EXPECT_FALSE(recordings.is_launch_refused());
+}
+
+/** @brief Tests that mark_rebound() keeps both recordings, forgets a failed launch and marks a reuse. */
+TEST(Small_ReplayRecordings, MarkReboundKeepsTheRecordingsForTheNextRun)
+{
+    ReplayRecordings recordings;
+    fill(recordings);
+
+    recordings.mark_rebound();
+
+    EXPECT_NE(recordings.step(), nullptr);
+    EXPECT_NE(recordings.launch(), nullptr);
+    EXPECT_FALSE(recordings.is_launch_refused());
+    EXPECT_TRUE(recordings.is_rebound());
+    EXPECT_TRUE(recordings.was_reused());
+}
+
+/** @brief Tests that mark_settled() ends the rebound state and keeps the plan's reuse. */
+TEST(Small_ReplayRecordings, MarkSettledEndsTheReboundStateOnly)
+{
+    ReplayRecordings recordings;
+    recordings.mark_rebound();
+
+    recordings.mark_settled();
+
+    EXPECT_FALSE(recordings.is_rebound());
+    EXPECT_TRUE(recordings.was_reused());
+}
+
+/** @brief Tests that drop_step() forgets the step and keeps the launch. */
+TEST(Small_ReplayRecordings, DropStepKeepsTheLaunch)
+{
+    ReplayRecordings recordings;
+    fill(recordings);
+
+    recordings.drop_step();
+
+    EXPECT_EQ(recordings.step(), nullptr);
+    EXPECT_NE(recordings.launch(), nullptr);
+}
+
+/** @brief Tests that clear() forgets the plan's reuse, which a composed plan has not had. */
+TEST(Small_ReplayRecordings, ClearForgetsTheReuse)
+{
+    ReplayRecordings recordings;
+    recordings.mark_rebound();
+
+    recordings.clear();
+
+    EXPECT_FALSE(recordings.is_rebound());
+    EXPECT_FALSE(recordings.was_reused());
 }

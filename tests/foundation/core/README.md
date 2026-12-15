@@ -298,6 +298,20 @@ The file tests popcount_u64() and countr_zero_u64() on edge and mixed words.
 | `PopcountCountsEverySetBit` | Checks the bit count of an empty, a full and a mixed word. |
 | `CountrZeroFindsTheLowestSetBit` | Checks the trailing zero count, including 64 for a word with no bit set. |
 
+## test_capture_fingerprint.cpp
+
+| Test | What it proves |
+| --- | --- |
+| `EqualBytesOfOneTypeAreEqual` | Two captures of one type with equal bytes have equal fingerprints |
+| `ADifferentCapturedValueDiffers` | A different captured value makes them differ |
+| `EqualBytesOfTwoTypesDiffer` | Equal bytes of two types differ, since the kernels' code differs |
+| `ACaptureThatIsNotTriviallyCopyableIsUnknown` | A part that is not trivially copyable leaves a fingerprint that equals nothing, itself included |
+| `AnUnknownCaptureKeepsItsKernel` | A capture with unknown bytes still names its kernel, so `has_same_kernel()` matches one type and not another |
+| `ACaptureOverTheLimitIsUnknown` | A capture over `K_MAX_CAPTURE_BYTES` is not fingerprinted |
+| `ADifferentBoundPointerDiffers` | A different bound pointer makes two fingerprints of one capture differ |
+| `PointersPastTheLimitMakeItUnknown` | Eight pointers fit and a ninth leaves the fingerprint unknown |
+| `ADefaultFingerprintIsUnknown` | A fingerprint built empty knows neither bytes nor a kernel |
+
 ## test_cancel_signal.cpp
 
 | Test | What it proves |

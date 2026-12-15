@@ -24,6 +24,12 @@ Test prefixes and the device fixture follow `tests/engine/scheduler/README.md`.
 The file includes `execution_log_category.hpp` alone, so the header carries every include it needs.
 The header holds one constant, which has no behaviour of its own to test.
 
+## compile_lane_planner.cpp, compile_node_cost_source.cpp, compile_replay_cost_source.cpp and compile_replay_costs.cpp
+
+Each file includes one header alone, so the header carries every include it needs. `LanePlanner`,
+`NodeCostSource` and `ReplayCostSource` are interfaces and `ReplayCosts` is a plain value; their
+behaviour is tested through the types that implement or read them.
+
 ## benchmark_runtime_context.cpp
 
 This is the benchmark behind section E, item 7 of
@@ -462,3 +468,66 @@ How a run picks the failure it returns when a task and a device queue both faile
 | `Small_RunFailures.AQueueFailureAloneIsReturned` | The queue's failure alone is returned as it is. |
 | `Small_RunFailures.TheTaskFailureWinsOverTheQueuesFailure` | With both failures the task failure is the one returned. |
 | `Small_RunFailures.LogsTheQueueErrorADroppedTaskErrorHid` | With both failures the queue's message is logged at WARN with the task failure's. |
+
+## test_chain_dag.cpp
+
+The file tests ChainDag, a chained plan's dependencies by position. `ChainDag::of()` is tested on
+nodes of a `TaskGraph` whose plan indices the test sets; no test makes a context.
+
+| Test | What it proves |
+| --- | --- |
+| `Small_ChainDag.ARepeatedEdgeCountsOnce` | An edge given twice is one dependency. |
+| `Small_ChainDag.WidthIsTheMostNodesAtOneDepth` | A diamond's width is two, the most nodes at one depth. |
+| `Small_ChainDag.OfKeepsOnlySuccessorsLaterInTheOrder` | `of()` keeps a successor later in the order and drops one earlier, which orders two steps. |
+
+## test_lane_plan.cpp
+
+The file tests plan_on_lanes(), the edges a lane assignment keeps.
+
+| Test | What it proves |
+| --- | --- |
+| `Small_LanePlan.ALaneKeepsEachNodeAfterTheOneBeforeIt` | Each node on a lane keeps one edge, from the node before it. |
+| `Small_LanePlan.AnEdgeBetweenLanesIsKeptWhenNothingOrdersIt` | An edge between two lanes that nothing else orders is kept. |
+| `Small_LanePlan.AnEdgeKeptEdgesAlreadyOrderIsPruned` | An edge between lanes is pruned when lane order and a kept edge already order its nodes. |
+
+## test_single_lane_planner.cpp
+
+| Test | What it proves |
+| --- | --- |
+| `Small_SingleLanePlanner.EveryNodeFollowsTheOneBeforeIt` | A diamond on one lane keeps one edge into each node, from the node before it. |
+
+## test_every_edge_planner.cpp
+
+| Test | What it proves |
+| --- | --- |
+| `Small_EveryEdgePlanner.EveryDependencyIsAnEdge` | Every dependency of a diamond with a redundant edge is kept, and no other edge. |
+
+## test_costed_lane_planner.cpp
+
+The oracle of each test is the schedule worked by hand from the stated costs.
+
+| Test | What it proves |
+| --- | --- |
+| `Small_CostedLanePlanner.IndependentChainsTakeALaneEachWhenLanesAreCheap` | Four independent chains of four 1 us nodes take four lanes at 100 ns a lane, predicted at 4.4 us. |
+| `Small_CostedLanePlanner.CostlyLanesKeepOneLane` | The same chains stay on one lane when a lane costs 100 us. |
+| `Small_CostedLanePlanner.ATiedPredictionKeepsFewerLanes` | Two independent nodes predicted at 3 us on one lane and on two stay on one. |
+| `Small_CostedLanePlanner.EveryDependencyHoldsOnTheChosenLanes` | A diamond with long middle nodes takes two lanes, and every dependency follows from the kept edges. |
+
+## test_wave_node_costs.cpp
+
+| Test | What it proves |
+| --- | --- |
+| `Small_WaveNodeCosts.ANodeCostsOneNodeCostPerStartedWave` | A node costs one node cost per started wave of 1024 work-items, and a node of unknown width one. |
+
+## test_stated_node_costs.cpp
+
+| Test | What it proves |
+| --- | --- |
+| `Small_StatedNodeCosts.EachNodeCostsWhatWasStatedForIt` | Each node costs the value stated for its position. |
+
+## test_ledger_node_costs.cpp
+
+| Test | What it proves |
+| --- | --- |
+| `Small_LedgerNodeCosts.ANodeCostsItsMedianRecordedTime` | A node costs the median of its recorded times: 20 ns from 10, 30 and 20. |
+| `Small_LedgerNodeCosts.ANodeWithNoRecordCostsTheFallback` | A node with no record costs what the fallback gives. |

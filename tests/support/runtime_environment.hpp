@@ -61,14 +61,15 @@ struct RuntimeShape
     std::size_t instance = 0;     /**< Tells apart two runtimes of one configuration, for a test that needs two. */
     bool submit_funnel = false;   /**< Whether the scheduler's kernel nodes go through a submit funnel. */
     bool force_chain = false;     /**< Whether a chained run never replays. */
+    SushiRuntime::ReplayLanes replay_lanes = SushiRuntime::ReplayLanes::Costed; /**< How a replay lays its nodes out. */
 
     /** @brief Orders shapes field by field, so a shape can key the environment's runtimes. */
     [[nodiscard]] friend bool operator<(const RuntimeShape& left, const RuntimeShape& right) noexcept
     {
         return std::tie(left.force_scheduler, left.worker_count, left.rebalancer, left.instance,
-                        left.submit_funnel, left.force_chain) <
+                        left.submit_funnel, left.force_chain, left.replay_lanes) <
                std::tie(right.force_scheduler, right.worker_count, right.rebalancer, right.instance,
-                        right.submit_funnel, right.force_chain);
+                        right.submit_funnel, right.force_chain, right.replay_lanes);
     }
 
     /** @brief Returns the RuntimeConfig this shape names. */
@@ -80,6 +81,7 @@ struct RuntimeShape
         made.rebalancer = rebalancer;
         made.submit_funnel = submit_funnel;
         made.force_chain = force_chain;
+        made.replay_lanes = replay_lanes;
         return made;
     }
 };

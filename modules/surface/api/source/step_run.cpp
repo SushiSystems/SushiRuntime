@@ -189,7 +189,8 @@ namespace SushiRuntime
             const ExecutionLayer layer = choose_run_layer(target, context, plan, expected_invocations);
             const std::uint64_t started_ns = engine.clock().now_ns();
             const Result<std::size_t> stepped =
-                run_layer_steps(layer, target, keep_going, context, engine, hooked_sync);
+                run_layer_steps(layer, target, keep_going, context, engine, hooked_sync,
+                                expected_invocations);
             if (!stepped)
                 return make_error(stepped.error());
             const std::size_t executed = *stepped;

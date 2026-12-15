@@ -36,7 +36,7 @@ fields it stores behind `OffloadState::payload`.
 | `small_event_vector.hpp` | `Internal::Graph::SmallEventVector` |
 | `region_link.hpp` | `Internal::Graph::RegionLink` |
 | `node_profiling.hpp` | `Internal::Graph::NodeProfiling` |
-| `node.hpp` | `Internal::Graph::SuccessorNode`, `Internal::Graph::Node` |
+| `node.hpp` | `Internal::Graph::SuccessorNode`, `Internal::Graph::Node`; `Node::capture_fingerprint` is the fingerprint of the closure the node was described with, and `Node::dispatched_capture()` adds the pointers its operands are bound to, which a replay compares to keep a reused plan's recording (`docs/design/GRAPH_REPLAY/REPLAY_COST_MODEL.md`, phase 19) |
 | `offload_state.hpp` | `Internal::Graph::OffloadPayload`, `Internal::Graph::OffloadState`, the per-node record `Node::offload_state_` points to |
 | `offload_sink.hpp` | `Internal::Graph::OffloadSink`, through which a coordinator returns nodes to the scheduler |
 | `offload_coordinator.hpp` | `Internal::Graph::OffloadCoordinator`, the seam an offload layer implements |

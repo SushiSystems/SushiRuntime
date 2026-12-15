@@ -11,6 +11,12 @@ A section is named after a test file, and a subsection after the test, helper or
 The file includes `graph_log_category.hpp` alone, so the header carries every include it needs. The
 header holds one constant, which has no behaviour of its own to test.
 
+## compile_refreshable_steps.cpp
+
+The file includes `refreshable_steps.hpp` alone, so the header carries every include it needs.
+`RefreshableSteps` is an interface; `ExplicitRecordedGraph` implements it, and the replay tests in
+`tests/surface/api/graph/plumbing` reach its refresh through a reused plan.
+
 ## test_compiled_graph.cpp
 
 The width of a node is stamped after the node is added, as its name is: the emitters build the
@@ -120,6 +126,16 @@ The file tests ChainPlan and PendingEvent: an empty plan that does not chain unt
 | `AnUnclassifiedCompiledPlanDoesNotChain` | A compiled plan no classification has run on does not chain. |
 | `APendingEventStartsWithUnknownWidths` | A pending event's widths start unknown. |
 
+## test_recorded_steps.cpp
+
+`CountedSteps` is a recording of one step that sets a flag when it is destroyed and submits nothing.
+
+| Test | What it proves |
+| --- | --- |
+| `AStepOwnedThroughItsBaseIsDestroyedWhole` | A recording owned through `RecordedSteps` is destroyed whole. |
+| `ARecordingGivesNoRefreshUnlessItHasOne` | A recording that does not override `refreshable()` gives no refresh. |
+| `AStepIsNeitherCopiedNorMoved` | A recording can be neither copied nor moved, so one plan owns it. |
+
 ## test_replay_recordings.cpp
 
 `FixedSteps` is a recording that holds a count of steps and submits nothing.
@@ -130,6 +146,10 @@ The file tests ChainPlan and PendingEvent: an empty plan that does not chain unt
 | `KeptRecordingsAreReturnedApart` | A kept step and a kept launch come back apart, each with its own count. |
 | `DropForgetsTheRecordingsAndKeepsTheRefusal` | `drop()` forgets both recordings and a failed launch, and keeps the plan's refusal. |
 | `ClearForgetsTheRefusalToo` | `clear()` forgets the refusal too. |
+| `MarkReboundKeepsTheRecordingsForTheNextRun` | `mark_rebound()` keeps both recordings, forgets a failed launch and marks the plan rebound and reused. |
+| `MarkSettledEndsTheReboundStateOnly` | `mark_settled()` ends the rebound state and keeps the plan's reuse. |
+| `DropStepKeepsTheLaunch` | `drop_step()` forgets the step and keeps the launch. |
+| `ClearForgetsTheReuse` | `clear()` forgets the plan's reuse too. |
 
 ## test_compiled_graph.cpp: the node table of a plan
 

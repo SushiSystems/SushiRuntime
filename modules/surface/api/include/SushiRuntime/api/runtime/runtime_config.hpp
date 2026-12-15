@@ -36,6 +36,7 @@
 
 #include <SushiRuntime/machine/node_label.hpp>
 #include <SushiRuntime/machine/pin_policy.hpp>
+#include <SushiRuntime/machine/replay_lanes.hpp>
 #include <SushiRuntime/machine/worker_pool.hpp>
 #include <SushiRuntime/machine/device_filter.hpp>
 
@@ -55,6 +56,7 @@ namespace SushiRuntime
         bool force_scheduler = false;       /**< Runs every graph on the work-stealing path. */
         bool force_chain = false;           /**< Runs a chained plan on layer 1 even when its graph allows a replay. */
         bool submit_funnel = false;         /**< Submits the scheduler's device work from one thread per device. */
+        ReplayLanes replay_lanes = ReplayLanes::Costed; /**< How a replayed plan's nodes are laid out as concurrent lanes. */
 
         /**
          * @brief Makes a host access to Device memory outside the runtime's kernels and copies fault.

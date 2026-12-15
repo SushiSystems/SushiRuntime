@@ -34,6 +34,7 @@
 #include <string>
 
 #include <SushiRuntime/machine/pin_policy.hpp>
+#include <SushiRuntime/machine/replay_lanes.hpp>
 #include <SushiRuntime/machine/worker_pool.hpp>
 #include <SushiRuntime/scheduler/worker_pool_settings.hpp>
 
@@ -92,6 +93,13 @@ namespace SushiRuntime
              * @see docs/design/GRAPH_REPLAY/SUBMIT_FUNNEL.md
              */
             bool submit_funnel = false;
+
+            /**
+             * @brief Lays a replayed plan's nodes out as lanes a cost model chooses, as one lane, or
+             *        with every dependency as an edge; Costed by default.
+             * @see docs/design/GRAPH_REPLAY/REPLAY_COST_MODEL.md
+             */
+            ReplayLanes replay_lanes = ReplayLanes::Costed;
 
             /**
              * @brief Maps Device USM on guarded host pages that fault outside the runtime's kernels

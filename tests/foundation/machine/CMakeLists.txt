@@ -19,6 +19,7 @@ sushiruntime_add_module_tests(
         compile_panel_map.cpp
         compile_part_kernels.cpp
         compile_pin_policy.cpp
+        compile_replay_lanes.cpp
         compile_split_join.cpp
         compile_whole_map.cpp
         compile_windowed_band_map.cpp

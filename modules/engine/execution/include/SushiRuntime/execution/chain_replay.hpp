@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include <cstddef>
 #include <optional>
 #include <sycl/sycl.hpp>
 #include <SushiRuntime/core/export.hpp>
@@ -111,18 +112,13 @@ namespace SushiRuntime
                 ChainReplay& operator=(ChainReplay&&) = delete;
 
                 /**
-                 * @brief Submits one replay of the recorded step without waiting for it.
+                 * @brief Submits @p steps steps without waiting for them: the recorded step when
+                 *        @p steps is one, the plan's launch recording otherwise.
+                 * @pre @p steps is one, or the launch recording's RecordedSteps::steps(), which
+                 *      prepare_launch_steps() kept before this was made.
                  * @return Nothing, or what RecordedSteps::submit() threw, as an error.
                  */
-                [[nodiscard]] Result<void> submit_step();
-
-                /**
-                 * @brief Submits one replay of the plan's unrolled recording, which runs
-                 *        RecordedSteps::steps() steps, without waiting for it.
-                 * @pre prepare_launch_steps() returned true for the plan before this was made.
-                 * @return Nothing, or what RecordedSteps::submit() threw, as an error.
-                 */
-                [[nodiscard]] Result<void> submit_launch();
+                [[nodiscard]] Result<void> submit(std::size_t steps);
 
                 /**
                  * @brief Blocks until every submitted step has finished.

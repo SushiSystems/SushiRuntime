@@ -152,7 +152,9 @@ node the offload coordinator acts on, a device value read at dispatch, a node wi
 region, a region the runtime did not allocate, or regions of two devices. `run_async()` uses the
 scheduler. A `DynamicGraph` does too, unless `allow_chain(true)` lets each composition classify its
 plan. Every graph of a runtime created with `RuntimeConfig::force_scheduler` uses the scheduler, and
-`RuntimeConfig::force_chain` keeps a replay on the chain. With `RuntimeConfig::submit_funnel` the
+`RuntimeConfig::force_chain` keeps a replay on the chain. `RuntimeConfig::replay_lanes` sets how a
+replay records its plan: on the lanes a cost model picks from the device's measured costs, on one
+lane, or with every dependency as an edge. With `RuntimeConfig::submit_funnel` the
 scheduler submits through one thread per device.
 [The execution README](../../modules/engine/execution/README.md) has the classification and the
 order of a run; [the scheduler README](../../modules/engine/scheduler/README.md) has the pool.

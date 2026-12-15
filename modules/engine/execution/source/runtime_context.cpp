@@ -85,6 +85,7 @@
 #include <SushiRuntime/topology/topology_view.hpp>
 
 #include "host_execution_engine.hpp"
+#include "probed_replay_costs.hpp"
 #include "runtime_coherence_parts.hpp"
 #include "runtime_handle_parts.hpp"
 #include "runtime_memory_spaces.hpp"
@@ -341,6 +342,9 @@ namespace SushiRuntime
             /** @brief Device inventory and every SYCL queue. */
             Internal::Device::DeviceQueueSet devices;
 
+            /** @brief Replay costs of each device a plan replayed on, probed the first time it asks. */
+            ProbedReplayCosts replay_costs{collector};
+
             /** @brief The pages Device USM comes from when the guard is on, and its gate; null when it is off. */
             std::shared_ptr<Internal::Memory::GuardedDevicePages> device_pages;
 
@@ -544,6 +548,11 @@ namespace SushiRuntime
         Internal::Device::DeviceQueueSet& RuntimeContext::devices() noexcept
         {
             return impl_->devices;
+        }
+
+        ReplayCostSource& RuntimeContext::replay_costs() noexcept
+        {
+            return impl_->replay_costs;
         }
 
         Internal::Memory::USMAllocator& RuntimeContext::memory() noexcept

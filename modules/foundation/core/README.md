@@ -14,6 +14,7 @@ The twenty-six public headers under `include/SushiRuntime/core/`:
 | `allocation.hpp` | `Detail::Allocation`, a move-only owner of an address and its size, and `Detail::AllocationOwner`, the interface that releases the address |
 | `assert.hpp` | `SR_ASSERT`, `SR_VERIFY` and `SR_FATAL`, `AssertionFailure`, `AssertionHandler`, `AssertionHandlerSlot`, `set_assertion_handler()` and `fail_assertion()` |
 | `bit.hpp` | `popcount_u64` and `countr_zero_u64`, two 64-bit bit queries for the C++17 baseline |
+| `capture_fingerprint.hpp` | `Detail::CaptureFingerprint`, the type and bytes a kernel's command group submits, so two equal fingerprints submit equal work; one that cannot read its capture equals none |
 | `cancel_signal.hpp` | `Detail::CancelSignal`, whether a run was cancelled: any thread sets it, a reader pays one atomic load |
 | `clock.hpp` | `Clock`, the port every timed part reads in nanoseconds, with `SteadyClock`, which reads the steady clock, and `ManualClock`, which a test advances |
 | `common.hpp` | The size constants `K_CACHE_LINE_SIZE`, `K_MAX_NUMA_NODES`, `K_MAX_WORKER_THREADS` and `K_DEFAULT_ALIGNMENT` |

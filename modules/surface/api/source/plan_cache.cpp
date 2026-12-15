@@ -267,8 +267,8 @@ namespace SushiRuntime
             }
             else
             {
-                // Rebound closures capture new arguments, so only the recordings are dropped.
-                kept.plan.chain.replay.drop();
+                // The next replayed run compares the rebound captures with the recorded ones.
+                kept.plan.chain.replay.mark_rebound();
             }
             released_ = false;
             built_generation_ = recorder.generation();
@@ -380,7 +380,7 @@ namespace SushiRuntime
                     recorded.node->metadata.name = nullptr;
                     recorded.node->metadata.origin = nullptr;
                 }
-                state_->plan.chain.replay.drop();
+                state_->plan.chain.replay.mark_rebound();
             }
             released_ = true;
         }

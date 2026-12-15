@@ -76,6 +76,8 @@ namespace SushiRuntime
 
     namespace Internal::Execution
     {
+        class ReplayCostSource;
+
         /**
          * @brief Builds the topology view, the device queues and the USM allocator, and owns
          *        the execution engine that runs on them.
@@ -154,6 +156,13 @@ namespace SushiRuntime
 
                 /** @brief Returns the device inventory and every SYCL queue built on it. */
                 [[nodiscard]] Internal::Device::DeviceQueueSet& devices() noexcept;
+
+                /**
+                 * @brief Returns the replay costs a costed lane planner reads, probed once per device
+                 *        the first time a plan on it asks.
+                 * @see docs/design/GRAPH_REPLAY/REPLAY_COST_MODEL.md
+                 */
+                [[nodiscard]] ReplayCostSource& replay_costs() noexcept;
 
                 /** @brief Returns the allocator that records and releases this context's USM. */
                 [[nodiscard]] Internal::Memory::USMAllocator& memory() noexcept;

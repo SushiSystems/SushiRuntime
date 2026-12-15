@@ -303,6 +303,14 @@ The opt-in submit funnel of the scheduler is designed on [a page of GRAPH_REPLAY
 The step loop that replays several steps per launch, `run_launches` in `layer_steps.cpp`, is designed on
 [a page of GRAPH_REPLAY](../GRAPH_REPLAY/REPLAY_COST_MODEL.md#phase-18-several-steps-per-launch).
 
+### A recording that survives plan reuse
+
+The capture fingerprint on `Node` in `modules/engine/task`, the fingerprints the emitters of
+`modules/surface/api` write into a `NodeDescription`, and the reuse in `plan_cache.cpp` that keeps a
+replay's recordings and marks the plan rebound are designed on
+[a page of GRAPH_REPLAY](../GRAPH_REPLAY/REPLAY_COST_MODEL.md#phase-19-a-recording-that-survives-plan-reuse).
+`RuntimeConfig::replay_lanes`, which picks the lane planner of phase 17, is ruling 8 of GRAPH_REPLAY.
+
 ### Release at submit
 
 On the scheduler path, a worker that submits a kernel node claims each successor whose only

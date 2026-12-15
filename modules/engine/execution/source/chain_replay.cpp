@@ -30,37 +30,46 @@
 
 #include <SushiRuntime/execution/chain_replay.hpp>
 
-#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
-#include <new>
 #include <optional>
 #include <utility>
 #include <vector>
+
 #include <sycl/sycl.hpp>
-#if __has_include(<sycl/ext/oneapi/experimental/graph.hpp>)
-#include <sycl/ext/oneapi/experimental/graph.hpp>
-#define SR_HAS_SYCL_GRAPH 1
-#else
-#define SR_HAS_SYCL_GRAPH 0
-#endif
+
 #include <SushiRuntime/core/assert.hpp>
 #include <SushiRuntime/core/error.hpp>
 #include <SushiRuntime/core/result.hpp>
-#include <SushiRuntime/log/logger.hpp>
-#include <SushiRuntime/profile/profile.hpp>
-#include <SushiRuntime/sycl/error_translation.hpp>
 #include <SushiRuntime/device/device_queue_set.hpp>
 #include <SushiRuntime/device/queue_flavour.hpp>
+#include <SushiRuntime/graph/recorded_steps.hpp>
+#include <SushiRuntime/graph/refreshable_steps.hpp>
 #include <SushiRuntime/graph/replay_recordings.hpp>
-#include <SushiRuntime/task/late_bindings.hpp>
+#include <SushiRuntime/log/logger.hpp>
+#include <SushiRuntime/machine/replay_lanes.hpp>
+#include <SushiRuntime/observability/profiling_ledger.hpp>
+#include <SushiRuntime/profile/profile.hpp>
+#include <SushiRuntime/report/node_event_record.hpp>
+#include <SushiRuntime/sycl/error_translation.hpp>
 #include <SushiRuntime/task/node.hpp>
 #include <SushiRuntime/task/submit_form.hpp>
-#include <SushiRuntime/task/task_submission.hpp>
+#include <SushiRuntime/execution/chain_dag.hpp>
+#include <SushiRuntime/execution/costed_lane_planner.hpp>
+#include <SushiRuntime/execution/every_edge_planner.hpp>
 #include <SushiRuntime/execution/execution_log_category.hpp>
 #include <SushiRuntime/execution/launch_budget.hpp>
+#include <SushiRuntime/execution/lane_plan.hpp>
+#include <SushiRuntime/execution/ledger_node_costs.hpp>
+#include <SushiRuntime/execution/replay_cost_source.hpp>
 #include <SushiRuntime/execution/runtime_context.hpp>
+#include <SushiRuntime/execution/single_lane_planner.hpp>
+#include <SushiRuntime/execution/wave_node_costs.hpp>
+
+#include "explicit_recorded_graph.hpp"
+#include "queue_recorded_chain.hpp"
+#include "sycl_graph.hpp"
 
 namespace SushiRuntime
 {
@@ -68,11 +77,6 @@ namespace SushiRuntime
     {
         namespace
         {
-#if SR_HAS_SYCL_GRAPH
-            namespace GraphExtension = sycl::ext::oneapi::experimental;
-#endif
-
-            using Internal::Graph::LateBindings;
             using Internal::Graph::Node;
             using Internal::Graph::SubmitForm;
 
@@ -93,205 +97,160 @@ namespace SushiRuntime
                 return false;
             }
 
-            /** @brief Records into a command graph on a private queue and ends the recording on every path. */
-            class RecordingScope
+            /** @brief Returns the work-items @p device holds at once: its compute units times a work-group. */
+            std::uint64_t resident_items(const sycl::device& device)
             {
-                public:
-                    /** @brief Starts recording @p queue into @p graph. */
-                    RecordingScope(GraphExtension::command_graph<>& graph, sycl::queue& queue)
-                        : graph_(graph), queue_(queue)
-                    {
-                        graph_.begin_recording(queue_);
-                    }
-
-                    /** @brief Ends the recording unless end() already did; a failure is logged. */
-                    ~RecordingScope()
-                    {
-                        if (ended_)
-                            return;
-                        const Result<void> ended = SYCL::translate_exceptions([this]() { graph_.end_recording(queue_); });
-                        if (!ended)
-                            SR_LOG_WARN(K_EXECUTION_LOG_CATEGORY,
-                                        "Ending a failed recording threw: {}; its private queue is dropped.",
-                                        ended.error().message);
-                    }
-
-                    RecordingScope(const RecordingScope&) = delete;
-                    RecordingScope& operator=(const RecordingScope&) = delete;
-                    RecordingScope(RecordingScope&&) = delete;
-                    RecordingScope& operator=(RecordingScope&&) = delete;
-
-                    /** @brief Ends the recording; what it throws reaches the caller. */
-                    void end()
-                    {
-                        ended_ = true;
-                        graph_.end_recording(queue_);
-                    }
-
-                private:
-                    GraphExtension::command_graph<>& graph_; /**< The graph recorded into. */
-                    sycl::queue& queue_;                     /**< The private queue recorded. */
-                    bool ended_ = false;                     /**< Whether end() ran. */
-            };
-
-            /**
-             * @brief Submits one node to the recording queue.
-             *
-             * node_refusal() keeps host bodies out of a recording, so the submission cannot return an error.
-             */
-            void submit_recorded(sycl::queue& recording, Node& node)
-            {
-                static_cast<void>(Internal::Graph::submit_task(recording, node, nullptr, nullptr).value());
+                const std::uint64_t units = device.get_info<sycl::info::device::max_compute_units>();
+                const std::uint64_t group = device.get_info<sycl::info::device::max_work_group_size>();
+                return units * group;
             }
 
-            /** @brief Hands a late-bound node its host words for one submission, and takes them back. */
-            class WordsLoan
+            /** @brief Returns each node's launched width, by its position in @p order. */
+            std::vector<std::size_t> widths_of(const std::vector<Node*>& order)
             {
-                public:
-                    /** @brief Points @p bindings at @p words. */
-                    WordsLoan(LateBindings& bindings, std::uint64_t* words) noexcept : bindings_(bindings)
-                    {
-                        bindings_.replay_words = words;
-                    }
+                std::vector<std::size_t> widths;
+                widths.reserve(order.size());
+                for (const Node* node : order)
+                    widths.push_back(node->baked_width);
+                return widths;
+            }
 
-                    /** @brief Leaves the bindings with no words, so layer 1 lowers the node as before. */
-                    ~WordsLoan()
-                    {
-                        bindings_.replay_words = nullptr;
-                    }
-
-                    WordsLoan(const WordsLoan&) = delete;
-                    WordsLoan& operator=(const WordsLoan&) = delete;
-                    WordsLoan(WordsLoan&&) = delete;
-                    WordsLoan& operator=(WordsLoan&&) = delete;
-
-                private:
-                    LateBindings& bindings_; /**< The node's per-step controls. */
-            };
+            /** @brief Returns each node's registration index, by its position in @p order. */
+            std::vector<std::uint32_t> registrations_of(const std::vector<Node*>& order)
+            {
+                std::vector<std::uint32_t> registrations;
+                registrations.reserve(order.size());
+                for (const Node* node : order)
+                    registrations.push_back(node->registration_index);
+                return registrations;
+            }
 
             /**
-             * @brief Holds one recorded and finalized step of a chained plan and the host words
-             *        its late-bound nodes read.
-             * @see docs/design/GRAPH_REPLAY/README.md
+             * @brief Returns the lanes a costed planner chooses for @p dag from the costs of
+             *        @p queue's device, or one lane when they are not known.
              */
-            class RecordedChain final : public Internal::Graph::RecordedSteps
+            LanePlan costed_lanes(RuntimeContext& context, Internal::Graph::CompiledGraph& graph,
+                                  sycl::queue& queue, const ChainDag& dag)
             {
-                public:
-                    /**
-                     * @brief Records every node of @p order @p copies times on a private in-order
-                     *        queue of @p queue's device, then finalizes the graph.
-                     * @param order Nodes replay_refusal() accepted, in the chain's order.
-                     * @pre @p copies is at least one; one when a node of @p order is LateWindow.
-                     * @throws What allocating, recording or finalizing throws.
-                     */
-                    RecordedChain(const sycl::queue& queue, const std::vector<Node*>& order,
-                                  std::size_t copies)
-                        : context_(queue.get_context()), copies_(copies)
-                    {
-                        for (const Node* node : order)
-                            if (node->submit_form == SubmitForm::LateWindow)
-                                windows_.push_back(node->bindings_);
-                        SR_ASSERT(copies_ == 1 || (copies_ > 1 && windows_.empty()),
-                                  "Only a plan that reads no host words records several steps.");
+                const std::optional<ReplayCosts> costs = context.replay_costs().costs_on(queue);
+                if (!costs)
+                    return SingleLanePlanner().plan(dag);
+                const std::vector<Node*>& order = graph.chain.order;
+                const WaveNodeCosts waves(widths_of(order), costs->node_ns, resident_items(queue.get_device()));
+                std::vector<NodeEventRecord> records;
+                graph.profiling_ledger.collect(records);
+                const LedgerNodeCosts measured(records, registrations_of(order), waves);
+                return CostedLanePlanner(*costs, measured).plan(dag);
+            }
 
-                        if (!windows_.empty())
-                        {
-                            words_ = sycl::malloc_host<std::uint64_t>(windows_.size() * LateBindings::K_REPLAY_WORDS,
-                                                                       context_);
-                            if (words_ == nullptr)
-                                throw std::bad_alloc();
-                        }
+            /**
+             * @brief Returns the lanes and edges the plan is recorded with, as the runtime's
+             *        replay_lanes setting asks; a plan no wider than one lane takes one.
+             */
+            LanePlan plan_lanes(RuntimeContext& context, Internal::Graph::CompiledGraph& graph, sycl::queue& queue)
+            {
+                SR_ZONE(context.profile_collector(), "chain.lanes");
+                const ChainDag dag = ChainDag::of(graph.chain.order);
+                LanePlan lanes;
+                switch (context.settings().replay_lanes)
+                {
+                    case ReplayLanes::EveryEdge:
+                        lanes = EveryEdgePlanner().plan(dag);
+                        break;
+                    case ReplayLanes::Costed:
+                        lanes = dag.width() > 1 ? costed_lanes(context, graph, queue, dag) : SingleLanePlanner().plan(dag);
+                        break;
+                    case ReplayLanes::Single:
+                        lanes = SingleLanePlanner().plan(dag);
+                        break;
+                }
+                SR_LOG_DEBUG(K_EXECUTION_LOG_CATEGORY,
+                             "A plan of {} nodes, {} edges and width {} is recorded as {} edges on {} lanes.",
+                             dag.size(), dag.edge_count(), dag.width(), lanes.edge_count(), lanes.lanes);
+                return lanes;
+            }
 
-                        sycl::queue recording(context_, queue.get_device(),
-                                              sycl::property_list{sycl::property::queue::in_order{}});
-                        GraphExtension::command_graph<> graph(context_, queue.get_device());
-                        RecordingScope scope(graph, recording);
-                        // The in-order queue orders each copy after the one before it.
-                        for (std::size_t copy = 0; copy < copies_; ++copy)
-                            record_order(recording, order);
-                        scope.end();
-                        executable_.emplace(graph.finalize());
-                    }
+            /** @brief Returns whether a graph finalized on @p device may be updated in place. */
+            bool updates_on(const sycl::device& device) noexcept
+            {
+                try
+                {
+                    return device.has(sycl::aspect::ext_oneapi_graph);
+                }
+                catch (const sycl::exception&)
+                {
+                    return false;
+                }
+            }
 
-                    /** @brief Frees the host words; no replay of this step is running. */
-                    ~RecordedChain() override
-                    {
-                        if (words_ != nullptr)
-                            sycl::free(words_, context_);
-                    }
+            /**
+             * @brief Records @p copies steps of the plan with its lane plan, or on one in-order lane
+             *        when the device refuses that recording.
+             * @throws What a node's command group throws, and what allocating, recording or
+             *         finalizing the in-order lane throws.
+             */
+            std::unique_ptr<Internal::Graph::RecordedSteps> record_steps(RuntimeContext& context,
+                                                                         Internal::Graph::CompiledGraph& graph,
+                                                                         sycl::queue& queue, std::size_t copies)
+            {
+                Profile::Collector& collector = context.profile_collector();
+                const std::vector<Node*>& order = graph.chain.order;
+                // Only a plan reused once is likely to be reused again, so only its graph is updatable.
+                const bool updatable = graph.chain.replay.was_reused() && updates_on(queue.get_device());
+                try
+                {
+                    return std::make_unique<ExplicitRecordedGraph>(queue, order, plan_lanes(context, graph, queue),
+                                                                   copies, updatable, collector);
+                }
+                catch (const sycl::exception& refused)
+                {
+                    SR_LOG_WARN(K_EXECUTION_LOG_CATEGORY,
+                                "Recording a plan of {} nodes node by node failed: {}; it is recorded on one "
+                                "in-order lane.",
+                                order.size(), refused.what());
+                }
+                return std::make_unique<QueueRecordedChain>(queue, order, copies, collector);
+            }
 
-                    /** @brief Returns how many copies of the step the graph holds. */
-                    std::size_t steps() const noexcept override
-                    {
-                        return copies_;
-                    }
+            /**
+             * @brief Keeps a recording a reuse left when its nodes dispatch what it holds, refreshes
+             *        it when it can, and returns whether it stays.
+             */
+            bool settle(Internal::Graph::RecordedSteps& recorded, Profile::Collector& collector, std::size_t nodes)
+            {
+                if (recorded.is_current())
+                    return true;
+                Internal::Graph::RefreshableSteps* refreshable = recorded.refreshable();
+                if (refreshable == nullptr)
+                    return false;
+                SR_ZONE(collector, "chain.refresh");
+                bool refreshed = false;
+                const Result<void> updated = SYCL::translate_exceptions([&refreshable, &refreshed]()
+                {
+                    refreshed = refreshable->refresh();
+                });
+                if (!updated)
+                    SR_LOG_DEBUG(K_EXECUTION_LOG_CATEGORY,
+                                 "Updating the recording of a reused plan of {} nodes failed: {}; it is recorded again.",
+                                 nodes, updated.error().message);
+                return updated && refreshed;
+            }
 
-                    /**
-                     * @brief Submits the step with no event when no node reads host words, and
-                     *        otherwise after the step in flight, with its controls copied first.
-                     */
-                    void submit(sycl::queue& queue) override
-                    {
-                        if (windows_.empty())
-                        {
-                            GraphExtension::execute_graph(queue, *executable_);
-                            return;
-                        }
-
-                        // The words of the step in flight are read on the device; they change only after it.
-                        if (in_flight_)
-                            in_flight_->wait_and_throw();
-                        write_words();
-                        in_flight_ = queue.ext_oneapi_graph(*executable_);
-                    }
-
-                private:
-                    /** @brief Records each node of @p order once, a late-bound one on its words. */
-                    void record_order(sycl::queue& recording, const std::vector<Node*>& order)
-                    {
-                        std::size_t window = 0;
-                        for (Node* node : order)
-                        {
-                            if (node->submit_form != SubmitForm::LateWindow)
-                            {
-                                submit_recorded(recording, *node);
-                                continue;
-                            }
-                            const WordsLoan loan(*node->bindings_, words_of(window++));
-                            submit_recorded(recording, *node);
-                        }
-                    }
-
-                    /** @brief Copies each late-bound node's controls into its words. */
-                    void write_words() noexcept
-                    {
-                        for (std::size_t k = 0; k < windows_.size(); ++k)
-                        {
-                            const LateBindings& bindings = *windows_[k];
-                            std::uint64_t* words = words_of(k);
-                            words[LateBindings::K_REPLAY_WORD_ENABLED] =
-                                bindings.enabled.load(std::memory_order_relaxed) ? 1u : 0u;
-                            words[LateBindings::K_REPLAY_WORD_COUNT] =
-                                static_cast<std::uint64_t>(bindings.count.load(std::memory_order_relaxed));
-                            words[LateBindings::K_REPLAY_WORD_BASE] =
-                                static_cast<std::uint64_t>(bindings.base.load(std::memory_order_relaxed));
-                        }
-                    }
-
-                    /** @brief Returns the words of the late-bound node at @p window in the chain's order. */
-                    std::uint64_t* words_of(std::size_t window) const noexcept
-                    {
-                        return words_ + window * LateBindings::K_REPLAY_WORDS;
-                    }
-
-                    sycl::context context_;                          /**< The context the words are allocated in. */
-                    std::size_t copies_;                             /**< Steps the graph holds. */
-                    std::vector<std::shared_ptr<LateBindings>> windows_; /**< Controls of each late-bound node, in order. */
-                    std::uint64_t* words_ = nullptr;                 /**< K_REPLAY_WORDS host-USM words per window. */
-                    std::optional<GraphExtension::command_graph<GraphExtension::graph_state::executable>>
-                        executable_;                                 /**< The finalized step. */
-                    std::optional<sycl::event> in_flight_;           /**< The last step submitted, kept when it reads words. */
-            };
+            /**
+             * @brief Settles both recordings of a plan a reuse rebound: each is kept, refreshed or
+             *        dropped, so the run replays the nodes' current work.
+             */
+            void settle_recordings(Profile::Collector& collector, Internal::Graph::ChainPlan& chain)
+            {
+                SR_ZONE(collector, "chain.settle");
+                Internal::Graph::ReplayRecordings& replay = chain.replay;
+                const std::size_t nodes = chain.order.size();
+                if (replay.step() != nullptr && !settle(*replay.step(), collector, nodes))
+                    replay.drop_step();
+                if (replay.launch() != nullptr && !settle(*replay.launch(), collector, nodes))
+                    replay.drop_launch();
+                replay.mark_settled();
+            }
 
 #endif // SR_HAS_SYCL_GRAPH
 
@@ -373,12 +332,17 @@ namespace SushiRuntime
         }
 
         /**
-         * @brief Settles once per plan whether a chained plan replays, recording its step the first time.
+         * @brief Settles once per plan whether a chained plan replays, recording its step the first
+         *        time and settling what a reuse left.
          */
         bool prepare_replay(RuntimeContext& context, Internal::Graph::CompiledGraph& graph)
         {
             Internal::Graph::ChainPlan& chain = graph.chain;
             Internal::Graph::ReplayRecordings& replay = chain.replay;
+#if SR_HAS_SYCL_GRAPH
+            if (replay.is_rebound())
+                settle_recordings(context.profile_collector(), chain);
+#endif
             if (replay.step() != nullptr)
                 return true;
             if (replay.refusal() != nullptr)
@@ -396,10 +360,10 @@ namespace SushiRuntime
             }
 
 #if SR_HAS_SYCL_GRAPH
-            SR_ZONE(context.profile_collector(), "chain.record");
-            const Result<void> recorded = SYCL::translate_exceptions([&chain, &replay, &queue]()
+            SR_ZONE(context.profile_collector(), "chain.prepare");
+            const Result<void> recorded = SYCL::translate_exceptions([&context, &graph, &replay, &queue]()
             {
-                replay.keep_step(std::make_unique<RecordedChain>(queue, chain.order, 1));
+                replay.keep_step(record_steps(context, graph, queue, 1));
             });
             if (!recorded)
             {
@@ -433,10 +397,10 @@ namespace SushiRuntime
 #if SR_HAS_SYCL_GRAPH
             const Internal::Device::QueueFlavour untimed_in_order{true, false};
             sycl::queue& queue = context.devices().queue(chain.queue_index, untimed_in_order);
-            SR_ZONE(context.profile_collector(), "chain.record_launch");
-            const Result<void> recorded = SYCL::translate_exceptions([&chain, &replay, &queue, steps]()
+            SR_ZONE(context.profile_collector(), "chain.prepare_launch");
+            const Result<void> recorded = SYCL::translate_exceptions([&context, &graph, &replay, &queue, steps]()
             {
-                replay.keep_launch(std::make_unique<RecordedChain>(queue, chain.order, steps));
+                replay.keep_launch(record_steps(context, graph, queue, steps));
             });
             if (!recorded)
             {
@@ -485,23 +449,15 @@ namespace SushiRuntime
         }
 
         /**
-         * @brief Submits one replay of the recorded step without waiting.
+         * @brief Submits one replay of the recording that runs @p steps steps, without waiting.
          */
-        Result<void> ChainReplay::submit_step()
+        Result<void> ChainReplay::submit(std::size_t steps)
         {
-            SR_ZONE(collector_, "chain.replay_step");
-            return SYCL::translate_exceptions([this]() { recorded_.submit(queue_); });
-        }
-
-        /**
-         * @brief Submits one replay of the plan's unrolled recording without waiting.
-         */
-        Result<void> ChainReplay::submit_launch()
-        {
-            SR_ASSERT(unrolled_ != nullptr,
-                      "A launch of several steps needs prepare_launch_steps() first.");
-            SR_ZONE(collector_, "chain.replay_launch");
-            return SYCL::translate_exceptions([this]() { unrolled_->submit(queue_); });
+            SR_ZONE(collector_, "chain.replay");
+            Internal::Graph::RecordedSteps* recorded = steps == 1 ? &recorded_ : unrolled_;
+            SR_ASSERT(recorded != nullptr && recorded->steps() == steps,
+                      "A launch of several steps runs the launch recording prepare_launch_steps() kept.");
+            return SYCL::translate_exceptions([this, recorded]() { recorded->submit(queue_); });
         }
 
         /**

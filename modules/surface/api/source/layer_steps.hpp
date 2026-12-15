@@ -50,13 +50,14 @@ namespace SushiRuntime
         /**
          * @brief Runs the steps of a blocking run on @p layer from this thread, and stops at a
          *        cancel, which it reads before each step or launch.
-         * @param keep_going Called with the count of completed steps before each step.
+         * @param keep_going Asked with the completed steps before each step run on its own.
+         * @param fixed_steps The step count of a run whose @p sync is StepSync::AtEnd.
          * @return The number of steps run, or the fault a step recorded.
          * @see modules/surface/api/include/SushiRuntime/api/graph/plumbing/README.md
          */
         [[nodiscard]] Result<std::size_t> run_layer_steps(
             ExecutionLayer layer, const StepTarget& target, StepPredicate keep_going,
             Internal::Execution::RuntimeContext& context, Internal::Execution::ExecutionEngine& engine,
-            StepSync sync);
+            StepSync sync, std::size_t fixed_steps);
     } // namespace Detail
 } // namespace SushiRuntime

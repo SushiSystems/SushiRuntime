@@ -1,7 +1,7 @@
 # machine
 
-What a runtime is asked to run on and what it reports back about it: the device filter and the
-pin policy a caller sets, the device descriptions and the worker pool a runtime returns, and the
+What a runtime is asked to run on and what it reports back about it: the device filter, the
+pin policy and the replay lanes a caller sets, the device descriptions and the worker pool a runtime returns, and the
 facts a machine states about itself. The
 module is header-only and its headers are installed.
 
@@ -19,6 +19,7 @@ among them, include no SYCL header.
 | `device_kind.hpp` | `DeviceKind`, the class of a compute device |
 | `device_description.hpp` | `DeviceDescription`, the inventory record of one device |
 | `pin_policy.hpp` | `PinPolicy`, the choice between bound and floating workers |
+| `replay_lanes.hpp` | `ReplayLanes`, how a replayed plan lays its nodes out as concurrent lanes |
 | `worker_pool.hpp` | `WorkerPool`, the worker pool as the scheduler built it |
 | `operating_system.hpp` | `OperatingSystem`, the system a machine runs |
 | `node_label.hpp` | `NodeLabel`, one `key`/`value` pair a machine reports |
@@ -68,6 +69,17 @@ render or audio thread is using. Float gives that up in exchange for letting the
 worker off a core that a higher-priority thread has taken over. That is the better trade on an
 oversubscribed machine or inside a container whose CPU allowance is enforced by quota and not by
 affinity.
+
+## replay_lanes.hpp
+
+### ReplayLanes
+
+A replayed plan is recorded as one command graph, and the shape of that graph sets how much of the
+plan runs at once on the device. `Single` records the plan's order as one chain, so every node waits
+for the one before it. `EveryEdge` records every dependency the plan holds and nothing else, so every
+independent node may run at once. `Costed`, the default, schedules the plan onto one, two, four and
+more lanes with the device's measured launch, node, edge and lane costs, and records the lane count
+whose predicted step is shortest. `docs/design/GRAPH_REPLAY/REPLAY_COST_MODEL.md` holds the model.
 
 ## node_facts.hpp
 

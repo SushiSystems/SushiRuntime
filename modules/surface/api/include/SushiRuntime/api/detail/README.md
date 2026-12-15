@@ -432,6 +432,16 @@ an `add_dynamic` window is `LateWindow`, a launch sized on the device is `Device
 other description stays `StepBound`, which a recording refuses (`docs/design/GRAPH_REPLAY/README.md`,
 "What a recording refuses").
 
+`fingerprint` is the `CaptureFingerprint` of the closure the node runs, which the library copies onto
+`Node::capture_fingerprint` when it adds or rebinds the node and resets when it releases the work.
+`launch_node()` and `untracked_launch_node()` fingerprint their launch group, and `captured_node()`
+its body, its launch and the home of each pointer it binds. Each keeps the bytes when every part is
+trivially copyable and fits, so a reuse with the same captures keeps a replay's recording.
+`dynamic_node()` fingerprints the type of its group only, as the group holds its controls by
+pointer. A range node and a raw command group leave it empty: their host code picks the kernel at
+submit, so a replay records them again at each reuse (`docs/design/GRAPH_REPLAY/REPLAY_COST_MODEL.md`,
+phase 19).
+
 ### LiveFields
 
 A State rule that names an operation may be run by something other than the local pool, and

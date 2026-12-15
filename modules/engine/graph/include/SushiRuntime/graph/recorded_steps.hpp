@@ -37,6 +37,8 @@ namespace SushiRuntime
 {
     namespace Internal::Graph
     {
+        class RefreshableSteps;
+
         /**
          * @brief Holds steps of a plan recorded as one command graph; the plan's ChainPlan owns it.
          * @see docs/design/GRAPH_REPLAY/README.md
@@ -57,6 +59,22 @@ namespace SushiRuntime
                  * @throws What waiting for the step before or submitting throws.
                  */
                 virtual void submit(sycl::queue& queue) = 0;
+
+                /**
+                 * @brief Tells whether every recorded node still submits the type and bytes it
+                 *        submitted when recorded, so the recording replays the plan's work as it is.
+                 * @see docs/design/GRAPH_REPLAY/REPLAY_COST_MODEL.md
+                 */
+                [[nodiscard]] virtual bool is_current() = 0;
+
+                /**
+                 * @brief Returns the refresh of a recording that can record the plan's work again
+                 *        into its executable graph, or null when only a new recording can.
+                 */
+                [[nodiscard]] virtual RefreshableSteps* refreshable() noexcept
+                {
+                    return nullptr;
+                }
 
             protected:
                 RecordedSteps() = default;

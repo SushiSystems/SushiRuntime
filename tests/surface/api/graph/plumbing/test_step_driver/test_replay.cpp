@@ -49,6 +49,7 @@
 #include <SushiRuntime/api/vocabulary/dynamic.hpp>
 #include <SushiRuntime/execution/chain_replay.hpp>
 #include <SushiRuntime/execution/launch_budget.hpp>
+#include <SushiRuntime/machine/replay_lanes.hpp>
 #include <SushiRuntime/test_runner/log_capture.hpp>
 
 #include "run_recorder.hpp"
@@ -293,6 +294,140 @@ namespace ReplayTests
             ASSERT_EQ(expected.size(), actual.size());
             EXPECT_EQ(std::memcmp(expected.data(), actual.data(), expected.size() * sizeof(Word)), 0)
                 << "the replayed bytes differ from layer 1's after run " << run;
+        }
+
+        /** @brief Counts the branches of the wide workload. */
+        constexpr std::size_t K_BRANCHES = 4;
+
+        /** @brief Counts the nodes of each branch of the wide workload. */
+        constexpr std::size_t K_BRANCH_NODES = 3;
+
+        /**
+         * @brief Owns a Graph of K_BRANCHES independent chains of K_BRANCH_NODES kernels and a join
+         *        that folds every branch into one buffer, with or without a replay.
+         */
+        class WideWorkload final
+        {
+            public:
+                /** @brief Records the branches and the join on fresh seeded buffers of @p rt. */
+                WideWorkload(Runtime& rt, bool replay) : out_(seeded(rt)), graph_(rt.graph())
+                {
+                    for (std::size_t branch = 0; branch < K_BRANCHES; ++branch)
+                        branches_.push_back(seeded(rt));
+                    for (std::size_t branch = 0; branch < K_BRANCHES; ++branch)
+                        for (std::size_t node = 0; node < K_BRANCH_NODES; ++node)
+                        {
+                            Word* p = branches_[branch].data();
+                            const Word added = static_cast<Word>(branch * K_BRANCH_NODES + node + 1);
+                            graph_.add(K_N, Reads{}, Writes(branches_[branch]),
+                                       [p, added](std::size_t i) { p[i] = p[i] * 3u + added; });
+                        }
+                    const Word* b0 = branches_[0].data();
+                    const Word* b1 = branches_[1].data();
+                    const Word* b2 = branches_[2].data();
+                    const Word* b3 = branches_[3].data();
+                    Word* o = out_.data();
+                    graph_.add(K_N, Reads(branches_[0], branches_[1], branches_[2], branches_[3]), Writes(out_),
+                               [b0, b1, b2, b3, o](std::size_t i)
+                               {
+                                   o[i] = o[i] * 7u + b0[i] + 2u * b1[i] + 3u * b2[i] + 5u * b3[i];
+                               });
+                    graph_.allow_replay(replay);
+                }
+
+                WideWorkload(const WideWorkload&) = delete;
+                WideWorkload& operator=(const WideWorkload&) = delete;
+                WideWorkload(WideWorkload&&) = delete;
+                WideWorkload& operator=(WideWorkload&&) = delete;
+                ~WideWorkload() = default;
+
+                /** @brief Runs @p steps steps and returns the layer the report names. */
+                ExecutionLayer run(std::size_t steps) { return graph_.run(steps).value().layer; }
+
+                /** @brief Returns every branch's words, then the join's. */
+                std::vector<Word> image() const
+                {
+                    std::vector<Word> words;
+                    for (const Buffer<Word>& branch : branches_)
+                    {
+                        const std::vector<Word> branch_words = words_of(branch);
+                        words.insert(words.end(), branch_words.begin(), branch_words.end());
+                    }
+                    const std::vector<Word> out = words_of(out_);
+                    words.insert(words.end(), out.begin(), out.end());
+                    return words;
+                }
+
+            private:
+                std::vector<Buffer<Word>> branches_; /**< Each branch's buffer, which the join reads. */
+                Buffer<Word> out_;                   /**< Written by the join. */
+                Graph graph_;                        /**< Last, so it is destroyed before what it reads. */
+        };
+
+        /**
+         * @brief Owns a Graph cleared and recorded again before each run, whose kernel captures the
+         *        run's index, so a reused plan rebinds work whose captures change.
+         */
+        class RerecordedWorkload final
+        {
+            public:
+                /** @brief Seeds the accumulator on @p rt; nothing is recorded before the first run. */
+                RerecordedWorkload(Runtime& rt, bool replay) : acc_(seeded(rt)), graph_(rt.graph()), replay_(replay)
+                {
+
+                }
+
+                RerecordedWorkload(const RerecordedWorkload&) = delete;
+                RerecordedWorkload& operator=(const RerecordedWorkload&) = delete;
+                RerecordedWorkload(RerecordedWorkload&&) = delete;
+                RerecordedWorkload& operator=(RerecordedWorkload&&) = delete;
+                ~RerecordedWorkload() = default;
+
+                /**
+                 * @brief Clears the graph, records two kernels that capture a value of @p index, and
+                 *        runs K_STEPS steps; returns the layer the report names.
+                 */
+                ExecutionLayer run(std::size_t index)
+                {
+                    graph_.clear();
+                    Word* p = acc_.data();
+                    const Word captured = static_cast<Word>(index * 13u + 1u);
+                    graph_.add(K_N, Reads{}, Writes(acc_),
+                               [p, captured](std::size_t i) { p[i] = p[i] * 3u + captured; });
+                    graph_.add(K_N, Reads{}, Writes(acc_),
+                               [p, captured](std::size_t i) { p[i] = p[i] + captured * static_cast<Word>(i); });
+                    graph_.allow_replay(replay_);
+                    return graph_.run(K_STEPS).value().layer;
+                }
+
+                /** @brief Returns the accumulator's words. */
+                std::vector<Word> image() const { return words_of(acc_); }
+
+            private:
+                Buffer<Word> acc_; /**< Written by both kernels. */
+                Graph graph_;      /**< Last, so it is destroyed before what it reads. */
+                bool replay_;      /**< Whether each recording allows a replay. */
+        };
+
+        /** @brief Returns the program's runtime that records replays with @p lanes. */
+        Runtime& runtime_with(ReplayLanes lanes)
+        {
+            TestSupport::RuntimeShape shape;
+            shape.replay_lanes = lanes;
+            return TestSupport::RuntimeEnvironment::runtime(shape);
+        }
+
+        /** @brief Expects a wide workload replayed on @p rt to leave the bytes of the same workload on the chain. */
+        void expect_wide_bytes_of_the_chain(Runtime& rt)
+        {
+            WideWorkload replayed(rt, true);
+            WideWorkload chained(rt, false);
+            for (std::size_t run = 0; run < K_RUNS; ++run)
+            {
+                EXPECT_EQ(replayed.run(K_STEPS), replay_layer(rt));
+                EXPECT_EQ(chained.run(K_STEPS), ExecutionLayer::Chain);
+                expect_same_bytes(chained.image(), replayed.image(), run);
+            }
         }
     } // namespace
 
@@ -562,6 +697,50 @@ namespace ReplayTests
             EXPECT_EQ(replayed.run(K_LAUNCH_AND_THREE), replay_layer(runtime()));
             EXPECT_EQ(chained.run(K_LAUNCH_AND_THREE), ExecutionLayer::Chain);
             expect_same_bytes(words_of(chained_out), words_of(replayed_out), run);
+            expect_same_bytes(chained.image(), replayed.image(), run);
+        }
+    }
+
+    /** @brief Tests that a wide graph replayed on the lanes its costs choose leaves the bytes of the chain. */
+    TEST_F(Medium_Replay, AWideGraphOnCostedLanesLeavesTheBytesOfTheChain)
+    {
+        expect_wide_bytes_of_the_chain(runtime_with(ReplayLanes::Costed));
+    }
+
+    /** @brief Tests that a wide graph replayed on one lane leaves the bytes of the chain. */
+    TEST_F(Medium_Replay, AWideGraphOnOneLaneLeavesTheBytesOfTheChain)
+    {
+        expect_wide_bytes_of_the_chain(runtime_with(ReplayLanes::Single));
+    }
+
+    /** @brief Tests that a wide graph replayed with every dependency as an edge leaves the bytes of the chain. */
+    TEST_F(Medium_Replay, AWideGraphWithEveryEdgeLeavesTheBytesOfTheChain)
+    {
+        expect_wide_bytes_of_the_chain(runtime_with(ReplayLanes::EveryEdge));
+    }
+
+    /** @brief Tests that a reused plan whose kernels capture new values replays the new work, as the chain runs it. */
+    TEST_F(Medium_Replay, AReusedPlanWithChangedCapturesReplaysTheNewWork)
+    {
+        RerecordedWorkload replayed(runtime(), true);
+        RerecordedWorkload chained(runtime(), false);
+        for (std::size_t run = 0; run < K_RUNS; ++run)
+        {
+            EXPECT_EQ(replayed.run(run), replay_layer(runtime()));
+            EXPECT_EQ(chained.run(run), ExecutionLayer::Chain);
+            expect_same_bytes(chained.image(), replayed.image(), run);
+        }
+    }
+
+    /** @brief Tests that a reused plan whose kernels capture the same values replays the bytes of the chain. */
+    TEST_F(Medium_Replay, AReusedPlanWithEqualCapturesLeavesTheBytesOfTheChain)
+    {
+        RerecordedWorkload replayed(runtime(), true);
+        RerecordedWorkload chained(runtime(), false);
+        for (std::size_t run = 0; run < K_RUNS; ++run)
+        {
+            EXPECT_EQ(replayed.run(0), replay_layer(runtime()));
+            EXPECT_EQ(chained.run(0), ExecutionLayer::Chain);
             expect_same_bytes(chained.image(), replayed.image(), run);
         }
     }

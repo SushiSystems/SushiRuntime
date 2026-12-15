@@ -45,6 +45,7 @@
 #include <SushiRuntime/report/dispatch_width.hpp>
 #include <SushiRuntime/region/buffer_region.hpp>
 #include <SushiRuntime/core/assert.hpp>
+#include <SushiRuntime/core/capture_fingerprint.hpp>
 #include <SushiRuntime/core/error.hpp>
 #include <SushiRuntime/machine/node_split.hpp>
 #include <SushiRuntime/core/result.hpp>
@@ -253,6 +254,13 @@ namespace SushiRuntime
              * @see docs/design/GRAPH_REPLAY/README.md
              */
             SubmitForm submit_form = SubmitForm::StepBound;
+
+            /**
+             * @brief Holds the type and bytes the node's command group submits, set where the node
+             *        is built; knows nothing for a node whose capture cannot be read.
+             * @see docs/design/GRAPH_REPLAY/REPLAY_COST_MODEL.md
+             */
+            Detail::CaptureFingerprint capture_fingerprint;
 
             /**
              * @brief Identifies the public add() call that registered this node; zero until
@@ -537,6 +545,22 @@ namespace SushiRuntime
                 else
                     kernel_pointers_->bind_home();
                 return *kernel_pointers_;
+            }
+
+            /**
+             * @brief Returns the node's capture fingerprint with the pointers its kernel is handed on
+             *        its device added, so equal results submit equal work there.
+             * @see docs/design/GRAPH_REPLAY/REPLAY_COST_MODEL.md
+             */
+            [[nodiscard]] Detail::CaptureFingerprint dispatched_capture() noexcept
+            {
+                Detail::CaptureFingerprint dispatched = capture_fingerprint;
+                if (!kernel_pointers_)
+                    return dispatched;
+                const BoundOperands operands = bound_pointers().operands();
+                for (std::size_t position = 0; position < operands.size(); ++position)
+                    dispatched.add_pointer(operands.at<unsigned char>(position).address);
+                return dispatched;
             }
 
             /**

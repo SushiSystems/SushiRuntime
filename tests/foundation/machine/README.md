@@ -56,6 +56,10 @@ Includes `operating_system.hpp` alone, so the build fails if the header misses a
 
 Includes `pin_policy.hpp` alone, so the build fails if the header misses an include, and states at file scope that `PinPolicy` is stored in one byte. It holds no test.
 
+## compile_replay_lanes.cpp
+
+Includes `replay_lanes.hpp` alone, so the build fails if the header misses an include, and states at file scope that `ReplayLanes` is stored in one byte. It holds no test.
+
 ## compile_worker_pool.cpp
 
 Includes `worker_pool.hpp` alone, so the build fails if the header misses an include. It holds no test.

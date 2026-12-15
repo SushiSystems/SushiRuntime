@@ -44,6 +44,7 @@
 #include <SushiRuntime/api/detail/late_window.hpp>
 #include <SushiRuntime/api/detail/node_description.hpp>
 #include <SushiRuntime/api/vocabulary/dynamic.hpp>
+#include <SushiRuntime/core/capture_fingerprint.hpp>
 #include <SushiRuntime/region/liveness.hpp>
 #include <SushiRuntime/core/export.hpp>
 #include <SushiRuntime/region/buffer_region.hpp>
@@ -118,11 +119,13 @@ namespace SushiRuntime
             {
                 run_late_window_on_host(lb.get(), capacity, fault, body);
             };
-            description.work = CommandGroupWork(
-                [kernel = std::move(body), capacity, lb, fault](sycl::handler& h)
-                {
-                    submit_late_window(h, lb.get(), capacity, fault, kernel);
-                });
+            auto group = [kernel = std::move(body), capacity, lb, fault](sycl::handler& h)
+            {
+                submit_late_window(h, lb.get(), capacity, fault, kernel);
+            };
+            // The group holds its controls by pointer, so only its type is fingerprinted.
+            description.fingerprint = CaptureFingerprint::of<decltype(group)>(group);
+            description.work = CommandGroupWork(std::move(group));
             description.bindings = std::move(lb);
             return description;
         }

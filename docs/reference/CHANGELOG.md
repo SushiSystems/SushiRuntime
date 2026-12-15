@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- 2026-12-16 — benchmarks: Reran the comparison with contenders, 182 rows and a second run for the spread; W3 at 16 × 16 replays in 99.2 us against raw CUDA Graph's 57.8 (`results/rtx_3080_ti_windows.csv`).
+- 2026-12-16 — design: Verified GRAPH_REPLAY phases 9 and 19 and marked phase 17 built, its 5% on W3 not met (B-240, `GRAPH_REPLAY/README.md`, `REPLAY_COST_MODEL.md`).
+- 2026-12-16 — design: Measured parking idle scheduler workers against the 100 us sleep: the park lost on 22 of 24 layer-0 rows, a median of 1.73 times, and the sleep stays (B-226, `REPLAY_COST_MODEL.md`).
+- 2026-12-16 — profiling: Added `Benchmark_ReplayedRebuild`, which splits a replayed rebuild into zones; the finalize takes 6.57 of 11.45 us per node (B-230, `benchmark_replayed_rebuild.cpp`).
+- 2026-12-16 — execution: Kept a reused plan's recording when its captures are unchanged and updated it when only they changed; W4 reused went from 10.59 to 1.27 us per node (`recorded_captures.cpp`).
+- 2026-12-16 — execution: Recorded a replayed plan node by node on the lanes a costed planner picks from a per-device probe; W3 at 16 × 16 went from 321.0 to 99.2 us a step (`costed_lane_planner.hpp`).
+- 2026-12-16 — api: Added `RuntimeConfig::replay_lanes`, which records a replayed plan on one lane, on every edge or on costed lanes (`runtime_config.hpp`).
+- 2026-12-16 — api: Picked replay launches from a run's fixed step count and submitted a step or a launch through one `ChainReplay::submit(steps)` (B-233, `layer_steps.cpp`).
 - 2026-12-15 — benchmarks: Reran the comparison with contenders, 182 rows and a second run for the spread; a one-node replayed step takes 1.19 us against raw CUDA Graph's 5.02, and phase 15 is verified (`BENCHMARKS.md`, B-228).
 - 2026-12-15 — design: Recorded GRAPH_REPLAY ruling 10, no native CUDA path, and withdrew phase 16, whose 0.5 us target needs one (`GRAPH_REPLAY/README.md`, `REPLAY_COST_MODEL.md`).
 - 2026-12-15 — benchmarks: Moved `build_type` and `sycl_runtime` from the CSV header into each row, format 3, so a file several programs append to names each row's program (`csv_report.cpp`).

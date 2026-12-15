@@ -38,6 +38,7 @@
 
 #include <SushiRuntime/api/detail/emit_launch.hpp>
 #include <SushiRuntime/api/detail/node_description.hpp>
+#include <SushiRuntime/core/capture_fingerprint.hpp>
 
 namespace SushiRuntime
 {
@@ -59,11 +60,12 @@ namespace SushiRuntime
             description.width = launch_count(launch);
             std::decay_t<F> body(std::forward<F>(kernel));
             description.host_form = host_form_of(launch, body);
-            description.work = CommandGroupWork(
-                [kernel = std::move(body), launch](sycl::handler& h)
-                {
-                    submit_launch(h, launch, kernel);
-                });
+            auto group = [kernel = std::move(body), launch](sycl::handler& h)
+            {
+                submit_launch(h, launch, kernel);
+            };
+            description.fingerprint = CaptureFingerprint::of<decltype(group)>(group);
+            description.work = CommandGroupWork(std::move(group));
             return description;
         }
 

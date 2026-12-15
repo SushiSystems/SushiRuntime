@@ -32,10 +32,12 @@ sushiruntime_add_module_tests(
         test_runtime_environment.cpp
         test_span_loss_tally.cpp
     BENCHMARK_SOURCES
+        benchmark_replayed_rebuild.cpp
         benchmark_residency_kernel_cost.cpp
         benchmark_run_overhead.cpp
         benchmark_timed_chain_submit.cpp
     DEVICE_SOURCES
+        benchmark_replayed_rebuild.cpp
         benchmark_residency_kernel_cost.cpp
         benchmark_run_overhead.cpp
         benchmark_timed_chain_submit.cpp

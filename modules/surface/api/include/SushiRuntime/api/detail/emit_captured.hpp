@@ -44,6 +44,7 @@
 #include <SushiRuntime/api/graph/access.hpp>
 #include <SushiRuntime/api/graph/node_options.hpp>
 #include <SushiRuntime/core/assert.hpp>
+#include <SushiRuntime/core/capture_fingerprint.hpp>
 #include <SushiRuntime/handle/global_handle.hpp>
 #include <SushiRuntime/region/buffer_region.hpp>
 
@@ -95,6 +96,10 @@ namespace SushiRuntime
             return access;
         }
 
+        /** @brief Names the command group of a capture launch in its fingerprint. */
+        template <class Launch, class Pointers, class Kernel>
+        struct CapturedGroup;
+
         /** @brief Returns the address of each pointer of @p pointers, in order, without const. */
         template <class Pointers, std::size_t... Is>
         std::vector<void*> pointer_addresses(const Pointers& pointers, std::index_sequence<Is...>)
@@ -138,6 +143,11 @@ namespace SushiRuntime
                         run_launch_on_host(launch, body, pointer...);
                     }, bound_pointers(pointers));
                 };
+            description.fingerprint = std::apply([&body, &launch](auto... pointer)
+            {
+                return CaptureFingerprint::of<CapturedGroup<Launch, Pointers, std::decay_t<F>>>(
+                    body, launch, pointer...);
+            }, pointers);
             description.work = CommandGroupWork(
                 [kernel = std::move(body), launch, pointers](sycl::handler& h)
                 {

@@ -10,6 +10,7 @@ sushiruntime_add_module_tests(
         test_assert.cpp
         test_bit.cpp
         test_cancel_signal.cpp
+        test_capture_fingerprint.cpp
         test_clock.cpp
         test_common.cpp
         test_delegate.cpp

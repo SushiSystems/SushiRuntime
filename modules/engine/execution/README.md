@@ -41,8 +41,24 @@ like an unnamed one, and so is a node the installed coordinator keeps nothing fo
 ## chain_replay.hpp
 
 `ChainReplay`, `prepare_replay()`, `prepare_launch_steps()`, `replay_refusal()` and `replays_on()`
-replay a chained plan as one recorded command graph per step, or per launch of several steps;
+replay a chained plan as one recorded command graph per step, or per launch of several steps, and
+keep, refresh or record again the recordings of a reused plan;
 [their page](source/chain_replay.md) records why they behave as they do.
+
+## chain_dag.hpp, lane_plan.hpp, lane_planner.hpp and the planners
+
+`ChainDag` holds a chained plan's dependencies by position, and a `LanePlanner` lays its nodes out on
+lanes as a `LanePlan`: `SingleLanePlanner`, `EveryEdgePlanner` and `CostedLanePlanner`, which
+schedules by the device's replay costs. `plan_on_lanes()` keeps only the edges that nothing else
+orders. [Their page](source/lane_planning.md) records the rules.
+
+## replay_costs.hpp, replay_cost_source.hpp and node_cost_source.hpp
+
+`ReplayCosts` holds the five terms of a device's replay cost; a `ReplayCostSource` gives them for a
+queue's device, and a `NodeCostSource` gives each node's own time. `StatedNodeCosts`,
+`WaveNodeCosts` and `LedgerNodeCosts` are the node cost sources a planner is built with;
+the runtime context's `replay_costs()` probes each device once
+([the lane planning page](source/lane_planning.md)).
 
 ## chain_run.hpp
 
@@ -454,6 +470,13 @@ the OS will silently ignore.
 force_chain keeps every chained plan on layer 1 even when its graph called `allow_replay(true)`, so a
 replayed run can be compared with the chain on the same graph. It is off by default and does not
 touch a plan the scheduler runs.
+
+### replay_lanes
+
+replay_lanes names how a replayed plan's nodes are laid out on lanes: `Costed`, the default, from the
+device's probed costs; `Single`, the chain's order on one lane; or `EveryEdge`, every dependency kept.
+It changes the recording and not the bytes a run leaves
+([the lane planning page](source/lane_planning.md)).
 
 ### rebalancer
 

@@ -71,6 +71,21 @@ namespace SushiRuntime
                     return launch_refused_;
                 }
 
+                /**
+                 * @brief Tells whether a reuse rebound the plan's nodes since the recordings were
+                 *        settled, so they may hold work the nodes no longer submit.
+                 */
+                [[nodiscard]] bool is_rebound() const noexcept
+                {
+                    return rebound_;
+                }
+
+                /** @brief Tells whether the plan was reused since it was composed. */
+                [[nodiscard]] bool was_reused() const noexcept
+                {
+                    return reused_;
+                }
+
                 /** @brief Keeps @p recorded as the plan's recording of one step. */
                 void keep_step(std::unique_ptr<RecordedSteps> recorded) noexcept
                 {
@@ -96,6 +111,37 @@ namespace SushiRuntime
                 }
 
                 /**
+                 * @brief Keeps both recordings for a reuse that rebound the plan's nodes, which
+                 *        the next replayed run settles before it submits; a failed launch is
+                 *        forgotten, since it failed on the old work.
+                 * @see docs/design/GRAPH_REPLAY/REPLAY_COST_MODEL.md
+                 */
+                void mark_rebound() noexcept
+                {
+                    rebound_ = true;
+                    reused_ = true;
+                    launch_refused_ = false;
+                }
+
+                /** @brief Marks the recordings kept as replaying the plan's current work. */
+                void mark_settled() noexcept
+                {
+                    rebound_ = false;
+                }
+
+                /** @brief Drops the recording of one step, so the next replayed run records it again. */
+                void drop_step() noexcept
+                {
+                    step_.reset();
+                }
+
+                /** @brief Drops the recording of one launch, so the next launch records it again. */
+                void drop_launch() noexcept
+                {
+                    launch_.reset();
+                }
+
+                /**
                  * @brief Drops both recordings and a failed launch, which hold the old work, so
                  *        the next replayed run records again; a refusal stays.
                  */
@@ -104,6 +150,7 @@ namespace SushiRuntime
                     step_.reset();
                     launch_.reset();
                     launch_refused_ = false;
+                    rebound_ = false;
                 }
 
                 /** @brief Drops everything, the refusal too, for a plan composed anew. */
@@ -111,6 +158,7 @@ namespace SushiRuntime
                 {
                     drop();
                     refusal_ = nullptr;
+                    reused_ = false;
                 }
 
             private:
@@ -118,6 +166,8 @@ namespace SushiRuntime
                 std::unique_ptr<RecordedSteps> launch_; /**< Several steps a launch, or null. */
                 const char* refusal_ = nullptr;         /**< Why the plan never replays, or null. */
                 bool launch_refused_ = false;           /**< Whether recording a launch failed. */
+                bool rebound_ = false;                  /**< Whether a reuse rebound the nodes since the last settle. */
+                bool reused_ = false;                   /**< Whether the plan was reused since it was composed. */
         };
 
     } // namespace Graph

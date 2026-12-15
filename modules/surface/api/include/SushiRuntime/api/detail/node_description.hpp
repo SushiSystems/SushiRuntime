@@ -41,6 +41,7 @@
 #include <sycl/sycl.hpp>
 
 #include <SushiRuntime/api/detail/late_controls.hpp>
+#include <SushiRuntime/core/capture_fingerprint.hpp>
 #include <SushiRuntime/handle/global_handle.hpp>
 #include <SushiRuntime/region/buffer_region.hpp>
 #include <SushiRuntime/report/dispatch_width.hpp>
@@ -140,6 +141,13 @@ namespace SushiRuntime
 
             /** @brief What a recorded command graph may keep of the submission; a verb that sets none is StepBound. */
             SubmitForm submit_form = SubmitForm::StepBound;
+
+            /**
+             * @brief The type and bytes the command group submits, which a launch and a capture
+             *        launch write; every other node's knows nothing.
+             * @see docs/design/GRAPH_REPLAY/REPLAY_COST_MODEL.md
+             */
+            CaptureFingerprint fingerprint;
 
             /**
              * @brief Untracked and Task: index of the device the node is placed on; a Task that

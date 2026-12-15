@@ -26,7 +26,10 @@ and the co-tenancy contract: worker count, core placement, pinning policy, the b
 rebalancer, the forced scheduler path, `force_chain`, which keeps a graph that allows a replay on
 the chain, and the submit funnel (`submit_funnel`, off by default: the
 scheduler's kernel nodes are then submitted by one thread per device, on top of the workers; see
-`docs/design/GRAPH_REPLAY/SUBMIT_FUNNEL.md`). `node_name` and `labels` describe the machine to
+`docs/design/GRAPH_REPLAY/SUBMIT_FUNNEL.md`), and `replay_lanes`, which lays a replayed plan's
+nodes out as lanes a cost model chooses (`ReplayLanes::Costed`, the default), as one lane
+(`Single`) or with every dependency as an edge (`EveryEdge`; see
+`docs/design/GRAPH_REPLAY/REPLAY_COST_MODEL.md`). `node_name` and `labels` describe the machine to
 `topology()`. `device_profile_file` names the device profile file the runtime reads once at create
 and prices its planned copies by (`modules/engine/device_profile/README.md`); it seeds the profiles
 the partitioner reads once `set_work_sharing()` turns sharing on, and turns nothing on itself; empty prices them by their

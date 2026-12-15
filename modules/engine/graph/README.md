@@ -378,10 +378,16 @@ A `ChainPlan` also holds `not_chainable`, the first reason a plan could not run 
 
 A `ChainPlan` holds what layer 2 recorded for it in one `ReplayRecordings` (`replay_recordings.hpp`):
 the recording of one step, the recording of several steps as one launch, why the plan never
-replays and whether recording a launch failed. A plan reuse calls `drop()`, which forgets the
-recordings and the failed launch, whose closures hold the old work, and keeps the refusal, since the
-plan is the same shape. A recomposition calls `clear()`, which forgets the refusal too. Grouping the
-four in one type lets a fifth kind of recording change one header, not the chain plan.
+replays and whether recording a launch failed. A plan reuse rebinds the plan's nodes to the new
+work and calls `mark_rebound()`, which keeps the recordings and the refusal, since the plan is the
+same shape, and forgets the failed launch, which failed on the old work. The next replayed run asks
+each recording whether it is current through `RecordedSteps::is_current()`, keeps it if so, else
+refreshes it through `RecordedSteps::refreshable()` when the recording offers a
+`RefreshableSteps` (`refreshable_steps.hpp`), and else drops it with `drop_step()` or
+`drop_launch()`; `mark_settled()` ends the rebound state. `was_reused()` stays set until the plan is
+composed again, so the next recording knows the plan is reused. `drop()` forgets both recordings and
+the failed launch. A recomposition calls `clear()`, which forgets the refusal and the reuse too.
+Grouping these in one type lets another kind of recording change one header, not the chain plan.
 
 A `CompiledGraph` also holds `profiling`, which says the run in flight dispatches its device nodes on the
 profiling queues. Each run sets it once, when the run is armed, from whether the runtime has an observer,

@@ -7,14 +7,25 @@ sushiruntime_add_module(
     NAME execution TIER engine INTERNAL
     SYCL
     SOURCES
+        chain_dag.cpp
         chain_plan.cpp
         chain_replay.cpp
         chain_run.cpp
+        costed_lane_planner.cpp
+        every_edge_planner.cpp
+        explicit_recorded_graph.cpp
         host_execution_engine.cpp
         host_step_plan.cpp
         host_step_run.cpp
+        lane_plan.cpp
         launch_budget.cpp
+        ledger_node_costs.cpp
+        probed_replay_costs.cpp
+        queue_recorded_chain.cpp
+        recorded_captures.cpp
+        replay_executable.cpp
         scheduler_execution_engine.cpp
+        single_lane_planner.cpp
         runtime_coherence_parts.cpp
         runtime_context.cpp
         runtime_handle_parts.cpp
@@ -24,7 +35,9 @@ sushiruntime_add_module(
         runtime_profile_measurement.cpp
         runtime_transfer_cost.cpp
         runtime_transfer_paths.cpp
+        wave_node_costs.cpp
     DEVICE_SOURCES
+        probed_replay_costs.cpp
         runtime_probe_kernels.cpp
     DEPENDS
         core

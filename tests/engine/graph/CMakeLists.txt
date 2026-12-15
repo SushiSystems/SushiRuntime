@@ -7,6 +7,7 @@ sushiruntime_add_module_tests(
     MODULE graph
     SOURCES
         compile_graph_log_category.cpp
+        compile_refreshable_steps.cpp
         test_chain_plan.cpp
         test_compiled_graph.cpp
         test_recorded_steps.cpp

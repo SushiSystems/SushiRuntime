@@ -69,6 +69,12 @@ namespace
 
             }
 
+            /** @brief Says the step is current; no test calls it. */
+            bool is_current() override
+            {
+                return true;
+            }
+
         private:
             bool& destroyed_; /**< The flag set on destruction. */
     };
@@ -83,6 +89,15 @@ TEST(Small_RecordedSteps, AStepOwnedThroughItsBaseIsDestroyedWhole)
     step.reset();
 
     EXPECT_TRUE(destroyed);
+}
+
+/** @brief Tests that a recording with no refresh of its own gives none. */
+TEST(Small_RecordedSteps, ARecordingGivesNoRefreshUnlessItHasOne)
+{
+    bool destroyed = false;
+    CountedSteps step(destroyed);
+
+    EXPECT_EQ(step.refreshable(), nullptr);
 }
 
 /** @brief Tests that a recorded step can be neither copied nor moved, so one plan owns it. */

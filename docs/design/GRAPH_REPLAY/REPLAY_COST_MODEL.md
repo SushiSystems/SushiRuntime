@@ -162,31 +162,48 @@ The target was a replayed one-node step within 0.5 us of `L`. Three costs sat on
 
 ## Phase 17: lanes chosen by cost
 
-Phase 9 records the compiled DAG with `command_graph::add` and `make_edge`. Recording every edge
-reproduces what the graph runtimes pay on W2, about 4 us per branch. One lane is today's
-recording, which gives up W3's concurrency. The plan's shape and its kernels' lengths decide
+Phase 9 records the compiled DAG node by node with `command_graph::add`, each node naming its
+sources through `property::node::depends_on`, since `make_edge` checks for a cycle at every edge.
+Recording every edge reproduces what the graph runtimes pay on W2, about 4 us per branch. One lane,
+as an in-order queue records it, gives up W3's concurrency. The plan's shape and its kernels' lengths decide
 between them, so a planner chooses per plan:
 
 1. **Node cost** `c(v)`: the median device time of `v` from the plan's profiling ledger when a
    timed run left one, otherwise `t_node` per wave of its launched width, a wave being the device's
    resident work-items.
-2. **Device constants** `ReplayCosts`: `L`, `t_node`, `t_edge` for one edge between lanes and
-   `t_lane` for one lane at launch. A probe replays four small recordings once per device per
-   process: a chain, W roots into one join, one root into W branches, and a diamond lattice. The
-   second and third separate the two causes W2's cost can have, the join's in-degree or the
-   branch count at launch; the table cannot tell them apart.
+2. **Device constants** `ReplayCosts`: `L`, `t_node`, `t_edge` for one edge between lanes,
+   `t_lane` for one lane at launch and `t_join` for each further lane a node waits on. A probe
+   replays six small recordings once per device per process: one node, chains of 16 and 48, one
+   root into W = 8 branches of 6, the same branches into one join, and 16 levels of two nodes,
+   each after both of the level before. `t_node` is the slope between the chains; the branches and
+   the lattice give two equations in `t_edge` and `t_lane`; the join against the branches gives
+   `t_join`, so the join's in-degree and the branch count at launch, which the table cannot tell
+   apart, come out as separate terms. Each shape is timed as the median of 5 samples of 8
+   back-to-back replays, and a negative term is clamped to zero.
 3. **Schedule**: for each K in 1, 2, 4 up to the plan's width, list-schedule the topological order
-   onto K lanes by upward rank (HEFT), with `t_edge` the cost of an edge between lanes and zero
-   within one. The prediction is the schedule's length plus `K * t_lane`. The smallest wins; a tie
-   goes to the smaller K.
+   onto K lanes by upward rank (HEFT), with `t_edge` the cost of an edge between lanes, `t_join`
+   for each such edge past a node's first, and zero within one lane. The prediction is the larger
+   of `L` and the schedule's length plus `K * t_lane`. The smallest wins; a tie goes to the
+   smaller K. A plan of width 1 takes one lane without a probe, and a device whose probe failed
+   takes one lane.
 4. **Edges**: within a lane each node follows the one before it. Between lanes an edge `u -> v` is
    kept only when no kept edge already orders `u` before `v`. Each lane keeps a vector clock of
    the last position it has synchronised with on every other lane, so pruning costs O(E + N K).
 
 The plan is computed once, when the plan is recorded. Every hazard of the compiled DAG is an
 emitted edge or implied by one, so a schedule is one valid order of the DAG and outputs stay
-bit-identical, as phase 9 argues. `LanePlan` holds contiguous arrays: the lane of each node, each
-lane's nodes by offset, and the kept edges as index pairs.
+bit-identical, as phase 9 argues. `LanePlan` holds contiguous arrays: the lane of each node, the
+order the nodes are recorded in, and the sources of each node's kept edges by offset.
+`RuntimeConfig::replay_lanes` picks `Costed`, the default, `Single` or `EveryEdge`, so a
+comparison can replay one plan under each. A device that refuses the node-by-node recording with a
+SYCL exception records the plan on one in-order queue.
+
+On the test bed the probe gave `L` 5.9 to 7.7 us, `t_node` 0.93 to 1.0, `t_edge` 1.7 to 1.8,
+`t_lane` 0.70 to 0.97 and `t_join` 3.2 to 4.6 over three processes. The costed planner kept W2 at
+W = 256 on one lane and put W3 on 5 lanes at 8 x 8 and 8 at 16 x 16. The comparison of 2026-12-16
+replays W3 in 38.2 and 99.2 us a step against 74.9 and 321.0 on one lane, and against raw CUDA
+Graph's 22.4 and 57.8, so the phase's 5% is not met (B-240). W2 at W = 256 replays in 260.4 us,
+26% of raw CUDA Graph's 999.1.
 
 ## Phase 18: several steps per launch
 
@@ -205,10 +222,10 @@ only its recording and the remainder. The remainder is the price of a large k: a
 `floor(steps / k)` unrolled graphs and `steps mod k` single steps, so at N = 1 a run of 31 steps
 pays 16 launches where k = 5 would pay 7.
 
-The copies are recorded one after another on the private in-order queue that records the one-step
-graph, so the queue orders copy i + 1 after copy i and no join node is needed. A recording from a
-`LanePlan` will need one empty node per boundary: the sinks of copy i precede it and it precedes the
-sources of copy i + 1, at most 2K edges for K lanes.
+A recording from a `LanePlan` orders copy i + 1 after copy i at each boundary: the sources of copy
+i + 1 depend on the sinks of copy i directly when either side has one node, and otherwise through
+one empty node that the sinks precede and that precedes the sources, at most 2K edges for K lanes.
+The in-order queue recording orders the copies by itself.
 
 A run takes the unrolled recording only when all of these hold:
 
@@ -226,7 +243,7 @@ copy reads what those calls change. The last `steps mod k` steps replay the one-
 Cancellation is seen between launches, so a cancelled run may finish up to k - 1 more steps.
 
 `prepare_launch_steps()` records the launch once per plan and keeps it beside the one-step
-recording, in the plan's `ReplayRecordings`, whose `drop()` the plan cache calls and whose
+recording, in the plan's `ReplayRecordings`, whose `mark_rebound()` the plan cache calls and whose
 `clear()` the region composer calls. A recording that throws marks the launch refused and logs once,
 and the plan launches one step at a time until it is classified again.
 
@@ -236,25 +253,52 @@ N = 1 and from 1.89 to 1.09 us per node at N = 4; N = 16, one step per launch, s
 
 ## Phase 19: a recording that survives plan reuse
 
-`PlanCache::reuse` rebinds every node to the new recording's work and drops its recordings, so a
-reused plan records and finalizes again at its next replayed run: 8.06 us per node at N = 256 in
-W4's `record` rows. On W4 the CUDA graph runtimes
-instantiate every iteration; a reused plan need not.
+Recording and finalizing a reused plan's command graph again at its next replayed run costs 8.06 us
+per node at N = 256 in W4's `record` rows. On W4 the CUDA graph runtimes instantiate every
+iteration; a reused plan need not.
 
-1. A reuse keeps the recording and marks the chain plan as rebound.
-2. Each node carries a capture fingerprint: the bytes of its kernel functor and of its bound kernel
-   pointers. The emitter writes it when the functor is trivially copyable and at most 256 bytes,
-   and writes none otherwise. When every rebound node's fingerprint equals the recorded one, the
-   recording replays as it is, since equal bytes are equal arguments. Padding bytes that differ
-   cost an update and never a wrong result.
-3. Otherwise `RefreshableSteps::refresh` records the rebound nodes into a modifiable graph with the
-   same lane plan and calls `executable_command_graph::update`, which needs the executable
-   finalized with `property::graph::updatable`.
-4. An update that throws drops the recording, as a reuse does today.
+1. A reuse keeps the recordings and marks the chain plan as rebound; the next replayed run settles
+   them under the zone `chain.settle` before it submits.
+2. Each node carries a `CaptureFingerprint`: the type of its kernel functor always, and the bytes
+   of the functor and of its bound kernel pointers when every part is trivially copyable, the
+   functor fits in 256 bytes and the pointers in 64. A launch, an untracked launch and a captured
+   launch write the bytes; an `add_dynamic` window writes the type only, since its group holds its
+   controls by pointer; a range node and a raw command group write none, since their host code
+   picks the kernel at submit. Two fingerprints are equal only when both know their bytes and the
+   bytes match. When every rebound node's fingerprint equals the recorded one, the recording
+   replays as it is, since equal bytes are equal arguments. Padding bytes that differ cost an
+   update and never a wrong result.
+3. Otherwise, when every node keeps its kernel type, `RefreshableSteps::refresh` records the
+   rebound nodes into a modifiable graph with the same lane plan and calls
+   `executable_command_graph::update`, which needs the executable finalized with
+   `property::graph::updatable` and the device's `aspect::ext_oneapi_graph`. A node whose kernel
+   type changed returns false, since a whole-graph update cannot change a kernel.
+4. A refresh that returns false or throws drops the recording, and the run records it again.
 
-The phase starts by measuring, at N = 16 and 256, one replay of an updatable executable against a
-plain one, and one update against one finalize. If `updatable` slows every replay, only a plan
-reused at least once is finalized with it.
+The replay of an updatable executable against a plain one, and one update against one finalize,
+were not measured before the phase was built, so only a plan reused at least once since it was
+composed is finalized with `updatable`: its first recording is plain, the first reuse whose
+captures changed records it again as updatable, and later ones update it. The benchmark
+`Benchmark_ReplayedRebuild` in `tests/surface/profiling` prints the `chain.replay`, `chain.update`
+and `chain.finalize` zones that compare them at N = 256.
+
+## Where a replayed rebuild spends its time
+
+`Benchmark_ReplayedRebuild` in `tests/surface/profiling` records W4's chain of 256 nodes again
+before every run and splits each run into its zones, the median of 100 runs in microseconds a node
+(B-230):
+
+| Case | Run | Plan build | Record | Finalize | Update | Replay and wait |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Rebuilt plan | 11.45 | 2.02 | 1.12 | 6.57 | 0 | 1.51 |
+| Reused plan, same captures | 1.08 | 0.04 | 0 | 0 | 0 | 1.03 |
+| Reused plan, a changed capture | 3.58 | 0.04 | 1.12 | 0 | 1.18 | 1.08 |
+
+The finalize is the part to cut: 6.57 of a rebuild's 11.45, where adding the 256 nodes costs 1.12
+and planning their lanes 0.08. A rebuilt plan has no recording of its own, so cutting the finalize
+means keeping recordings by the plan's shape, as phase 19 keeps one across a reuse. The plan build
+spends 0.10 of its 2.02 in `plan.compile`. The updated graph replayed and was waited for in 1.08
+against the kept one's 1.03, and an update cost 1.18 against the finalize's 6.57.
 
 ## Windows
 
@@ -268,27 +312,36 @@ no event in flight (`worker_threads.cpp:99-103`). On Windows the sleep lasts unt
 `sleep_100us_median_us`. A pause made finer, a waitable timer created with
 `CREATE_WAITABLE_TIMER_HIGH_RESOLUTION`, lasted 513 us on Windows 10 build 19044 and slowed every
 layer-0 row, 1.3 to 1.4 times on W1 and 1.6 to 2.6 times on W2 and W3: idle workers that wake
-thirty times as often take the cores the busy ones run on. The sleep stays as it is.
+thirty times as often take the cores the busy ones run on. Parking an idle worker on a condition
+variable until a push, an arm or a shutdown raises a wake count lost too (B-226). Five runs of the
+24 layer-0 rows with the sleep, then five with the park, back to back beside one busy core of
+another program, made the park slower on 22 rows: 0.99 to 3.94 times, a median of 1.73, as 149.8
+against 589.7 us a step on W2 at W = 16. The sleep arm's median row met the 15.6 ms tick. With the
+park every push also signals the idle condition variable; which part of the loss that is was not
+split. The sleep stays as it is.
 
 ## SOLID seams
 
 - `LanePlanner` is the interface of phase 17, with one type per policy: `SingleLanePlanner`,
   today's shape and the fallback; `EveryEdgePlanner`, phase 9's; `CostedLanePlanner`. A new
   policy is a new type.
-- `ReplayCosts` is a value. `ReplayCostSource` gives it, as `ProbedReplayCosts` or, in tests,
-  `StatedReplayCosts`.
+- `ReplayCosts` is a value. `ReplayCostSource` gives it, as `ProbedReplayCosts`; a test hands
+  `CostedLanePlanner` its `ReplayCosts` directly.
 - `NodeCostSource` gives `c(v)`, as `LedgerNodeCosts` or `WaveNodeCosts`.
 - `RecordedSteps` stays the step loop's only view of a recording. `submit` decides whether the
-  step needs an event, and `steps()` says how many steps one submission runs. `RecordedChain`
-  records the chain's order k times and is the `QueueRecordedChain` of phase 17;
-  `ExplicitRecordedGraph` records from a `LanePlan` and k copies.
-- `RefreshableSteps` is a second interface holding `refresh`, and only `ExplicitRecordedGraph`
-  implements it. A reuse keeps a recording that has it and drops one that has not, so the queue
-  kind carries no method it cannot honour.
+  step needs an event, `steps()` says how many steps one submission runs, and `is_current()`
+  whether its nodes still dispatch what it recorded. `QueueRecordedChain` records the chain's order
+  k times on an in-order queue; `ExplicitRecordedGraph` records from a `LanePlan` and k copies.
+  Both submit through one `ReplayExecutable` and compare through one `RecordedCaptures`.
+- `RefreshableSteps` is a second interface holding `refresh`, which returns whether the recording
+  now replays the nodes' work. Only `ExplicitRecordedGraph` offers it, and only when it was
+  finalized updatable. A reuse keeps a current recording, refreshes one that offers it and drops
+  the rest, so the queue kind carries no method it cannot honour.
 - The budget is its own unit, `launch_budget`, and the unrolled replay has its own step loop,
-  `run_launches` in `layer_steps.cpp`. `ChainReplay` gains `submit_launch()` beside `submit_step()`
-  and no branch; a replay class of its own would repeat `ChainReplay`'s queue, device gate, run
-  mark and drain. `ChainRun` is unchanged.
+  `run_launches` in `layer_steps.cpp`, which takes the run's fixed step count. `ChainReplay`
+  submits through one `submit(steps)`, which picks the step's or the launch's recording; a replay
+  class of its own would repeat `ChainReplay`'s queue, device gate, run mark and drain. `ChainRun`
+  is unchanged.
 - Phases 16, 18 and 19 write in two modules that LAYERED_EXECUTION owns: `layer_steps.cpp`,
   `node_emitters.hpp` and `plan_cache.cpp` in `modules/surface/api`, and the fingerprint on `Node`
   in `modules/engine/task`. The work that builds each adds its line to LAYERED_EXECUTION.
