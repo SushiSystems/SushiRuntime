@@ -1,0 +1,68 @@
+# harness tests
+
+## test_benchmark_driver.cpp
+
+The file tests `run_benchmark()` over a fake catalog whose runners complete at once.
+
+| Test | What it proves |
+| --- | --- |
+| `ARefusedCommandLineExitsTwo` | An option the parser refuses exits 2 before any runner is made. |
+| `EveryVerifiedRowExitsZero` | A run whose every output matches its oracle exits 0. |
+| `AnUnverifiedRowExitsOne` | One output that differs makes the run exit 1. |
+| `APathFilterMeasuresThatPathAlone` | `--path` makes the runner of the named path and no other. |
+| `ListingTheRowsMeasuresNone` | `--list-rows` exits 0 and makes no runner. |
+
+## test_call_shape.cpp, test_memory_kind.cpp, test_rebuild_variant.cpp
+
+Each file checks the names its enumeration has on the command line and in the result file.
+
+## test_csv_report.cpp
+
+The file tests the result file in the test's temporary folder.
+
+| Test | What it proves |
+| --- | --- |
+| `ANewFileStartsWithItsVersionAndColumns` | A new file opens with `# format_version: 1`, the machine facts and the column line. |
+| `ASecondRowIsAppendedWithoutASecondHeader` | A second row adds one line. |
+| `ACommaInANoteBecomesASpace` | A comma in a text field is written as a space, so a row keeps its columns. |
+
+## test_machine_facts.cpp
+
+The file reads the machine the tests run on: a named operating system, a positive count of
+logical processors, and a processor name without trailing spaces.
+
+## test_row_arguments.cpp
+
+The file checks that the options `row_arguments()` writes for a W4 reuse row parse back to that
+row's workload, size, steps, path, shape, variant, memory and counts.
+
+## test_row_plan.cpp
+
+The file tests `plan_rows()`: a rebuild row per variant in the each shape, none for a path with no
+variant, both shapes for every other workload, every path of one size before the next size, and
+the variant column.
+
+## test_run_options.cpp
+
+The file tests the command line: its defaults, `--workload`, the refusals, a zero warm-up count,
+`--size` and `--steps` over the default sizes, `--variant`, and the `all` filter.
+
+## test_runner_case.cpp, test_workload_runner.cpp
+
+The first checks that a case builds a runner of its own on each call. The second checks that a
+runner held through its interface is destroyed whole.
+
+## test_sample_statistics.cpp
+
+The file tests `summarize()`: the percentiles of five samples interpolated between ranks, the
+median of an even count, and a count of zero for no sample.
+
+## test_sleep_probe.cpp
+
+Medium, because it sleeps on the machine's timer: the median of three 100 us sleeps lasts at least
+100 us.
+
+## test_workload.cpp, test_workload_oracles.cpp
+
+The first checks the workload table: names, the chain's four sizes, the nodes per step and the
+time units. The second checks each oracle against a sum done by hand.

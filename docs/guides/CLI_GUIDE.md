@@ -205,6 +205,21 @@ sr bench                         # every benchmark program
 sr bench --filter 'Benchmark_Steal*'  # passed to each program as --gtest_filter
 ```
 
+`sr bench <scenario>` runs a scenario benchmark of `applications/benchmarks/` from the same tree
+instead; what follows `--` goes to its program. The one scenario is `graph_runtimes`, which
+appends its rows to `graph_runtimes.csv` in the tree unless the options name a `--csv`. Its
+program lists the rows the options select, and each row runs in a process of its own.
+`--contenders` also configures and builds the scenario's contenders, raw CUDA, Taskflow and
+Kokkos, in `build/contenders-release` and runs each one's rows the same way.
+
+```bash
+sr bench graph_runtimes                                # SushiRuntime's rows
+sr bench graph_runtimes --contenders -- --workload chain
+```
+
+[`applications/benchmarks/graph_runtimes/README.md`](../../applications/benchmarks/graph_runtimes/README.md)
+lists the workloads, the options and the result file.
+
 ## `sr run`
 
 Runs a built executable. With no target it runs the default of the configuration,

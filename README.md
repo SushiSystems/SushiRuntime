@@ -60,13 +60,18 @@ limits that [the backlog](docs/backlog/README.md) lists. What is left is in
 
 ## Performance
 
-Measured on an NVIDIA GeForce RTX 3080 Ti (Windows 10 IoT LTSC, CUDA 12.6, Release) against Raw CUDA, Taskflow 4.1.0 and Kokkos 5.3.99. Full tables and methodology are in [docs/reference/BENCHMARKS.md](docs/reference/BENCHMARKS.md).
+Medians on an NVIDIA GeForce RTX 3080 Ti under Windows 10 (driver CUDA 13.5, Release builds), each
+row in a process of its own; lower is better. The SushiRuntime column names the layer that ran.
+[docs/reference/BENCHMARKS.md](docs/reference/BENCHMARKS.md) has every row, with quartiles, and the
+command that reruns them.
 
-| Workload | SushiRuntime | Raw CUDA Stream | Raw CUDA Graph | Taskflow | Kokkos Graph |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| 256-node dependent chain replay (us/node) | 5.35 (L1 chain) | 4.92 | 0.98 | 0.99 | 1.12 |
-| 256-node dynamic rebuild + run (us/node) | 5.57 (cached) / 7.05 (full) | - | 5.99 | 5.88 | 6.88 |
-| 16-stage 1M-float AXPY pipeline (ms/run) | 0.270 (711 GB/s) | 0.267 | 0.240 | 0.241 | 0.243 |
+| Workload | SushiRuntime | Raw CUDA Graph | Taskflow 4.1.0 | Kokkos Graph 5.3.99 |
+| --- | ---: | ---: | ---: | ---: |
+| 256-node dependent chain (us per node) | 0.99 (replay) | 1.03 | 1.02 | 1.11 |
+| 256 branches and a join (us per step) | 260.4 (replay) | 994.9 | 1003.2 | 984.4 |
+| 16 × 16 wavefront (us per step) | 291.7 (replay) | 57.4 | 57.3 | 64.6 |
+| 256-node chain built and run every time (us per node) | 5.85 (chain, reused plan) | 2.48 | 2.52 | 3.38 |
+| 16-stage AXPY pipeline over 2^20 floats (us per step) | 240.3 (replay) | 238.5 | 235.2 | 236.4 |
 
 ## Documentation
 

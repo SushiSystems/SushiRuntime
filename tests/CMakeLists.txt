@@ -30,6 +30,10 @@ sushiruntime_add_tier_test_programs()
 if(SR_BUILD_EXAMPLES)
     add_subdirectory(applications/examples)
 endif()
+# The tests of the graph runtime comparison, built with the benchmark they test.
+if(SR_BUILD_BENCHMARKS)
+    add_subdirectory(applications/benchmarks/graph_runtimes)
+endif()
 
 find_package(Python3 QUIET COMPONENTS Interpreter)
 if(Python3_FOUND)

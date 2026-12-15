@@ -13,38 +13,10 @@ cmake_minimum_required(VERSION 3.20)
 # <topic>_demo.cpp -> sr_<topic>_demo. The adapter example is the one target
 # built from two source files, both under adapter/.
 
-# On Windows the examples need sushiruntime.dll beside them to run from the build
-# tree. Staged ONCE by a target every example depends on, not by a POST_BUILD step
-# on each: every example writes to the same output directory, so per-target copies
-# race in a parallel build — several links finish at the same moment, each tries
-# to write (and vcpkg's applocal pass to read) the same sushiruntime.dll, and
-# Windows answers the loser with a sharing violation. It only bites a clean build,
-# because an incremental one rarely links two examples at once, which is exactly
-# the kind of failure that shows up on someone else's machine.
-if(WIN32)
-    # Where the example binaries land. The per-target copy this replaces got it
-    # from $<TARGET_FILE_DIR:...>, which is per-configuration under a multi-config
-    # generator; resolved here instead, since the staging target is not tied to
-    # any one example.
-    if(CMAKE_CONFIGURATION_TYPES)
-        set(SR_EXAMPLES_STAGE_DIR "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>")
-    else()
-        set(SR_EXAMPLES_STAGE_DIR "${CMAKE_CURRENT_BINARY_DIR}")
-    endif()
-
-    set(sr_profiler_dll "")
-    if(SR_ENABLE_PROFILER)
-        set(sr_profiler_dll "$<TARGET_FILE:SushiProfiler::SushiProfiler>")
-    endif()
-    add_custom_target(sushiruntime_examples_runtime_dll
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            $<TARGET_FILE:sushiruntime>
-            $<TARGET_FILE:SushiLog::SushiLog>
-            ${sr_profiler_dll}
-            "${SR_EXAMPLES_STAGE_DIR}"
-        COMMENT "Staging the runtime and its package DLLs next to the examples")
-    add_dependencies(sushiruntime_examples_runtime_dll sushiruntime)
-endif()
+# On Windows the examples need sushiruntime.dll beside them to run from the build tree. They
+# share one output directory, so one staging target serves them all.
+sushiruntime_program_output_directory(SR_EXAMPLES_STAGE_DIR)
+sushiruntime_add_dll_staging(sushiruntime_examples_runtime_dll "${SR_EXAMPLES_STAGE_DIR}")
 
 # sushiruntime_add_example(<name> DEVICE_SOURCES <file>... [SOURCES <file>...])
 #   Builds one example from its DEVICE_SOURCES, the units that instantiate a kernel, and its

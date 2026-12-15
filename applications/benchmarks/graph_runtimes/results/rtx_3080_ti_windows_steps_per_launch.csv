@@ -1,0 +1,31 @@
+# format_version: 2
+# operating_system: Windows 10 IoT Enterprise LTSC 2021 build 19044
+# processor: AMD Ryzen 5 7600X 6-Core Processor
+# logical_processors: 12
+# gpu_scheduling: on
+# driver_model: WDDM
+# power_scheme: 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c
+# build_type: Release
+# sycl_runtime: DPC++ libsycl 8.0.0 compiler 20251229
+runtime,runtime_version,device,path,ran_path,variant,shape,memory,workload,size,steps,unit,median,lower_quartile,upper_quartile,p95,minimum,maximum,samples,sleep_100us_median_us,verified,note
+sushiruntime,0.8.1,NVIDIA GeForce RTX 3080 Ti driver CUDA 13.5,replay,replay,none,steps,device,chain,1,100,us_per_node,1.1890,1.1865,1.1905,1.2106,1.1840,1.2540,15,15370.3000,yes,
+sushiruntime,0.8.1,NVIDIA GeForce RTX 3080 Ti driver CUDA 13.5,replay,replay,none,steps,device,chain,1,100,us_per_node,1.1760,1.1745,1.1825,1.2469,1.1720,1.2770,15,15769.9000,yes,
+sushiruntime,0.8.1,NVIDIA GeForce RTX 3080 Ti driver CUDA 13.5,replay,replay,none,steps,device,chain,1,100,us_per_node,1.1890,1.1775,1.2180,1.2813,1.1750,1.2960,15,15867.8000,yes,
+sushiruntime,0.8.1,NVIDIA GeForce RTX 3080 Ti driver CUDA 13.5,replay,replay,none,steps,device,chain,1,100,us_per_node,1.1960,1.1935,1.2000,1.2263,1.1830,1.2480,15,19152.3000,yes,
+sushiruntime,0.8.1,NVIDIA GeForce RTX 3080 Ti driver CUDA 13.5,replay,replay,none,steps,device,chain,1,100,us_per_node,1.1830,1.1820,1.1865,1.1997,1.1810,1.2200,15,19520.5000,yes,
+sushiruntime,0.8.1,NVIDIA GeForce RTX 3080 Ti driver CUDA 13.5,replay,replay,none,steps,device,chain,4,100,us_per_node,1.0895,1.0881,1.0903,1.1051,1.0877,1.1065,15,23218.0000,yes,
+sushiruntime,0.8.1,NVIDIA GeForce RTX 3080 Ti driver CUDA 13.5,replay,replay,none,steps,device,chain,4,100,us_per_node,1.0897,1.0885,1.0905,1.1012,1.0875,1.1080,15,19454.6000,yes,
+sushiruntime,0.8.1,NVIDIA GeForce RTX 3080 Ti driver CUDA 13.5,replay,replay,none,steps,device,chain,4,100,us_per_node,1.0900,1.0880,1.0904,1.1060,1.0875,1.1160,15,18782.7000,yes,
+sushiruntime,0.8.1,NVIDIA GeForce RTX 3080 Ti driver CUDA 13.5,replay,replay,none,steps,device,chain,4,100,us_per_node,1.0905,1.0903,1.0928,1.1049,1.0882,1.1053,15,7425.0000,yes,
+sushiruntime,0.8.1,NVIDIA GeForce RTX 3080 Ti driver CUDA 13.5,replay,replay,none,steps,device,chain,4,100,us_per_node,1.0903,1.0880,1.0905,1.1170,1.0842,1.1245,15,16826.4000,yes,
+sushiruntime,0.8.1,NVIDIA GeForce RTX 3080 Ti driver CUDA 13.5,replay,replay,none,steps,device,chain,16,100,us_per_node,1.0822,1.0797,1.0843,1.0923,1.0773,1.0936,15,16423.4000,yes,
+sushiruntime,0.8.1,NVIDIA GeForce RTX 3080 Ti driver CUDA 13.5,replay,replay,none,steps,device,chain,16,100,us_per_node,1.0772,1.0759,1.0784,1.0831,1.0741,1.0886,15,15331.5000,yes,
+sushiruntime,0.8.1,NVIDIA GeForce RTX 3080 Ti driver CUDA 13.5,replay,replay,none,steps,device,chain,16,100,us_per_node,1.0794,1.0777,1.0857,1.0975,1.0746,1.1167,15,16733.5000,yes,
+sushiruntime,0.8.1,NVIDIA GeForce RTX 3080 Ti driver CUDA 13.5,replay,replay,none,steps,device,chain,16,100,us_per_node,1.0771,1.0761,1.0800,1.0911,1.0734,1.0947,15,16518.5000,yes,
+sushiruntime,0.8.1,NVIDIA GeForce RTX 3080 Ti driver CUDA 13.5,replay,replay,none,steps,device,chain,16,100,us_per_node,1.0788,1.0769,1.0798,1.0909,1.0747,1.0931,15,15645.5000,yes,
+sushiruntime,0.8.1,NVIDIA GeForce RTX 3080 Ti driver CUDA 13.5,replay,replay,record,each,device,rebuild,1,10,us_per_node,14.6300,13.9550,15.4250,25.2190,13.8300,46.1700,15,3468.2000,yes,
+sushiruntime,0.8.1,NVIDIA GeForce RTX 3080 Ti driver CUDA 13.5,replay,replay,record,each,device,rebuild,4,10,us_per_node,7.5975,7.3762,8.3063,8.7990,7.1525,9.1700,15,5495.5000,yes,
+sushiruntime,0.8.1,NVIDIA GeForce RTX 3080 Ti driver CUDA 13.5,replay,replay,record,each,device,rebuild,16,10,us_per_node,4.9575,4.8653,5.1191,5.2555,4.8375,5.2625,15,16090.3000,yes,
+sushiruntime,0.8.1,NVIDIA GeForce RTX 3080 Ti driver CUDA 13.5,replay,replay,record,each,device,rebuild,64,10,us_per_node,5.2144,5.1881,5.2873,5.4921,5.1231,5.6488,15,3867.1000,yes,
+sushiruntime,0.8.1,NVIDIA GeForce RTX 3080 Ti driver CUDA 13.5,replay,replay,record,each,device,rebuild,256,10,us_per_node,8.0629,7.9451,8.1993,8.4304,7.9110,8.7549,15,5689.2000,yes,
+sushiruntime,0.8.1,NVIDIA GeForce RTX 3080 Ti driver CUDA 13.5,replay,replay,record,each,device,rebuild,1024,10,us_per_node,20.1045,19.7794,20.4771,21.8288,19.5642,24.4018,15,3838.5000,yes,

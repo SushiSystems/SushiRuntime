@@ -36,6 +36,9 @@ PROFILE = ModuleProfile(
         "icx_compiler": "SR_ICX",
         "llvm_root": "SR_LLVM_ROOT",
         "acpp_exe": "SR_ACPP",
+        "cuda_root": "SR_CUDA_ROOT",
+        "kokkos_root": "SR_KOKKOS_ROOT",
+        "taskflow_root": "SR_TASKFLOW_ROOT",
     },
     # SushiRuntime selects the SYCL toolchain, so these variable families matter to it.
     env_of_interest=("CMPLR", "ONEAPI", "SYCL", "CUDA", "INTEL"),
@@ -107,6 +110,11 @@ class Config(StackConfig):
 
     # Run defaults
     target_bin: str = "sr_surface_tests"
+
+    # The graph runtime comparison's contenders; empty is found as cli/README.md says.
+    cuda_root: str = ""
+    kokkos_root: str = ""
+    taskflow_root: str = ""
 
     def resolved_compilers(self) -> tuple[str, str]:
         """Return (cc, cxx), deriving them from the toolchain when not pinned.

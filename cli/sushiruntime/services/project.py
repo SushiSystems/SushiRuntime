@@ -34,6 +34,7 @@ from ..config import PROFILE, Config
 from ..env import load_build_env
 from ..rocm_route import RocmRoute
 from . import discovery, library_packages
+from .graph_runtimes_bench import GraphRuntimesBench
 from .install_hint import toolchain_install_command
 from .surroundings import Surroundings
 
@@ -686,6 +687,31 @@ def bench(distributed: bool = False, filter: str | None = None,
         return 1
     console.success(f"{len(programs)} benchmark programs completed.")
     return 0
+
+
+#: The scenario benchmarks of applications/benchmarks that `sr bench <scenario>` runs.
+K_SCENARIOS = ("graph_runtimes",)
+
+
+def bench_scenario(scenario: str, contenders: bool, options: list[str],
+                   build_type: BuildType = K_BENCH_TYPE,
+                   surroundings: Surroundings | None = None) -> int:
+    """Run a scenario benchmark with *options*; 2 for a scenario applications/benchmarks lacks.
+
+    Args:
+        contenders: Also builds and runs the comparison's raw CUDA, Taskflow and Kokkos programs.
+    """
+    ws = surroundings or Surroundings()
+    console = ws.console
+    console.header("Scenario Bench")
+    if scenario not in K_SCENARIOS:
+        console.error(f"No scenario benchmark '{scenario}'; there is {', '.join(K_SCENARIOS)}.")
+        return 2
+    tree = build_tree(ws.root, build_type)
+    env = _run_environment(ws.cfg, tree)
+    env.pop("CUDA_LAUNCH_BLOCKING", None)
+    return GraphRuntimesBench(ws, tree, env, _CMAKE_BUILD_TYPE[build_type]).run(contenders,
+                                                                                options)
 
 
 def run(target: str | None = None, sort: bool = False,

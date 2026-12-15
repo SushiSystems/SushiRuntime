@@ -75,9 +75,12 @@ include("${SR_CMAKE_DIR}/SushiRuntimeVersionCheck.cmake")
 include("${SR_CMAKE_DIR}/SushiRuntimeTests.cmake")
 include("${SR_CMAKE_DIR}/SushiRuntimeModule.cmake")
 include("${SR_CMAKE_DIR}/SushiRuntimeLibrary.cmake")
+include("${SR_CMAKE_DIR}/SushiRuntimeProgramDlls.cmake")
 include("${SR_CMAKE_DIR}/SushiRuntimeExamples.cmake")
+include("${SR_CMAKE_DIR}/SushiRuntimeBenchmarkPrograms.cmake")
 add_subdirectory(modules)
 sushiruntime_add_examples()
+sushiruntime_add_benchmark_programs()
 
 # --- Install and package --------------------------------------------------------
 # After add_subdirectory(modules): the rules name the library target and the include

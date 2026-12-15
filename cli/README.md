@@ -39,6 +39,13 @@ intel-llvm toolchain, and `acpp_exe` is the AdaptiveCpp compiler for the adaptiv
 toolchain. On Windows these are how the non-oneAPI toolchains provide a SYCL compiler;
 `sr setup` and `hub install` discover them and write them to `config.local.toml`.
 
+`cuda_root`, `kokkos_root` and `taskflow_root` serve `sr bench graph_runtimes --contenders` only:
+the CUDA toolkit whose `bin/nvcc` builds the contenders, a Kokkos install holding
+`lib/cmake/Kokkos`, and the root of a Taskflow checkout, the folder above its `taskflow` headers. Empty, the CUDA
+toolkit is `CUDA_PATH`, and the other two are `third_party/kokkos-install` and
+`third_party/taskflow` below the first SushiSystems home that holds them. `SR_CUDA_ROOT`,
+`SR_KOKKOS_ROOT` and `SR_TASKFLOW_ROOT` override them.
+
 ## sushiruntime/console.py
 
 The module is a thin wrapper around sushicore. The theme, icon and renderer logic and its

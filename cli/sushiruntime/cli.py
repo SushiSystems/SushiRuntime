@@ -208,17 +208,31 @@ def test(
     "bench",
     rich_help_panel=K_PROJECT,
     epilog="sr bench\n"
-           "sr bench --filter 'Stress_*'  # --gtest_filter for every program",
+           "sr bench --filter 'Stress_*'  # --gtest_filter for every program\n"
+           "sr bench graph_runtimes -- --workload chain  # The comparison; options after --\n"
+           "sr bench graph_runtimes --contenders  # Also raw CUDA, Taskflow and Kokkos",
+    context_settings={"allow_extra_args": True, "ignore_unknown_options": True},
 )
 def bench(
     ctx: typer.Context,
+    scenario: Optional[str] = typer.Argument(
+        None, help="A scenario benchmark of applications/benchmarks, such as graph_runtimes."),
+    contenders: bool = typer.Option(
+        False, "--contenders",
+        help="With graph_runtimes, also build and run its raw CUDA, Taskflow and Kokkos programs."),
     distributed: bool = typer.Option(
         False, "--distributed", help="Run against a distributed-enabled build."),
     filter: Optional[str] = typer.Option(
         None, "--filter", "-f", help="--gtest_filter passed to every benchmark program."),
     type: BuildType = _tree_option(K_BENCH_TYPE, "the benchmarks run from"),
 ):
-    """Run every benchmark program the build produced."""
+    """Run every benchmark program the build produced, or one scenario benchmark."""
+    if scenario is None and contenders:
+        raise typer.BadParameter("--contenders runs with a scenario: sr bench graph_runtimes "
+                                 "--contenders")
+    if scenario is not None:
+        raise typer.Exit(project_svc.bench_scenario(scenario, contenders, list(ctx.args), type,
+                                                    _surroundings(ctx)))
     raise typer.Exit(project_svc.bench(distributed, filter, type, _surroundings(ctx)))
 
 

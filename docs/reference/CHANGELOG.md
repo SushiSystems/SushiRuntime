@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- 2026-12-15 — runtime: Replayed up to 16 nodes of a fixed-count run's steps per launch; W1's one-node replayed step went from 5.26 to 1.19 us (`launch_budget.hpp`, `step_run.cpp`, B-231).
+- 2026-12-15 — benchmarks: Added the build type, SYCL runtime and driver model to the comparison's CSV header, and W4's `record` variant, a recording's cost per node (`graph_runtimes/`, B-229).
+- 2026-12-15 — design: Recorded where a replayed step's 0.6 us above raw CUDA Graph goes, 0.5 us in SYCL's graph submit, and verified GRAPH_REPLAY phase 18 (`REPLAY_COST_MODEL.md`).
+- 2026-12-15 — benchmarks: Replaced the comparison tables with the 180 rows of `results/rtx_3080_ti_windows.csv`: replay leads W1 from N = 16 and W2, trails W3 and W4; the old W4 lead did not reproduce (`BENCHMARKS.md`).
+- 2026-12-15 — execution: Changed a replayed step to submit without an event unless a window reads host words, and moved that wait into the recording (`chain_replay.cpp`).
+- 2026-12-15 — benchmarks: Added the graph runtime comparison, `sr bench graph_runtimes [--contenders]`: five workloads on three layers beside raw CUDA, Taskflow and Kokkos, one process per row (`applications/benchmarks/graph_runtimes/`).
+- 2026-12-15 — design: Recorded the owner's rulings 5 to 9 on replay cost, the comparison's contenders kept in the repository (B-227).
+- 2026-12-15 — design: Added GRAPH_REPLAY phases 15 to 19, a cost model of replay fitted to the Windows comparison table, and marked that table's rows as never run on layer 2 (`REPLAY_COST_MODEL.md`, `BENCHMARKS.md`).
 - 2026-12-15 — dependencies: Moved the exact sushicore 0.25.4 pin to `.github/constraints.txt`, read through `PIP_CONSTRAINT`; `cli/pyproject.toml` keeps the lower bound the pin checker requires.
 
 ## v0.8.1 — 2026-12-15

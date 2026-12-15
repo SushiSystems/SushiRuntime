@@ -20,7 +20,8 @@ endif()
 option(SR_ENABLE_DISTRIBUTED "Build the distributed module" OFF)
 option(SR_BUILD_TESTS "Build the test programs" OFF)
 option(SR_BUILD_BENCHMARKS
-    "Build the stress and performance programs; read only with SR_BUILD_TESTS" ON)
+    "Build the benchmarks: the test tree's with SR_BUILD_TESTS, applications/benchmarks at top level"
+    ON)
 option(SR_BUILD_EXAMPLES "Build applications/examples" ${SR_IS_TOP_LEVEL})
 
 # What the runtime reports to SushiProfiler (modules/foundation/profile). The settings reach
