@@ -74,9 +74,6 @@ namespace GraphRuntimes
     /** @brief Returns the shapes the table runs for @p workload when no size is given. */
     [[nodiscard]] std::vector<WorkloadShape> default_shapes(Workload workload);
 
-    /** @brief Returns the count of nodes one step of @p shape records. */
-    [[nodiscard]] std::size_t nodes_per_step(const WorkloadShape& shape) noexcept;
-
     /**
      * @brief Returns whether a row of @p workload records and builds its graph every iteration,
      *        so it runs one call shape and a row per rebuild variant.

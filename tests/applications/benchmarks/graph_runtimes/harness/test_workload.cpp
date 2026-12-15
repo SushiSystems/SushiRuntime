@@ -61,16 +61,6 @@ TEST(Small_Workload, TheChainRunsTheFourTableSizes)
     EXPECT_EQ(shapes[3].size, 1024u);
 }
 
-/** @brief Tests the node count of one step of each workload. */
-TEST(Small_Workload, AStepRecordsTheNodesItsWorkloadNames)
-{
-    EXPECT_EQ(nodes_per_step({Workload::Chain, 16, 1}), 16u);
-    EXPECT_EQ(nodes_per_step({Workload::FanOut, 16, 1}), 17u);
-    EXPECT_EQ(nodes_per_step({Workload::Wavefront, 8, 1}), 64u);
-    EXPECT_EQ(nodes_per_step({Workload::Rebuild, 256, 1}), 256u);
-    EXPECT_EQ(nodes_per_step({Workload::Pipeline, 1024, 1}), 16u);
-}
-
 /** @brief Tests that the rebuild workload alone records and builds its graph every iteration. */
 TEST(Small_Workload, OnlyTheRebuildWorkloadRebuildsEveryIteration)
 {

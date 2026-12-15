@@ -68,8 +68,8 @@ Medium, because it sleeps on the machine's timer: the median of three 100 us sle
 ## test_workload.cpp, test_workload_oracles.cpp
 
 The first checks the workload table: names, the chain's four sizes, default shapes of each
-workload's own, the nodes per step, that the rebuild workload alone rebuilds every iteration, and
-the time units. The second checks each oracle against a sum done by hand.
+workload's own, that the rebuild workload alone rebuilds every iteration, and the time units. The
+second checks each oracle against a sum done by hand.
 
 ## test_workload_table.cpp
 
