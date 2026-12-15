@@ -67,12 +67,12 @@ command that reruns them.
 
 | Workload | SushiRuntime | Raw CUDA Graph | Taskflow 4.1.0 | Kokkos Graph 5.3.99 |
 | --- | ---: | ---: | ---: | ---: |
-| One-node step, 100 steps in one run (us per step) | 1.19 (replay, 16 steps a launch) | 5.02 | 4.94 | 5.24 |
-| 256-node dependent chain (us per node) | 0.99 (replay) | 1.02 | 1.11 | 1.12 |
-| 256 branches and a join (us per step) | 258.8 (replay) | 1031.4 | 1184.1 | 983.9 |
-| 16 × 16 wavefront (us per step) | 321.0 (replay) | 57.8 | 57.3 | 64.8 |
-| 256-node chain built and run every time (us per node) | 6.47 (chain, reused plan) | 2.86 | 2.63 | 3.51 |
-| 16-stage AXPY pipeline over 2^20 floats (us per step) | 239.1 (replay) | 241.3 | 236.9 | 237.5 |
+| One-node step, 100 steps in one run (us per step) | 1.24 (replay, 16 steps a launch) | 4.55 | 6.96 | 5.37 |
+| 256-node dependent chain (us per node) | 0.99 (replay) | 1.03 | 1.02 | 1.12 |
+| 256 branches and a join (us per step) | 260.4 (replay) | 999.1 | 993.9 | 992.4 |
+| 16 × 16 wavefront (us per step) | 99.2 (replay) | 57.8 | 58.5 | 64.6 |
+| 256-node chain built and run every time (us per node) | 1.27 (replay, reused plan) | 2.55 (1.46 updated) | 2.89 | 3.38 |
+| 16-stage AXPY pipeline over 2^20 floats (us per step) | 240.0 (replay) | 241.0 | 242.3 | 237.7 |
 
 ## Documentation
 
