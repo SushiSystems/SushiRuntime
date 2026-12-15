@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- 2026-12-15 — dependencies: Pinned sushicore to exactly 0.25.4, so a new sushicore release no longer changes the checkers CI runs here (`cli/pyproject.toml`).
+
 ## v0.8.1 — 2026-12-15
 
 - 2026-12-15 — tooling: Required sushicore 0.25.4, whose unlinked checker leaves Unity projects out (`cli/pyproject.toml`, `tools/settings.py`).
