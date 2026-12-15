@@ -1,6 +1,6 @@
 # SushiRuntime: replaying a graph's device work as one submission
 
-**Status:** Open — phases 1-17, 19 to be verified
+**Status:** Open — phases 1-15, 17, 19 to be verified
 **About:** SushiEngine's matter device solver is launch-bound on the device.
 **Modules:** modules/engine/execution
 
@@ -93,6 +93,13 @@ and left the engineering verdicts below them to the work:
    `EveryEdge`.
 9. **The idle pause** is a function of `modules/platform/topology`, beside
    `pin_current_thread_to_core`.
+
+The same day the owner ruled on the gap phase 16 measured:
+
+10. **No native CUDA path.** SushiRuntime replays through SYCL's `command_graph` and the queue's
+    event model alone, never through a backend's own graph API. The 0.5 us SYCL's handler-based
+    graph submit adds to a replayed step stays, so phase 16, whose target needs it gone, is
+    withdrawn, and phase 18 pays it once per launch.
 
 ## Literature review
 
@@ -354,7 +361,8 @@ The head-to-head table in `BENCHMARKS.md` has no row on layer 2 and no spread, a
 not in the tree. Fitted to that table, a replayed step costs `max(L, N * t_node)`: about 4.3 us to
 launch one graph through WDDM, against 1.0 us per dependent node. [The cost model
 page](REPLAY_COST_MODEL.md) holds the fit, the rows no runtime can win, and five phases: the
-comparison in the tree (15), a replayed step within 0.5 us of `L` (16), lanes chosen by a HEFT
+comparison in the tree (15), a replayed step within 0.5 us of `L` (16, withdrawn by ruling 10),
+lanes chosen by a HEFT
 schedule over measured constants (17), several steps per launch when `L` exceeds a step's device
 time (18), and a recording that survives plan reuse (19). Phase 17 builds on phase 9's explicit
 recording.
@@ -378,7 +386,7 @@ recording.
 | 13 | Chained and replayed `RunBatch`: run batches whose plans are all chainable on one device through Layer 1 / Layer 2 on one device timeline with one completion signal or wait, falling back to Scheduler only when a plan is non-chainable. Test: multi-graph `RunBatch` matches per-graph `run()` bit for bit and reports `ExecutionLayer::Replay` or `Chain` | planned |
 | 14 | Host-only event guard in ChainRun::record_events: PendingEvent carries has_device_event so ForceReference tasks record a host span without calling get_profiling_info or logging UnreadableEvent. Done when: a profiled ChainRun containing a ForceReference task emits zero UnreadableEvent warnings and records a valid host span. | built |
 | 15 | The comparison in the tree (REPLAY_COST_MODEL.md): applications/benchmarks/graph_runtimes runs W1 to W5 of BENCHMARKS.md on the scheduler, the chain and the replay, as one run(steps) and as steps calls of run(1), and writes one CSV with median, interquartile range, 95th percentile, the layer RunReport named and the machine. Done when: sr bench graph_runtimes prints every row on CUDA and BENCHMARKS.md carries replay rows from it | building |
-| 16 | A lean replayed step (REPLAY_COST_MODEL.md): event-less execute_graph when no window reads host words, and the step's own cost split by zones and cut where it does nothing for an untimed replay. Done when: phase 15 shows a replayed one-node step within 0.5 us of the graph launch floor L, bytes equal to layer 1 | building |
+| 16 | A lean replayed step (REPLAY_COST_MODEL.md): event-less execute_graph when no window reads host words, and the step's own cost split by zones and cut where it does nothing for an untimed replay. Done when: phase 15 shows a replayed one-node step within 0.5 us of the graph launch floor L, bytes equal to layer 1 | withdrawn |
 | 17 | Lanes chosen by cost (REPLAY_COST_MODEL.md): a LanePlanner with single, every-edge and costed kinds over phase 9's explicit recording, device constants from a replay probe, edges between lanes pruned by per-lane vector clocks. Done when: phase 15 shows W2 at W = 256 in at most half of Raw CUDA Graph's row and W3 within 5% of it, outputs bit-identical to the scheduler | planned |
 | 18 | Several steps per launch (REPLAY_COST_MODEL.md): a count-driven, untimed run of a plan with no hooks and no host words replays k recorded steps per launch, k from a node budget B. Done when: phase 15 shows W1 at N = 1 at most 1.5 us per step with bytes equal to layer 1, and a plan with a hook keeps one step per launch | verified |
 | 19 | A recording that survives plan reuse (REPLAY_COST_MODEL.md): equal capture fingerprints keep it, otherwise a whole-graph update of an updatable executable, otherwise it is dropped as today. Done when: phase 15 shows W4 reused on replay at most 2.0 us per node at N = 256 with bytes equal, and a reuse with changed captures updates without a finalize | planned |

@@ -125,7 +125,10 @@ slower. A new CUDA context starts in P2 again.
 
 ## Phase 16: a lean replayed step
 
-The target is a replayed one-node step within 0.5 us of `L`. Three costs sit on the path today:
+Withdrawn on 2026-12-15 by GRAPH_REPLAY ruling 10: SushiRuntime provides no native CUDA path, and
+the target below needs one. Item 1 stays built.
+
+The target was a replayed one-node step within 0.5 us of `L`. Three costs sat on the path:
 
 1. `RecordedSteps::submit` submits without an event, through the toolchain's
    `sycl::ext::oneapi::experimental::execute_graph(queue, graph)`, unless a window reads host words.
@@ -153,8 +156,9 @@ The target is a replayed one-node step within 0.5 us of `L`. Three costs sit on 
    and a lock); about 0.1 us in SushiRuntime's step loop, of which `is_cancelled` takes 35 to
    38 ns through three pointers and `rearm` about 25 ns. Both rows wait on the device 16 to 17% of
    the time, so the host paces both. The toolchain offers no graph submit without a handler, and
-   the owner kept a native CUDA path set aside on 2026-12-15, so the 0.5 us stays and this phase's
-   target of 0.5 us above `L` is out of reach. Phase 18 pays it once per launch.
+   ruling 10 rules out a native CUDA path, so the 0.5 us stays and this phase's target of 0.5 us
+   above `L` is out of reach. Phase 18 pays it once per launch. The step loops take the engine's
+   `CancelSignal` once per run and read it with one load (`layer_steps.cpp`).
 
 ## Phase 17: lanes chosen by cost
 
@@ -296,14 +300,15 @@ thirty times as often take the cores the busy ones run on. The sleep stays as it
 - **Dynamic parameters and dynamic command groups.** Decision 2 set them aside; phase 19's whole
   graph update needs neither.
 - **Kernel fusion.** The runtime runs opaque caller kernels.
-- **A native CUDA graph through interop.** It is CUDA only and bypasses the queue's event model
-  the ledger reads, the reason [SUBMIT_FUNNEL.md](SUBMIT_FUNNEL.md) sets aside native submission.
+- **A native CUDA graph through interop.** Ruled out by GRAPH_REPLAY ruling 10. It is CUDA only
+  and bypasses the queue's event model the ledger reads, the reason
+  [SUBMIT_FUNNEL.md](SUBMIT_FUNNEL.md) sets aside native submission.
 - **Programmatic dependent launch.** It needs compute capability 9.0; the test GPU is 8.6.
 - **A table of recordings keyed by shape across graphs.** One cache serves one graph, the reason
   [plan reuse](../LAYERED_EXECUTION/PLAN_REUSE.md) gives for plans.
 
 ## Rulings
 
-The owner ruled on 2026-12-15; GRAPH_REPLAY's Solution holds the rulings, numbered 5 to 9. The
+The owner ruled on 2026-12-15; GRAPH_REPLAY's Solution holds the rulings, numbered 5 to 10. The
 comparison's contenders live in the repository beside SushiRuntime's side, the one ruling that
 differs from this page's first recommendation.

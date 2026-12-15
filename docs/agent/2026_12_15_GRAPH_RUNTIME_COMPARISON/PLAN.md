@@ -1,6 +1,6 @@
 # Graph runtime comparison: plan
 
-**Status:** Open — jobs 1 to 5, 9 and 10 done on 2026-12-15, every one of the 180 rows verified, backlog entry B-228; job 6 built, its gain inside the spread; job 7 withdrawn by measurement; job 8 measured, its criterion out of reach without a native CUDA path, which the owner keeps set aside.
+**Status:** Open — jobs 1 to 5, 9 and 10 done on 2026-12-15, every one of the 180 rows verified, backlog entry B-228; job 6 built, its gain inside the spread; job 7 withdrawn by measurement; job 8 withdrawn by GRAPH_REPLAY ruling 10, no native CUDA path; the table is rerun after the SOLID fixes.
 **Implements:** GRAPH_REPLAY phase 15, GRAPH_REPLAY phase 16
 **Designs:** LAYERED_EXECUTION
 
@@ -21,7 +21,7 @@ one session, in the order of the table.
 | 5 | The two READMEs, `NOTICE.md`, `CLI_GUIDE.md`, `cli/README.md` | `python -m sushicore.tools check .` is clean | Written |
 | 6 | Phase 16, item 1: `RecordedSteps::submit()`; a recording without a late-bound window submits through `execute_graph()` with no event | The chain-replay tests pass, and W1 at N = 1 on replay falls from the baseline | Built: tests pass; 5.57 to 5.10 us, five runs each whose ranges overlap, so no gain is claimed |
 | 7 | Phase 16, item 2: `arm_step()` per layer in `step_run.cpp`; the chain and replay layers skip the rearm | The step-run, chain-run, chain-replay and host-step-run tests pass | Withdrawn: no row moved over five runs; reverted |
-| 8 | Phase 16, item 3: the cost a replayed step pays above raw CUDA Graph's launch, split by zones into the step loop, SYCL's `execute_graph` and the adapter's launch, and cut where it serves nothing for an untimed run | W1 at N = 1 on replay, `run(steps)`, within 0.5 us of raw CUDA Graph's one-node step from the same comparison | Measured; not met |
+| 8 | Phase 16, item 3: the cost a replayed step pays above raw CUDA Graph's launch, split by zones into the step loop, SYCL's `execute_graph` and the adapter's launch, and cut where it serves nothing for an untimed run | W1 at N = 1 on replay, `run(steps)`, within 0.5 us of raw CUDA Graph's one-node step from the same comparison | Withdrawn: measured, and out of reach under ruling 10 |
 | 9 | `docs/reference/BENCHMARKS.md` regenerated from the CSV, with spread, the layer that ran and the machine | Every SushiRuntime and contender row of the CSV is on the page | Done: 180 rows, 180 cells |
 | 10 | One process per row: `--list-rows`, `--variant`, the `sleep_100us_median_us` column, and the CLI running each listed row alone | A full run's GPU-bound rows equal the same rows run alone | Done: W5 on replay 238.7 us in the full run against 240.3 alone; W3 at 16 x 16 291.2 against 291.2 |
 
@@ -50,7 +50,7 @@ one session, in the order of the table.
   in raw CUDA Graph's row, about 0.5 us in SYCL's handler-based submit inside `execute_graph`, and
   about 0.1 us in SushiRuntime's step loop. Both rows wait on the device 16 to 17% of the time. The
   toolchain has no graph submit without a handler, so the 0.5 us goes only with a native CUDA path,
-  which the owner kept set aside on 2026-12-15; GRAPH_REPLAY phase 18 pays it once per launch
+  which GRAPH_REPLAY ruling 10 rules out; phase 18 pays it once per launch
   instead ([its plan](../2026_12_15_STEPS_PER_LAUNCH/PLAN.md)). Later in the session every row
   had moved: raw CUDA Graph's one-node step took 5.30 us under the profiler against 4.61 in the
   comparison, and SushiRuntime's replayed step 5.22 us without it, so a gap of 0.1 us cannot be
