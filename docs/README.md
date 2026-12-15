@@ -37,6 +37,7 @@ one adapter module of your own, as [the integration guide](guides/INTEGRATION.md
 | [Changelog](reference/CHANGELOG.md) | What changed, by release |
 | [Glossary](reference/GLOSSARY.md) | The words these documents use |
 | [Profiler keys](reference/PROFILER_KEYS.md) | Every name the runtime writes into a SushiProfiler record: tracks, attributes, zones, values, counters and facts |
+| [Benchmarks](reference/BENCHMARKS.md) | Head-to-head RTX 3080 Ti GPU benchmarks against Raw CUDA 12.6, Taskflow 4.1.0 and Kokkos 5.3.99 |
 | [Known issues](backlog/README.md) | Defects that are recorded and not yet fixed |
 | [Security policy](../.github/SECURITY.md) | How to report a vulnerability, and what is in scope |
 | [Code of conduct](../.github/CODE_OF_CONDUCT.md) | The conduct expected of contributors |

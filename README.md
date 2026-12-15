@@ -58,6 +58,16 @@ SYCL toolchains. Offload to other machines is optional (`sr build --distributed`
 limits that [the backlog](docs/backlog/README.md) lists. What is left is in
 [the backlog](docs/backlog/README.md) as well.
 
+## Performance
+
+Measured on an NVIDIA GeForce RTX 3080 Ti (Windows 10 IoT LTSC, CUDA 12.6, Release) against Raw CUDA, Taskflow 4.1.0 and Kokkos 5.3.99. Full tables and methodology are in [docs/reference/BENCHMARKS.md](docs/reference/BENCHMARKS.md).
+
+| Workload | SushiRuntime | Raw CUDA Stream | Raw CUDA Graph | Taskflow | Kokkos Graph |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 256-node dependent chain replay (us/node) | 5.35 (L1 chain) | 4.92 | 0.98 | 0.99 | 1.12 |
+| 256-node dynamic rebuild + run (us/node) | 5.57 (cached) / 7.05 (full) | - | 5.99 | 5.88 | 6.88 |
+| 16-stage 1M-float AXPY pipeline (ms/run) | 0.270 (711 GB/s) | 0.267 | 0.240 | 0.241 | 0.243 |
+
 ## Documentation
 
 [docs/README.md](docs/README.md) lists every page of the manual; start with
