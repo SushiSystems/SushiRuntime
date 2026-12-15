@@ -107,3 +107,18 @@ TEST(Small_RunOutcome, ClearingTheCancellationLiftsTheAbort)
     EXPECT_FALSE(outcome.is_cancelled());
     EXPECT_FALSE(outcome.is_aborting());
 }
+
+/** @brief Tests that the outcome's signal follows a cancel and its clearing. */
+TEST(Small_RunOutcome, TheCancelSignalFollowsACancelAndItsClearing)
+{
+    RunOutcome outcome;
+    const SushiRuntime::Detail::CancelSignal& signal = outcome.cancel_signal();
+    ASSERT_FALSE(signal.is_cancelled()) << "the control: a fresh outcome is not cancelled";
+
+    outcome.cancel();
+    const bool after_cancel = signal.is_cancelled();
+    outcome.clear_cancellation();
+
+    EXPECT_TRUE(after_cancel);
+    EXPECT_FALSE(signal.is_cancelled());
+}

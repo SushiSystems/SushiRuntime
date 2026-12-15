@@ -39,6 +39,7 @@
 #include <gtest/gtest.h>
 #include <sycl/sycl.hpp>
 
+#include <SushiRuntime/core/cancel_signal.hpp>
 #include <SushiRuntime/core/clock.hpp>
 #include <SushiRuntime/core/error.hpp>
 #include <SushiRuntime/core/seeded_executor.hpp>
@@ -96,6 +97,15 @@ namespace
             {
 
             }
+
+            /** @brief Returns a signal nothing cancels. */
+            const SushiRuntime::Detail::CancelSignal& cancel_signal() const noexcept override
+            {
+                return cancel_;
+            }
+
+        private:
+            SushiRuntime::Detail::CancelSignal cancel_; /**< Never cancelled. */
     };
 
     /** @brief Compiles a graph of one host task that runs @p work. */
@@ -498,6 +508,21 @@ namespace HostEngineTests
     static_cast<void>(host.engine.complete());
 
     EXPECT_TRUE(order.empty());
+    }
+
+    /** @brief Tests that the engine's signal follows a cancel and the reset before a fresh run. */
+    TEST(Small_HostExecutionEngine, TheCancelSignalFollowsACancelAndAReset)
+    {
+    HostEngine host;
+    const SushiRuntime::Detail::CancelSignal& signal = host.engine.cancel_signal();
+    ASSERT_FALSE(signal.is_cancelled()) << "the control: a new engine is not cancelled";
+
+    host.engine.cancel();
+    const bool after_cancel = signal.is_cancelled();
+    host.engine.reset_cancellation();
+
+    EXPECT_TRUE(after_cancel);
+    EXPECT_FALSE(signal.is_cancelled());
     }
 
     /** @brief Compiles a replayable plan of one host node that appends @p label to @p order. */

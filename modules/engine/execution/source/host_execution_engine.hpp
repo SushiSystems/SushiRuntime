@@ -39,6 +39,7 @@
 #include <optional>
 #include <vector>
 
+#include <SushiRuntime/core/cancel_signal.hpp>
 #include <SushiRuntime/core/clock.hpp>
 #include <SushiRuntime/core/error.hpp>
 #include <SushiRuntime/core/executor.hpp>
@@ -131,8 +132,8 @@ namespace SushiRuntime
                 /** @brief Skips the nodes of the run in progress that have not run yet. */
                 void cancel() noexcept override;
 
-                /** @brief Reports whether cancel() was called since the last reset_cancellation(). */
-                bool is_cancelled() const override;
+                /** @brief Returns the signal cancel() sets and reset_cancellation() clears. */
+                [[nodiscard]] const Detail::CancelSignal& cancel_signal() const noexcept override;
 
                 /** @brief Clears the cancellation before a fresh run. */
                 void reset_cancellation() override;
@@ -209,7 +210,7 @@ namespace SushiRuntime
                 bool observe_on_finish_ = false;
 
                 /** @brief Whether cancel() was called since the last reset_cancellation(). */
-                std::atomic<bool> cancelled_{false};
+                Detail::CancelSignal cancelled_;
 
                 /** @brief Whether shutdown() was called. */
                 bool shut_down_ = false;

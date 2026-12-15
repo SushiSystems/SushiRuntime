@@ -7,13 +7,14 @@ It depends on the C++ standard library and on no other module of the repository.
 
 ## Public entry points
 
-The twenty-one public headers under `include/SushiRuntime/core/`:
+The twenty-six public headers under `include/SushiRuntime/core/`:
 
 | Header | What it declares |
 | --- | --- |
 | `allocation.hpp` | `Detail::Allocation`, a move-only owner of an address and its size, and `Detail::AllocationOwner`, the interface that releases the address |
 | `assert.hpp` | `SR_ASSERT`, `SR_VERIFY` and `SR_FATAL`, `AssertionFailure`, `AssertionHandler`, `AssertionHandlerSlot`, `set_assertion_handler()` and `fail_assertion()` |
 | `bit.hpp` | `popcount_u64` and `countr_zero_u64`, two 64-bit bit queries for the C++17 baseline |
+| `cancel_signal.hpp` | `Detail::CancelSignal`, whether a run was cancelled: any thread sets it, a reader pays one atomic load |
 | `clock.hpp` | `Clock`, the port every timed part reads in nanoseconds, with `SteadyClock`, which reads the steady clock, and `ManualClock`, which a test advances |
 | `common.hpp` | The size constants `K_CACHE_LINE_SIZE`, `K_MAX_NUMA_NODES`, `K_MAX_WORKER_THREADS` and `K_DEFAULT_ALIGNMENT` |
 | `delegate.hpp` | `Delegate`, a move-only callable stored inline, with no heap allocation |
@@ -26,6 +27,7 @@ The twenty-one public headers under `include/SushiRuntime/core/`:
 | `operation_id.hpp` | `OperationID`, the 32-bit FNV-1a hash of an operation's name, and the `_op` literal in `Literals` |
 | `operation_kind.hpp` | `OperationKind`, the 32-bit FNV-1a hash of a consumer-named class of work, the shared kinds in `OperationKinds` and the `_kind` literal in `Literals` |
 | `placement_class.hpp` | `PlacementClass`, the 32-bit FNV-1a hash of a dotted class name with the hash of each of its prefixes, and the `_class` literal in `Literals` |
+| `recording_allocation_owner.hpp` | `Detail::RecordingAllocationOwner`, the `AllocationOwner` for tests that appends each address it releases to a vector |
 | `ref_counted.hpp` | `RefCounted`, the intrusive reference count that `sushi_ptr` manages |
 | `result.hpp` | `Result<T, E>`, which holds a value or an error, and `ErrorWrapper` with `make_error` |
 | `seeded_executor.hpp` | `SeededExecutor`, the `Executor` that runs posted jobs one at a time on the calling thread in an order a seed fixes, so a test replays a schedule from its seed |
@@ -113,6 +115,15 @@ returns, so code that owns a slot sees a failure reported without the process st
 bit.hpp holds bit helpers that stand in for C++20 \<bit> (std::popcount and std::countr_zero) on the
 C++17 baseline. The std:: versions come back when the standard is raised;
 docs/backlog/README.md lists that under "C++ standard migration".
+
+## cancel_signal.hpp
+
+### CancelSignal
+
+An engine's `cancel()` sets it and `reset_cancellation()` clears it; a step loop takes the
+reference from `ExecutionEngine::cancel_signal()` once per run and reads it before each step or
+launch. Asking the engine each time cost 35 to 38 ns a step: a virtual call, a call into the
+scheduler's library and three pointers to the atomic.
 
 ## common.hpp
 

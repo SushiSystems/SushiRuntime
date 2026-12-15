@@ -42,7 +42,10 @@ type of the engine is compiled into the library, from `source/`.
 | `late_window.cpp` | The per-step controls of a late-bound node: creation, update and read |
 | `plan_cache.cpp` | `PlanCache`: the build and the compiled plan of one recorder |
 | `region_composer.cpp` | `RegionComposer`: the sub-graph of each region and the stitched plan |
-| `step_run.cpp` | The scheduler loop, the chain loop, the report of a run, its counters and the hand-over of its observation |
+| `step_run.cpp` | A run's bookkeeping: the report, its counters, the hand-over of its observation, an asynchronous step and a batch |
+| `layer_choice.cpp` | `choose_run_layer()`: the graph's run placement policy, then the scheduler, chain and replay rules |
+| `layer_steps.cpp` | `run_layer_steps()`: the step loop of each layer, the scheduler's, the in-order one and the replay's launches |
+| `batch_steps.cpp` | `prepare_batch_step()`, which readies each step of a batch entry, and `clear_batch_counts()` |
 | `graph_id.cpp` | The process-wide counter `GraphId` draws from |
 | `dispatch_events.cpp` | `note_dispatch_event()`, which a task body calls for each event it submitted |
 | `assertion_logging.cpp` | The assertion handler `Runtime::create()` installs, which logs a failed check at `FATAL` |
@@ -59,7 +62,9 @@ Buffer, State, Runtime, AdvancedControls and Interop hold a `ContextHandle`
 handle to the context through `Internal::ContextAccess` of the `context_access` module.
 
 A run entry is a template too, over the graph and over the stop test. It hands the library a
-`Detail::StepTarget` and a `Detail::StepPredicate`, and the loops run in `step_run.cpp`.
+`Detail::StepTarget` and a `Detail::StepPredicate`; `step_run.cpp` keeps the run's books and the
+loops run in `layer_steps.cpp`, which [source/step_layers.md](source/step_layers.md) describes with
+the layer choice and a batch's step prelude.
 
 ## fluent.hpp
 

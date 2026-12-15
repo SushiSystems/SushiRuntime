@@ -337,7 +337,7 @@ CPU ([DAG replay and batching](DAG_REPLAY_AND_BATCHING.md)):
    replay words into a ring-slotted device-resident parameter slab updated by one coalesced H2D
    copy, lifting both per-warp PCIe traffic and inter-step host waits.
 4. **Scheduler-only `RunBatch`.** `RunBatch::run_async()` hardcodes `ExecutionLayer::Scheduler`
-   (`step_run.cpp:638`). Phase 13 executes chainable and replayable batches on Layer 1 and Layer 2
+   (`finish_batch()` in `step_run.cpp`). Phase 13 executes chainable and replayable batches on Layer 1 and Layer 2
    on one device timeline with one completion signal or wait.
 
 ### Host-only event guard on profiled chains (phase 14)

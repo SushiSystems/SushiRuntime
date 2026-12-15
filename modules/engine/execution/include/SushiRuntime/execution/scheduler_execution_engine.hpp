@@ -143,8 +143,8 @@ namespace SushiRuntime
             /** @brief Requests cancellation of the active run via the scheduler. */
             void cancel() noexcept override;
 
-            /** @brief Reports whether the active run has been cancelled. */
-            bool is_cancelled() const override;
+            /** @brief Returns the scheduler's cancel signal. */
+            [[nodiscard]] const Detail::CancelSignal& cancel_signal() const noexcept override;
 
             /** @brief Clears the scheduler's cancellation flag for a fresh run. */
             void reset_cancellation() override;

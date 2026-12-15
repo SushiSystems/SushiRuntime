@@ -282,10 +282,10 @@ thirty times as often take the cores the busy ones run on. The sleep stays as it
   implements it. A reuse keeps a recording that has it and drops one that has not, so the queue
   kind carries no method it cannot honour.
 - The budget is its own unit, `launch_budget`, and the unrolled replay has its own step loop,
-  `run_launches` in `step_run.cpp`. `ChainReplay` gains `submit_launch()` beside `submit_step()`
+  `run_launches` in `layer_steps.cpp`. `ChainReplay` gains `submit_launch()` beside `submit_step()`
   and no branch; a replay class of its own would repeat `ChainReplay`'s queue, device gate, run
   mark and drain. `ChainRun` is unchanged.
-- Phases 16, 18 and 19 write in two modules that LAYERED_EXECUTION owns: `step_run.cpp`,
+- Phases 16, 18 and 19 write in two modules that LAYERED_EXECUTION owns: `layer_steps.cpp`,
   `node_emitters.hpp` and `plan_cache.cpp` in `modules/surface/api`, and the fingerprint on `Node`
   in `modules/engine/task`. The work that builds each adds its line to LAYERED_EXECUTION.
 

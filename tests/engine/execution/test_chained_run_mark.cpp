@@ -30,6 +30,7 @@
 
 #include <gtest/gtest.h>
 
+#include <SushiRuntime/core/cancel_signal.hpp>
 #include <SushiRuntime/core/error.hpp>
 #include <SushiRuntime/graph/compiled_graph.hpp>
 #include <SushiRuntime/execution/chained_run_mark.hpp>
@@ -69,6 +70,12 @@ namespace
 
             }
 
+            /** @brief Returns a signal nothing cancels. */
+            const SushiRuntime::Detail::CancelSignal& cancel_signal() const noexcept override
+            {
+                return cancel_;
+            }
+
             /** @brief Counts a chained run begun. */
             void begin_chained_run() noexcept override
             {
@@ -83,6 +90,9 @@ namespace
 
             int begun = 0; /**< Chained runs begun. */
             int ended = 0; /**< Chained runs ended. */
+
+        private:
+            SushiRuntime::Detail::CancelSignal cancel_; /**< Never cancelled. */
     };
 } // namespace
 

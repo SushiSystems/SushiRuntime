@@ -40,6 +40,7 @@
 #include <vector>
 
 #include <sycl/sycl.hpp>
+#include <SushiRuntime/core/cancel_signal.hpp>
 #include <SushiRuntime/core/error.hpp>
 #include <SushiRuntime/core/result.hpp>
 #include <SushiRuntime/device/device_queue_set.hpp>
@@ -428,7 +429,7 @@ namespace SushiRuntime
                 if (!raised)
                     failure = std::move(raised.error());
             }
-            if (failure || scheduler.run_cancelled() || !sequence.advance())
+            if (failure || scheduler.cancel_signal().is_cancelled() || !sequence.advance())
             {
                 sequence_running.store(false, std::memory_order_release);
                 sequence_done.signal(std::move(failure));
@@ -482,12 +483,12 @@ namespace SushiRuntime
         }
 
         /**
-         * @brief Reports whether the active run has been cancelled.
-         * @return True once cancel() was called and before reset_cancellation().
+         * @brief Returns the scheduler's cancel signal, which cancel() sets and
+         *        reset_cancellation() clears.
          */
-        bool SchedulerExecutionEngine::is_cancelled() const
+        const Detail::CancelSignal& SchedulerExecutionEngine::cancel_signal() const noexcept
         {
-            return impl_->scheduler.run_cancelled();
+            return impl_->scheduler.cancel_signal();
         }
 
         /**

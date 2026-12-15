@@ -60,8 +60,9 @@ K_UMBRELLA_EXCLUDED: tuple[str, ...] = (
     "modules/surface/api/include/SushiRuntime/api/graph/plumbing/**",
     # The log category of the api module, which only its own sources log through.
     "modules/surface/api/include/SushiRuntime/api/api_log_category.hpp",
-    # Detail-namespace helpers of the core headers: the allocation owner and the exception translator.
+    # Detail-namespace helpers of the core headers: the allocation owner, the exception translator and the cancel signal.
     "modules/foundation/core/include/SushiRuntime/core/allocation.hpp",
+    "modules/foundation/core/include/SushiRuntime/core/cancel_signal.hpp",
     "modules/foundation/core/include/SushiRuntime/core/error_translation.hpp",
     # Plumbing the runtime is built from: bit queries, size constants, the inline callable, the symbol macros and the id typedef.
     "modules/foundation/core/include/SushiRuntime/core/bit.hpp",

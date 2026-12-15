@@ -2,7 +2,9 @@
 
 ## Unreleased
 
+- 2026-12-15 — api: Split `step_run.cpp`: `layer_choice.cpp` picks a run's layer, `layer_steps.cpp` drives its steps and `batch_steps.cpp` holds a batch's step prelude (`step_layers.md`).
 - 2026-12-15 — graph: Grouped a plan's replay recordings, its launch and their refusals in `ReplayRecordings`, which `ChainPlan` holds once (`replay_recordings.hpp`).
+- 2026-12-15 — execution: Replaced `ExecutionEngine::is_cancelled()` with the pure `cancel_signal()`, a `CancelSignal` a step loop takes once per run and reads with one atomic load (`cancel_signal.hpp`).
 - 2026-12-15 — runtime: Replayed up to 16 nodes of a fixed-count run's steps per launch; W1's one-node replayed step went from 5.26 to 1.19 us (`launch_budget.hpp`, `step_run.cpp`, B-231).
 - 2026-12-15 — benchmarks: Added the build type, SYCL runtime and driver model to the comparison's CSV header, and W4's `record` variant, a recording's cost per node (`graph_runtimes/`, B-229).
 - 2026-12-15 — design: Recorded where a replayed step's 0.6 us above raw CUDA Graph goes, 0.5 us in SYCL's graph submit, and verified GRAPH_REPLAY phase 18 (`REPLAY_COST_MODEL.md`).

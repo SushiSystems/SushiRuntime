@@ -298,6 +298,14 @@ The file tests popcount_u64() and countr_zero_u64() on edge and mixed words.
 | `PopcountCountsEverySetBit` | Checks the bit count of an empty, a full and a mixed word. |
 | `CountrZeroFindsTheLowestSetBit` | Checks the trailing zero count, including 64 for a word with no bit set. |
 
+## test_cancel_signal.cpp
+
+| Test | What it proves |
+| --- | --- |
+| `ANewSignalIsNotCancelled` | A new signal reports no cancellation. |
+| `ACancelHoldsUntilCleared` | A cancel holds through repeated reads. |
+| `ClearDropsTheCancel` | `clear()` drops a cancel. |
+
 ## test_common.cpp
 
 The file tests the powers of two the alignment constants of common.hpp promise. The values themselves

@@ -254,9 +254,9 @@ namespace SushiRuntime
             parts_->run.outcome.cancel();
         }
 
-        bool TaskScheduler::run_cancelled() const
+        const Detail::CancelSignal& TaskScheduler::cancel_signal() const noexcept
         {
-            return parts_->run.outcome.is_cancelled();
+            return parts_->run.outcome.cancel_signal();
         }
 
         void TaskScheduler::reset_cancellation()

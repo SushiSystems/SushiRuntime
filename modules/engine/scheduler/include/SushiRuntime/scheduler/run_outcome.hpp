@@ -35,6 +35,7 @@
 #include <optional>
 #include <utility>
 
+#include <SushiRuntime/core/cancel_signal.hpp>
 #include <SushiRuntime/core/error.hpp>
 
 namespace SushiRuntime
@@ -95,19 +96,25 @@ namespace SushiRuntime
                 /** @brief Marks the run cancelled; any thread may call it. */
                 void cancel() noexcept
                 {
-                    cancelled_.store(true, std::memory_order_release);
+                    cancel_.cancel();
                 }
 
                 /** @brief Tells whether cancel() was called and not yet cleared. */
                 [[nodiscard]] bool is_cancelled() const noexcept
                 {
-                    return cancelled_.load(std::memory_order_acquire);
+                    return cancel_.is_cancelled();
+                }
+
+                /** @brief Returns the signal cancel() sets, which a step loop reads each step. */
+                [[nodiscard]] const Detail::CancelSignal& cancel_signal() const noexcept
+                {
+                    return cancel_;
                 }
 
                 /** @brief Clears the cancellation at the start of a fresh run. */
                 void clear_cancellation() noexcept
                 {
-                    cancelled_.store(false, std::memory_order_release);
+                    cancel_.clear();
                 }
 
                 /** @brief Tells whether the run failed or was cancelled, so no more kernels run. */
@@ -121,7 +128,7 @@ namespace SushiRuntime
                 std::atomic<bool> failed_{false};
 
                 /// @brief Whether cancel() was called this run.
-                std::atomic<bool> cancelled_{false};
+                Detail::CancelSignal cancel_;
 
                 /// @brief Guards error_ on the failure path.
                 mutable std::mutex error_mutex_;

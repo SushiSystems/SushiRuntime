@@ -34,7 +34,7 @@ The description of each node shape is in `detail/emit_*.hpp`.
 
 No header of this folder includes a header of the engine. The members that name an engine type
 are defined in `modules/surface/api/source/`: `recorder.cpp`, `plan_cache.cpp`,
-`region_composer.cpp` and `step_run.cpp`. `recorder_replay.hpp` is a private header of that
+`region_composer.cpp`, `step_run.cpp`, `layer_choice.cpp` and `layer_steps.cpp`. `recorder_replay.hpp` is a private header of that
 folder; its section below says so. The region boundary summary the composer reads is the internal
 module `region_boundary`.
 

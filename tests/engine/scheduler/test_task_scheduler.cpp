@@ -45,6 +45,7 @@
 #include <sycl/sycl.hpp>
 
 #include <SushiLog/log/log_level.hpp>
+#include <SushiRuntime/core/cancel_signal.hpp>
 #include <SushiRuntime/core/common.hpp>
 #include <SushiRuntime/core/seeded_executor.hpp>
 #include <SushiRuntime/core/error.hpp>
@@ -780,6 +781,22 @@ TEST(Small_TaskSchedulerCancel, LogsTheTasksASkippedRunLeftUnrun)
     EXPECT_EQ(ran.load(), 0) << "a cancelled run executes no task";
     EXPECT_EQ(count_lines(capture, SushiLog::LogLevel::Info, "scheduler", "5 tasks were skipped"), 1u)
         << "exactly one line names how many tasks the cancel left unrun";
+}
+
+/** @brief Tests that the scheduler's signal follows a request and a reset of the cancellation. */
+TEST(Small_TaskSchedulerCancel, TheCancelSignalFollowsARequestAndAReset)
+{
+    SteppedScheduler stepped;
+    const auto scheduler = stepped.make(1);
+    const SushiRuntime::Detail::CancelSignal& signal = scheduler->cancel_signal();
+    ASSERT_FALSE(signal.is_cancelled()) << "the control: a new scheduler is not cancelled";
+
+    scheduler->request_cancellation();
+    const bool after_request = signal.is_cancelled();
+    scheduler->reset_cancellation();
+
+    EXPECT_TRUE(after_request);
+    EXPECT_FALSE(signal.is_cancelled());
 }
 
 /** @brief Tests that a run nobody cancelled logs no skip line. */

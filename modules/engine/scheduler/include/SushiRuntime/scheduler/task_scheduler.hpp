@@ -56,6 +56,12 @@ namespace SushiRuntime
     class PlacementRules;
     class PartKernels;
 
+    /** @brief Declares the core types this header names only by reference. */
+    namespace Detail
+    {
+        class CancelSignal;
+    }
+
     /** @brief Declares the graph types this header names only by pointer or reference. */
     namespace Internal::Graph
     {
@@ -224,10 +230,10 @@ namespace SushiRuntime
                 void request_cancellation() noexcept;
 
                 /**
-                 * @brief Reports whether the active run has been cancelled.
-                 * @return True if request_cancellation() was called and not yet reset.
+                 * @brief Returns the signal request_cancellation() sets and reset_cancellation()
+                 *        clears; a reader pays one atomic load.
                  */
-                bool run_cancelled() const;
+                [[nodiscard]] const Detail::CancelSignal& cancel_signal() const noexcept;
 
                 /** @brief Clears the cancellation flag at the start of a fresh run. */
                 void reset_cancellation();

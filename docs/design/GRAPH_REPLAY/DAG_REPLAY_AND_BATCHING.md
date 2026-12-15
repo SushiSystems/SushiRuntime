@@ -72,9 +72,9 @@ penalties:
 
 ### 4. `RunBatch` bypasses Layer 1 and Layer 2
 
-`RunBatch::run_async()` (`modules/surface/api/source/step_run.cpp:540-663`) calls
-`engine.submit_sequence(sequence)` and stamps `report.layer = ExecutionLayer::Scheduler`
-(`step_run.cpp:638`). A multi-graph tick (`Head`, `Lean` repeated `S - 1` times, `Last`, `Tail`)
+`RunBatch::run_async()` (`submit_batch()` and `finish_batch()` in
+`modules/surface/api/source/step_run.cpp`) calls `engine.submit_sequence(sequence)` and stamps
+`report.layer = ExecutionLayer::Scheduler` (`finish_batch()`). A multi-graph tick (`Head`, `Lean` repeated `S - 1` times, `Last`, `Tail`)
 therefore faces a bad choice: issue four separate blocking `Graph::run()` waits on Layer 1, or
 pack them into `RunBatch` and lose Layer 1 and Layer 2 altogether.
 

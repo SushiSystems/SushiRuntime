@@ -9,6 +9,7 @@ sushiruntime_add_module(
     SOURCES
         advanced_controls.cpp
         assertion_logging.cpp
+        batch_steps.cpp
         bound_operands.cpp
         bound_pointers.cpp
         buffer.cpp
@@ -19,6 +20,8 @@ sushiruntime_add_module(
         host_write_watch.cpp
         interop.cpp
         late_window.cpp
+        layer_choice.cpp
+        layer_steps.cpp
         node_emitters.cpp
         partition_measure.cpp
         placement_scope.cpp

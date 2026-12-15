@@ -149,6 +149,7 @@ reversed range. All tests are deterministic.
 | `ClearingTheFailureResetsTheFailureAndTheAbort` | `clear_failure` resets the failure and the abort it caused. |
 | `CancellationAbortsWithoutAFailure` | `cancel` aborts the run and records no failure. |
 | `ClearingTheCancellationLiftsTheAbort` | `clear_cancellation` lifts the abort. |
+| `TheCancelSignalFollowsACancelAndItsClearing` | The signal `cancel_signal()` returns turns on at `cancel` and off at `clear_cancellation`. |
 
 ## test_recording_task_migrator.cpp
 
@@ -285,6 +286,7 @@ The scheduler is built over an empty device set, with no thread started. The lin
 | `Small_TaskScheduler.APinnedWorkerWhoseCoreHasNoNumaNodeIsLogged` | A pinned worker whose core the topology does not list is mapped to NUMA node 0 and a Debug line says so, one per worker the pool kept. |
 | `Small_TaskScheduler.AFloatingPoolLogsNoCoreMapLine` | A floating pool logs no such line; the test first asserts the sink saw the constructor's own line. |
 | `Small_TaskSchedulerCancel.LogsTheTasksASkippedRunLeftUnrun` | A cancelled run logs exactly one INFO naming the five tasks it skipped. |
+| `Small_TaskSchedulerCancel.TheCancelSignalFollowsARequestAndAReset` | The signal `cancel_signal()` returns turns on at `request_cancellation()` and off at `reset_cancellation()`. |
 | `Small_TaskSchedulerCancel.ARunNobodyCancelledLogsNoSkipLine` | A run nobody cancelled logs no skip line; the test first asserts the sink saw the pool's own line. |
 
 ## test_submit_release.cpp

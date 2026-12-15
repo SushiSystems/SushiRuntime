@@ -160,17 +160,17 @@ namespace SushiRuntime
 
         void HostExecutionEngine::cancel() noexcept
         {
-            cancelled_.store(true);
+            cancelled_.cancel();
         }
 
-        bool HostExecutionEngine::is_cancelled() const
+        const Detail::CancelSignal& HostExecutionEngine::cancel_signal() const noexcept
         {
-            return cancelled_.load();
+            return cancelled_;
         }
 
         void HostExecutionEngine::reset_cancellation()
         {
-            cancelled_.store(false);
+            cancelled_.clear();
         }
 
         ExecutionMetrics HostExecutionEngine::metrics() const
@@ -231,7 +231,7 @@ namespace SushiRuntime
                 return;
             }
 
-            const bool skipped = failed_.load() || cancelled_.load() ||
+            const bool skipped = failed_.load() || cancelled_.is_cancelled() ||
                                  (node.bindings_ && !node.bindings_->enabled.load());
             if (!skipped)
             {
@@ -257,7 +257,7 @@ namespace SushiRuntime
             // A successor is counted before its parent retires, so 0 means the step is finalized.
             if (outstanding_.fetch_sub(1) != 1 || !finished_.load() || !sequence_running_.load())
                 return;
-            if (failed_.load() || cancelled_.load() || !sequence_.advance())
+            if (failed_.load() || cancelled_.is_cancelled() || !sequence_.advance())
             {
                 sequence_running_.store(false);
                 return;

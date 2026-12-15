@@ -51,6 +51,12 @@ namespace SushiRuntime
 {
     class PlacementRules;
 
+    /** @brief Declares the core types this header names only by reference. */
+    namespace Detail
+    {
+        class CancelSignal;
+    }
+
     
     namespace Internal::Execution
     {
@@ -225,10 +231,10 @@ namespace SushiRuntime
             }
 
             /**
-             * @brief Reports whether the current/last run was cancelled.
-             * @return True between a cancel() and the next reset_cancellation().
+             * @brief Returns the signal cancel() sets and reset_cancellation() clears; a step loop
+             *        takes it once per run and reads it with one atomic load.
              */
-            virtual bool is_cancelled() const { return false; }
+            [[nodiscard]] virtual const Detail::CancelSignal& cancel_signal() const noexcept = 0;
 
             /**
              * @brief Clears cancellation state at the start of a fresh run.

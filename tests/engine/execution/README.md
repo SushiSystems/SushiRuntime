@@ -118,8 +118,8 @@ No test reads a clock. Where a run must still be in flight at the check, its hos
 
 ### `MinimalEngine`
 
-An engine that implements only the pure members: `execute()`, `submit()`, `complete()` and
-`shutdown()`. `Small_RunInProgress.TheInterfaceDefaultReportsNoRun` reads the interface's default
+An engine that implements only the pure members: `execute()`, `submit()`, `complete()`,
+`shutdown()` and `cancel_signal()`. `Small_RunInProgress.TheInterfaceDefaultReportsNoRun` reads the interface's default
 through it.
 
 ### `ABlockingRunIsInProgressUntilExecuteReturns`
@@ -144,7 +144,8 @@ A task that throws ends a blocking run and an asynchronous one. `execute()` and 
 module's `source/`. The cases check a diamond's order, one seed's replay of unordered nodes, that
 `submit()` runs nothing until `complete()`, a refused second submit, a throwing node that skips its
 successor, `Unsupported` for a command group with no host form, the host form run in its place, a
-cancel that skips the nodes not yet run, and a sequence of three plans of 1, 2 and 1 steps that is one
+cancel that skips the nodes not yet run, a cancel signal that turns on at `cancel()` and off at
+`reset_cancellation()`, and a sequence of three plans of 1, 2 and 1 steps that is one
 pending run: a `submit()` during it is refused, and one `complete()` leaves the labels `1, 2, 2, 3`.
 
 ### `HostEngineDeviceWindowTests`
