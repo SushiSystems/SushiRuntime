@@ -290,6 +290,8 @@ namespace SushiRuntime
                 SR_LOG_WARN(K_EXECUTION_LOG_CATEGORY,
                             "The replay cost probe failed on {}: {}; plans replayed on it are recorded on one lane.",
                             name, ran.error().message);
+#else
+            static_cast<void>(collector_);
 #endif
             probed_.push_back(probed);
             return probed.costs;
