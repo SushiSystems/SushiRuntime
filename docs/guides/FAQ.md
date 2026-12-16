@@ -46,7 +46,7 @@ sr test
 
 `hub install-cli` comes from SushiStack. Without it, `pipx install ./cli` installs the same
 package from this checkout. `sr build` makes a Debug build by default, and `--type` accepts
-`release`, `relwithdebinfo` and `asan`. `sr test` runs the small, medium and large tests by default, and
+`debug`, `release`, `relwithdebinfo`, `asan` and `tsan`. `sr test` runs the small, medium and large tests by default, and
 `--label` selects one size, `quarantined` or `package`; `sr bench` runs the benchmarks.
 [The CLI guide](CLI_GUIDE.md) lists every command and flag.
 
@@ -153,7 +153,8 @@ manual states today:
 - The distributed layer authenticates master and worker at the handshake and encrypts nothing.
   It is meant for a trusted LAN.
 - A distributed worker runs the tasks of a batch at the same time, on the devices their
-  dispatches name; tasks that share a buffer run in recording order.
+  dispatches name; tasks where one writes a buffer the other reads or writes run in recording
+  order.
 
 [Known issues](../backlog/README.md) lists the recorded defects that are not yet fixed,
 and §12 of [the distributed guide](DISTRIBUTED_GUIDE.md) lists that layer's limits.

@@ -27,8 +27,8 @@ sr test
 ```
 
 `pip install` also installs `sushicore`, the command-line layer `sr` shares with the other Sushi
-modules, from PyPI at the version `cli/pyproject.toml` pins. `sr setup` writes the paths of this
-machine to `cli/config.local.toml`, which git ignores.
+modules, from PyPI at or above the version `cli/pyproject.toml` requires. `sr setup` writes the
+paths of this machine to `cli/config.local.toml`, which git ignores.
 
 ## With SushiHub
 

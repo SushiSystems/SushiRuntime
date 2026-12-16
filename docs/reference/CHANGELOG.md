@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 2026-12-16 — docs: Corrected the manual against the code: the replay lanes, the chain's refusals, 21 profiler zones, the public modules and targets, the placement refusals and a worker's batch order (`docs/`).
 - 2026-12-16 — cli: Named the shard names that `sr test --filter` matches in its help, and documented `sr backlog`, `sr design`, `--lean`, `--build-dir` and `sr bench --distributed` (`cli.py`, `CLI_GUIDE.md`).
 - 2026-12-16 — benchmarks: Reran the comparison with contenders after the lane race, 182 rows and a second run; W3 replays in 22.6 and 56.1 us a step against raw CUDA Graph's 23.7 and 57.4 (`results/rtx_3080_ti_windows.csv`).
 - 2026-12-16 — design: Added GRAPH_REPLAY phase 20, verified phases 17 and 20 on the comparison's `run(steps)` rows, and named the host cost of a replayed `run(1)` step (B-239, `LANE_RACE.md`, `REPLAY_COST_MODEL.md`).

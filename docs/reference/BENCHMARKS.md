@@ -184,9 +184,10 @@ raw CUDA Graph's 23.7 and 57.4, Taskflow's 21.9 and 57.3 and Kokkos Graph's 24.0
 depends on two neighbours, so a graph that keeps every dependency runs the cells of a diagonal at
 once, 0.22 us per cell at 16 × 16. Phase 17's costed planner puts the plan on 4 or 5 lanes at
 8 × 8, as its probe varies by process, and on 8 at 16 × 16; the earlier comparison of 2026-12-16
-replayed those in 38.2 and 99.2 us. Phase 20 races that plan against every edge and one lane on
-the plan's first steps: the every-edge recording ran its fastest timed step in 30.5 and 70.3 us,
-the costed one in 45.6 and 107.3 and one lane in 79.7 and 297.4, so every edge replays the rest
+(`results/rtx_3080_ti_windows.csv` at commit `760653e5`) replayed those in 38.2 and 99.2 us.
+Phase 20 races that plan against every edge and one lane on the plan's first steps: the
+every-edge recording ran its fastest timed step in 30.5 and 70.3 us, the costed one in 45.6 and
+107.3 and one lane in 79.7 and 297.4, so every edge replays the rest
 ([LANE_RACE.md](../design/GRAPH_REPLAY/LANE_RACE.md)). In `run(1)` the replay matches raw CUDA
 Graph at 16 × 16, 62.7 against 62.8 us, and is 6% above it at 8 × 8, 29.1 against 27.5: the
 1.6 us is the per-run host cost W1 shows at N = 1. A CUDA stream runs the cells in order, and the
@@ -260,10 +261,10 @@ GB/s against the card's rated 912. The four graph runtimes sit between 232.8 us 
 239.3 us (SushiRuntime's replay), 2.8% apart, and the chain layer and the two CUDA streams between
 260.0 and 263.1 us, 1.2% apart. The replay's row matches the earlier comparison of 2026-12-16,
 240.0 us, while the contenders' graph rows came out 2.1 to 4.3% faster than in it with the same
-binaries; both spreads are inside the run-to-run noise of the method. The kernels
-differ: SushiRuntime's is compiled by clang's SYCL compiler and launched over a `sycl::range`, so
-the SYCL implementation picks its work-group size, while the contenders' comes from nvcc in
-256-thread blocks.
+binaries; both spreads are under the 4.9% that one graph row in ten moved between the two runs.
+The kernels differ: SushiRuntime's is compiled by clang's SYCL compiler and launched over a
+`sycl::range`, so the SYCL implementation picks its work-group size, as Kokkos picks its own; raw
+CUDA and Taskflow launch 256-thread blocks.
 
 ## Steps per launch and recording cost
 
@@ -336,5 +337,5 @@ sr bench
 Filtered graph and plan-cycle runs:
 
 ```bash
-sr bench --filter "*ChainDispatch*:*PlanCycle*:*FanOut*:*DynamicGraph*"
+sr bench --filter "*ChainDispatch*:*PlanCycle*:*DynamicGraph*"
 ```

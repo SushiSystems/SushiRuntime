@@ -88,12 +88,14 @@ links those instead, and sees only their headers and the headers of the modules 
 | Target | Module |
 | --- | --- |
 | `SushiRuntime::core` | Assertions, `Error`, `Result` and the shared value types |
+| `SushiRuntime::handle` | The identity of a buffer, state or image across devices and machines; header-only |
 | `SushiRuntime::log` | The front over SushiLog; links `SushiLog::SushiLog` |
 | `SushiRuntime::machine`, `SushiRuntime::region`, `SushiRuntime::report` | The machine, region and report types |
 | `SushiRuntime::interop`, `SushiRuntime::context` | The interop and context headers |
+| `SushiRuntime::placement` | The rules that say where a node runs, and the port that places a whole run |
 | `SushiRuntime::api` | The surface: the runtime, graphs and kernels |
 | `SushiRuntime::profiling` | The runtime's SushiProfiler source and `register_profiler_parts()`; present when the library was built with `SR_ENABLE_PROFILER`; links `SushiProfiler::SushiProfiler` |
-| `SushiRuntime::transport`, `SushiRuntime::cluster_load`, `SushiRuntime::distributed` | The distributed layer |
+| `SushiRuntime::transport`, `SushiRuntime::in_process_transport`, `SushiRuntime::worker_types`, `SushiRuntime::cluster_load`, `SushiRuntime::distributed` | The distributed layer; present when the library was built with `SR_ENABLE_DISTRIBUTED` |
 
 A module with compiled code links the shared library; a header-only one, such as `log`, does
 not. The installed package and the build tree export the same targets.

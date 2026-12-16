@@ -103,7 +103,7 @@ To build a program of your own inside this checkout, put the source file in
 `applications/examples/` and add one line to `applications/examples/CMakeLists.txt`:
 
 ```cmake
-sushiruntime_add_example(sr_quickstart             quickstart.cpp)
+sushiruntime_add_example(sr_quickstart DEVICE_SOURCES quickstart.cpp)
 ```
 
 Source: `applications/examples/CMakeLists.txt`
@@ -428,7 +428,7 @@ one rule. A library on top of the runtime records its operations this way;
 
 `name("...")` after a verb names the rule it recorded; the name appears in the timings of a
 profiled run. Every verb also takes a `NodeOptions` as its last argument, which holds a width, a
-name, an operation and up to eight parameters.
+name, an operation, an origin, up to eight parameters, a placement class and a placement key.
 
 ```cpp
         world.add(Extent{N}, In(px), InOut(alive),
@@ -547,7 +547,8 @@ names: `SR_LOG_LEVEL=warn,distributed=debug`. A record shows its project and mod
 ## 9. Reading a run
 
 A run returns a `RunReport`. `total_tasks_executed`, `cancelled` and `layer` are always filled, with the NUMA
-and distributed counts. The report holds no timing. Time reaches a program through the profiler, or through
+and distributed counts. The report measures no time: its one time field, `network_latency_wait_ms`, is
+reserved and always 0. Time reaches a program through the profiler, or through
 a `RunObserver` that the program adds to the runtime:
 
 ```cpp

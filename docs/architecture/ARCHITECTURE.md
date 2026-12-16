@@ -35,8 +35,8 @@ A module is public or internal.
   `SushiRuntime::Internal::<Module>`. The names of internal types on this page are for readers
   of the source.
 
-The table lists the modules a reader meets first; `modules/` holds all 58, each with its own
-README.
+The table lists the modules a reader meets first; `modules/` holds every module, each with
+its own README.
 
 | Tier | Module | Kind | Owns |
 | --- | --- | --- | --- |
@@ -147,20 +147,26 @@ device layers, or on the calling thread when its graph's run placement policy se
   the runtime ships no threshold
   ([RUN_PLACEMENT](../design/LAYERED_EXECUTION/RUN_PLACEMENT.md)).
 
-The engine classifies each plan. It refuses the chain for a plan that holds native host work, a
-node the offload coordinator acts on, a device value read at dispatch, a node with no USM
-region, a region the runtime did not allocate, or regions of two devices. `run_async()` uses the
+The engine classifies each plan. It refuses the chain for a plan that holds no node, has no
+complete topological order, or holds native host work, a node the offload coordinator acts on, a
+node the partitioner cut across devices, a device value read at dispatch, a node with no USM
+region, a region the runtime did not allocate, or regions of two devices. Two host nodes that no
+dependency orders keep the plan on the scheduler too, unless the caller opted in and their regions
+share no byte. `run_async()` uses the
 scheduler. A `DynamicGraph` does too, unless `allow_chain(true)` lets each composition classify its
 plan. Every graph of a runtime created with `RuntimeConfig::force_scheduler` uses the scheduler, and
 `RuntimeConfig::force_chain` keeps a replay on the chain. `RuntimeConfig::replay_lanes` sets how a
-replay records its plan: on the lanes a cost model picks from the device's measured costs, on one
-lane, or with every dependency as an edge. With `RuntimeConfig::submit_funnel` the
+replay records a plan wider than one node. `Costed`, the default, records the lanes a cost model
+picks from the device's measured costs, every dependency as an edge, and one lane, times each on
+the plan's first steps and keeps the fastest; `Single` records one lane and `EveryEdge` every
+dependency as an edge. With `RuntimeConfig::submit_funnel` the
 scheduler submits through one thread per device.
 [The execution README](../../modules/engine/execution/README.md) has the classification and the
 order of a run; [the scheduler README](../../modules/engine/scheduler/README.md) has the pool.
 
-A runtime records no timing of its own in the report. The runtime writes its stages as zones, its
-workers' time as values and its task and byte counts as counters into a SushiProfiler record, and a
+A runtime measures no time in the report: its one time field, `network_latency_wait_ms`, is
+reserved and always 0. The runtime writes its stages as zones, its workers' time as values and its
+task and byte counts as counters into a SushiProfiler record, and a
 program that adds a `RunObserver` with `Runtime::add_run_observer()` receives the device time of each
 dispatch. While an observer is added, the runtime's plans dispatch on queues that record timestamps.
 [The profiling guide](../guides/PROFILING_GUIDE.md) describes both paths.
@@ -239,7 +245,7 @@ flags to these options.
 | `SR_ENABLE_PROFILER` | `ON` | Builds the `profiling` module and compiles the zones in; with it `OFF` the macros expand to nothing and the library builds without SushiProfiler |
 | `SR_PROFILE_LEVEL` | `2` | The deepest zone level compiled in: 0 none, 1 stages, 2 fine zones, 3 per-element zones |
 | `SR_BUILD_TESTS` | `OFF` | Builds the test programs; `sr build` turns it on and `--no-test` leaves it off |
-| `SR_BUILD_BENCHMARKS` | `ON` | Builds the stress and performance programs; read only with `SR_BUILD_TESTS` |
+| `SR_BUILD_BENCHMARKS` | `ON` | Builds each module's `sr_<module>_benchmarks` with `SR_BUILD_TESTS`, and `applications/benchmarks` at top level |
 | `SR_BUILD_EXAMPLES` | `ON` at top level | Builds `applications/examples`; off when a parent project adds the tree |
 | `SR_INSTALL` | `ON` | Adds the install rules and the package files |
 | `SR_DETERMINISTIC_FP` | `ON` | Forbids fast-math and FMA contraction in the library and in every consumer target |
@@ -311,12 +317,12 @@ result.
 ## 9. Directory map
 
 ```
-modules/<tier>/<module>/   README.md, CMakeLists.txt, include/SushiRuntime/<module>/,
-                           source/, tests/
+modules/<tier>/<module>/   README.md, CMakeLists.txt, include/SushiRuntime/<module>/, source/
 cmake/                     Build functions; SushiRuntimeTiers.cmake states the tier order and
                            the edges allowed inside a tier
-tests/                     Tests that cross modules: unit/, integration/, regression/,
-                           allocation/, benchmark/, package/
+tests/                     tests/<tier>/<module>/ mirrors modules/; applications/ tests the
+                           examples and benchmarks, support/ holds shared fixtures, package/
+                           the consumer of the installed package
 applications/examples/     Example programs on the public API
 cli/                       The sr command line interface
 tools/                     Checkers; see tools/README.md

@@ -17,7 +17,8 @@ worker 1 "node-b" 192.168.1.11:50312 lost: closed by the peer; 1 tasks returned 
 ```
 
 The cause is one of `closed by the peer`, `closed by this master`, `read or write failed`,
-`write stalled`, `malformed frame` or `a frame handler failed`, followed by the OS reason in
+`write stalled`, `not a SushiRuntime frame`, `protocol version mismatch`, `malformed frame` or
+`a frame handler failed`, followed by the OS reason in
 brackets when there is one. The returned tasks go to another worker or run on the master.
 `peers_lost` rises by one and `redispatched` by the number of tasks.
 
@@ -120,7 +121,7 @@ Something that is not a SushiRuntime program at all, such as a port scanner, is 
 The worker logs the failure and keeps serving:
 
 ```
-task 42: the kernel of operation <id> threw: <what()>; reported as kernel failed
+task 42: the kernel of operation <id> did not finish: <reason>; reported as kernel failed
 ```
 
 The master resubmits the task and `redispatched` rises. The same happens when an output does not

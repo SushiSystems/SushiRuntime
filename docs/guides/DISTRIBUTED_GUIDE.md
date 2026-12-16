@@ -297,8 +297,9 @@ Put the ids and the kernels in one header that both programs include, as
 `applications/examples/distributed_kernels.hpp` does.
 
 A kernel may throw. The worker catches the exception, reports the task as failed and keeps
-running, and the master resubmits the task. A worker runs the tasks of a batch at the same time, each on the device its dispatch names,
-except tasks that share a buffer, which run in recording order.
+running, and the master resubmits the task. A worker runs the tasks of a batch at the same time,
+each on the device its dispatch names, except tasks where one writes a buffer the other reads or
+writes, which run in recording order.
 
 ### Adding the task on the master
 
@@ -389,7 +390,8 @@ Source: `tests/extension/distributed/test_distributed.cpp`
 
 To write your own, implement `OffloadPolicy::pick_worker` and return the `worker_id` of one of
 the workers you were offered, or nothing to run the task locally. The call runs on a pool thread
-under a lock of the master, so return quickly and call nothing of the `Cluster` from it.
+while the master's worker directory is locked, so every other dispatch's choice of a worker waits
+for it; call nothing of the `Cluster` from it.
 
 A task is offered to workers at most twice in one run. After the second attempt comes back, it
 runs on the master.
@@ -427,8 +429,9 @@ A `WorkerSnapshot` holds the worker's `id`, `name` and `endpoint`, the `facts` o
 `rtt_micros` of its last ping, the `free_mem` of its last pong, the `queue_depth` and
 `cache_bytes` of its last heartbeat, and `ms_since_last_frame`.
 
-In a healthy run `completed_remote` follows `offloaded` and the reap counters stay at 0.
-`declined` above 0 with a worker connected usually means tasks under the 64 KiB threshold.
+When every offloaded task comes back, `completed_remote` follows `offloaded` and the reap
+counters stay at 0. `declined` counts the offloadable dispatches the master ran itself, such as
+tasks under the policy's 64 KiB threshold.
 `tasks_reaped_unacknowledged` or `tasks_reaped_lost_result` above 0 means frames went missing
 between the two machines.
 
@@ -458,7 +461,7 @@ every worker from one commit; `--version` on a worker prints the version it spea
 | Frame size | A frame's payload is at most 1 MiB. A buffer of any size crosses, because it travels in chunks; a task's dispatch, with its list of buffer handles, must fit in one frame |
 | Chunk size | `chunk_bytes` is 256 KiB by default and must lie between 4096 and 1048512 (1 MiB less 64). The master chooses it and tells each worker in `WELCOME` |
 | Queues | A peer's control queue holds 4096 frames; a dispatch that finds it full runs on the master and counts in `send_queue_full`. A worker holds at most `--max-jobs` waiting tasks |
-| Tasks of a batch run together | Tasks that share a buffer run in recording order; at most `min(batch size, worker threads)` kernels are in flight |
+| Tasks of a batch run together | Tasks where one writes a buffer the other reads or writes run in recording order; the others run at the same time |
 | Two attempts | A task is offered to workers at most twice per run |
 | One master | The master does not fail over, and nothing about a cluster survives its process |
 | Workers present at compile | A graph compiled before a worker registered does not use that worker for an operation no earlier worker had |

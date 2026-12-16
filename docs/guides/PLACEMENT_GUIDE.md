@@ -62,8 +62,10 @@ file. It has a match, a target and a policy:
 
 `PlacementRules::add()` checks each rule and refuses a malformed one with
 `ErrorCode::InvalidArgument` naming the rule: one with no match, an empty segment, a `*` other
-than a trailing `.*`, a target with no machine and no device, two machine or two device fields (index, key, kind and memory count as device fields), or
-a bound or deadline that is not positive.
+than a trailing `.*`, a target with no machine and no device, two machine or two device fields
+(index, key, kind and memory count as device fields), a machine label whose key is empty or holds
+`=`, or a bound or deadline that is not positive or is above 24 hours
+(`PlacementRules::K_MAX_DURATION`).
 
 ```cpp
         PlacementRule rule = pinned_rule();
@@ -87,9 +89,9 @@ buffer lands on the device its rule names: the device of that index, the device 
 the first with at least that much memory. A key names the same card whatever order the devices are
 listed in; `Runtime::device_key()` gives the key of a device and `Runtime::device_index()` the
 position a key holds in this run. A rule whose machine part names another machine makes
-the target absent here. When the target is absent, `Local` gives device 0, `Fail` returns
-`ErrorCode::InvalidArgument` naming the rule and the device, and `Wait` gives device 0 after its
-bound, since a local device never appears during a run.
+the target absent here. When the target is absent, `Local` and `Wait` place the node at once as
+they would with no rule, since a local device never appears during a run, and `Fail` returns
+`ErrorCode::InvalidArgument` naming the rule and the device.
 
 A node may state its own device; it wins over the device that owns its memory when the two share a
 SYCL context. When they do not, a `FixedToHome` node is refused, and a `Rebindable` node (a

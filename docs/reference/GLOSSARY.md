@@ -7,7 +7,7 @@ The words this repository's documents use. A term defined in code names the head
 | Word | Meaning |
 | --- | --- |
 | Fluent API | The public surface under `modules/surface/api/include/SushiRuntime/api/`: `Runtime`, `Buffer`, `State`, `Graph`, `DynamicGraph`. A consumer includes it through `<SushiRuntime/sushiruntime.hpp>` |
-| Public module | A module whose headers are installed and whose names are in `SushiRuntime`: `core`, `report`, `region`, `log`, `machine`, `interop`, `api`, and `distributed` when it is built |
+| Public module | A module whose headers are installed and whose names are in `SushiRuntime`: `core`, `handle`, `log`, `machine`, `placement`, `region`, `report`, `interop`, `context` and `api`; `profiling` when the library is built with `SR_ENABLE_PROFILER`; and `transport`, `in_process_transport`, `worker_types`, `cluster_load` and `distributed` when it is built with `SR_ENABLE_DISTRIBUTED` |
 | Internal module | A module marked `INTERNAL`: its headers are not installed and its names are in `SushiRuntime::Internal::<Module>` |
 | Rule | What one recording verb adds to a graph: one node, or the nodes an extension records together |
 | Refusal | The `Error` a recorder keeps when it refuses a recording; `refusal()` reads it and the next run returns it |
@@ -34,6 +34,7 @@ The words this repository's documents use. A term defined in code names the head
 | Registration index | The number a task takes when it is added; the nodes of one `Recorder::rule()` scope share it. `NodeEventRecord::node_index` is numbered by it |
 | Node event record | `NodeEventRecord`: the submit, start and end times of one dispatch, with its device and submitting thread, collected while the runtime has an observer |
 | Clock pairing | `ClockPairing`: an event-clock reading of a device and its steady-clock time, at the middle of the offset bounds the run's dispatches give, with half their width as its uncertainty; one per device (`DeviceClock`), since two devices may not share an event clock |
+| Replay lane | A run of a replayed plan's nodes recorded one after another, so their order needs no edge; edges are recorded only between lanes. `RuntimeConfig::replay_lanes` chooses how a plan is spread over lanes |
 | Run observer | `RunObserver`: what `Runtime::add_run_observer()` adds; it receives a `RunObservation` for every finished run. While one is added, every run is timed; no plan is rebuilt when it is added or removed |
 | Node table | `NodeTable`: one row per registration index of a plan, with the node's name, operation, optional cost and host-native flag; the plan builds it once |
 | Graph id, graph label | `Graph::id()` is a process-wide identity, 0 after a move; `Graph::set_label()` names the graph for a profile. A plan copies both into its node table and a `RunObservation` carries the id |
