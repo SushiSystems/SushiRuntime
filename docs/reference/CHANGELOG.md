@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.9.0 — 2026-12-16
+
 - 2026-12-16 — cmake: Made the package config find SushiProfiler, so find_package(SushiRuntime) works on a package built with the profiler (B-250).
 - 2026-12-16 — docs: Corrected the manual against the code: the replay lanes, the chain's refusals, 21 profiler zones, the public modules and targets, the placement refusals and a worker's batch order (`docs/`).
 - 2026-12-16 — cli: Named the shard names that the filter of sr test matches in its help (`cli.py`).
@@ -33,26 +35,3 @@
 - 2026-12-15 — design: Recorded the owner's rulings 5 to 9 on replay cost, the comparison's contenders kept in the repository (B-227).
 - 2026-12-15 — design: Added GRAPH_REPLAY phases 15 to 19, a cost model of replay fitted to the Windows comparison table, and marked that table's rows as never run on layer 2 (`REPLAY_COST_MODEL.md`, `BENCHMARKS.md`).
 - 2026-12-15 — dependencies: Moved the exact sushicore 0.25.4 pin to `.github/constraints.txt`, read through `PIP_CONSTRAINT`; `cli/pyproject.toml` keeps the lower bound the pin checker requires.
-
-## v0.8.1 — 2026-12-15
-
-- 2026-12-15 — tooling: Required sushicore 0.25.4, whose unlinked checker leaves Unity projects out (`cli/pyproject.toml`, `tools/settings.py`).
-- 2026-12-15 — tooling: Required sushicore 0.25.3, which reads binary Unity references and FindAssets type filters (`cli/pyproject.toml`, `tools/settings.py`).
-- 2026-12-15 — design: Marked PLAN_BUILD_COST phase 7, the single-device fast path, and GRAPH_REPLAY phase 14, the host-only event guard, built.
-- 2026-12-15 — tooling: Dropped the _ENV_OVERRIDES known finding, which sushicore 0.25.2 no longer reports (B-225).
-- 2026-12-15 — tooling: Required sushicore 0.25.2, whose unlinked checker keeps each stack's rules in its adapters (`cli/pyproject.toml`, `tools/settings.py`).
-- 2026-12-14 — tooling: Required sushicore 0.25.1, whose unlinked checker no longer reports vendored, harness, route and excused files (`cli/pyproject.toml`, `tools/settings.py`).
-- 2026-12-14 — api: Added `RunBatch`, which starts several graphs in list order as one pending run and returns a `BatchRunHandle` with one wait (`run_batch.hpp`).
-- 2026-12-14 — execution: Added `submit_sequence`, which runs a list of plans as one pending run on the host and scheduler engines (`execution_engine.hpp`).
-- 2026-12-14 — execution: Fixed a profiled chain logging UnreadableEvent for a host-only task; the task now records a host span (`chain_run.cpp`).
-- 2026-12-14 — graph: Made a graph whose nodes all sit on one device skip placement and coherence planning (`single_device_check.hpp`).
-- 2026-12-14 — api: Made a plan reuse keep its chain classification and registrations when no offload coordinator is installed (`plan_cache.cpp`).
-- 2026-12-14 — scheduler: Added `set_drain_call`, which the scheduler calls when the last task of a run retires (`task_scheduler.hpp`).
-- 2026-12-14 — handle: Made a `std::byte`, `unsigned char` or `char` view read any buffer as its bytes at any offset (`bound_operands.hpp`).
-- 2026-12-14 — cli: Stopped cleaning the build tree when a package digest changes; sushicore's package mirror keeps unchanged files' times (`library_packages.py`).
-- 2026-12-14 — tooling: Required sushicore 0.25.0, whose unlinked checker now runs in `check` (`cli/pyproject.toml`, `tools/settings.py`).
-- 2026-12-10 — tooling: Required sushicore 0.24.0, which removes the pre-commit hook (`cli/pyproject.toml`, `tools/settings.py`).
-- 2026-12-10 — ci: Removed the job that built SushiBLAS against each commit (`.github/workflows/ci.yml`).
-- 2026-12-10 — tools: Removed the pre-commit hook; the checkers run through `python -m sushicore.tools check .` and CI, and the commit-msg hook stays (`tools/hooks/`).
-- 2026-12-10 — docs: Rewrote the retired phase codes (BB-n, WP-n, H9, P3, R9) in READMEs, test comments and backlog rows to the integer phases of their design topics (`docs/design/README.md`).
-- 2026-12-10 — tooling: Dropped the `Backlog:` commit line, set the tooling minimum to sushicore 0.23.0 and gave the six design topics six sections (`tools/settings.py`).
