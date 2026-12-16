@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 2026-12-16 — benchmarks: Reran the comparison with contenders after the lane race, 182 rows and a second run; W3 replays in 22.6 and 56.1 us a step against raw CUDA Graph's 23.7 and 57.4 (`results/rtx_3080_ti_windows.csv`).
 - 2026-12-16 — design: Added GRAPH_REPLAY phase 20, verified phases 17 and 20 on the comparison's `run(steps)` rows, and named the host cost of a replayed `run(1)` step (B-239, `LANE_RACE.md`, `REPLAY_COST_MODEL.md`).
 - 2026-12-16 — observability: Added `ProfilingLedger::read()`, which appends a run's records and leaves the next run's row sizes alone; the lane planner reads its node costs with it (`profiling_ledger.hpp`).
 - 2026-12-16 — execution: Raced a wide replayed plan's costed, every-edge and one-lane recordings on its first steps and kept the fastest; W3 at 16 × 16 went from 99.2 to 56.1 us a step (B-240, `raced_steps.hpp`).
