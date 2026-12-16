@@ -97,6 +97,12 @@ demand if that was larger. An overflowing row therefore grows on the very next c
 registration_index gets a row big enough for every node behind it. It also sizes the offset bounds
 to the device count, widens them again and clears the drop counts.
 
+### collect and read
+
+collect() notes each row's demand for the next reserve() and then appends the run's records, as
+read() does. read() is const: the lane planner of a replayed plan reads the costs of the plan's last
+run with it, and the next run's rows stay as the run's own collect() leaves them.
+
 ## Tests
 
 `tests/platform/observability/` builds `sr_observability_test_objects`, linked into `sr_platform_tests`.

@@ -138,7 +138,7 @@ namespace SushiRuntime
                 const std::vector<Node*>& order = graph.chain.order;
                 const WaveNodeCosts waves(widths_of(order), costs->node_ns, resident_items(queue.get_device()));
                 std::vector<NodeEventRecord> records;
-                graph.profiling_ledger.collect(records);
+                graph.profiling_ledger.read(records);
                 const LedgerNodeCosts measured(records, registrations_of(order), waves);
                 return CostedLanePlanner(*costs, measured).plan(dag);
             }

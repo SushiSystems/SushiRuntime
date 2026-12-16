@@ -109,6 +109,8 @@ counted as `FullRow` and not stored, the first drop names its node, and nothing 
 | `AClockDriftingAcrossALongRunStaysInsideTheStatedUncertainty` | A clock drifting 33.5 ppm over a run of one minute crosses the dispatches' bounds, and the drift allowance keeps every span inside the uncertainty. |
 | `Small_ProfilingLedgerDrift.ALaterRunOfADriftingClockStaysInsideItsWindow` | Rows 1, 5 and 10 minutes after a first run on a clock drifting 33.5 ppm: every span of the later run stays inside its uncertainty and its submit-to-reap window. |
 | `TheNextReserveSizesARowToTheDemand` | The run after an overflow sizes the row to the demand and loses nothing. |
+| `AReadAppendsWhatACollectWould` | `read()` appends every record of the run in node order, as `collect()` does. |
+| `AReadLeavesTheNextReserveAsItWas` | After an overflow, a `read()` leaves the next reserve at the old row size, so only `collect()` grows a row. |
 | `CountsARecordForANodePastTheRows` | A record for a node past the ledger is counted under its own cause. |
 | `NoteDropCountsEachCauseApart` | The other drop causes are counted by note_drop(), each under its own count, and the total is their sum. |
 | `TheFirstDropNamesItsNode` | The first drop names its node. |

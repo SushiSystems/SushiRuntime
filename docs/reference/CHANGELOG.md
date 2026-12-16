@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 2026-12-16 — observability: Added `ProfilingLedger::read()`, which appends a run's records and leaves the next run's row sizes alone; the lane planner reads its node costs with it (`profiling_ledger.hpp`).
 - 2026-12-16 — benchmarks: Reran the comparison with contenders, 182 rows and a second run for the spread; W3 at 16 × 16 replays in 99.2 us against raw CUDA Graph's 57.8 (`results/rtx_3080_ti_windows.csv`).
 - 2026-12-16 — design: Verified GRAPH_REPLAY phases 9 and 19 and marked phase 17 built, its 5% on W3 not met (B-240, `GRAPH_REPLAY/README.md`, `REPLAY_COST_MODEL.md`).
 - 2026-12-16 — design: Measured parking idle scheduler workers against the 100 us sleep: the park lost on 22 of 24 layer-0 rows, a median of 1.73 times, and the sleep stays (B-226, `REPLAY_COST_MODEL.md`).

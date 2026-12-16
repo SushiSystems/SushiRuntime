@@ -87,6 +87,17 @@ namespace
         return records;
     }
 
+    /** @brief Returns the node and invocation of each record read() appends from @p ledger. */
+    std::vector<Identity> read_identities(const ProfilingLedger& ledger)
+    {
+        std::vector<NodeEventRecord> records;
+        ledger.read(records);
+        std::vector<Identity> identities;
+        for (const NodeEventRecord& record : records)
+            identities.emplace_back(record.node_index, record.invocation);
+        return identities;
+    }
+
     /**
      * @brief Records @p count dispatches of node @p node, invocation 0 up.
      * @return How many of them the ledger stored.
@@ -595,6 +606,32 @@ TEST(Small_ProfilingLedger, TheNextReserveSizesARowToTheDemand)
     EXPECT_FALSE(ledger.drops().any()) << "a reserve starts the counts again";
     EXPECT_EQ(record_many(ledger, 0, 5), 5u);
     EXPECT_EQ(collected(ledger).size(), 5u);
+}
+
+/** @brief Tests that read() appends the records collect() would, in the same order. */
+TEST(Small_ProfilingLedger, AReadAppendsWhatACollectWould)
+{
+    ProfilingLedger ledger;
+    ledger.reserve({1, 1}, 3, 1);
+    static_cast<void>(record_many(ledger, 1, 2));
+    static_cast<void>(record_many(ledger, 0, 3));
+
+    const std::vector<Identity> identities = read_identities(ledger);
+
+    EXPECT_EQ(identities, (std::vector<Identity>{{0, 0}, {0, 1}, {0, 2}, {1, 0}, {1, 1}}));
+}
+
+/** @brief Tests that a read after an overflow leaves the next reserve's row at its old size. */
+TEST(Small_ProfilingLedger, AReadLeavesTheNextReserveAsItWas)
+{
+    ProfilingLedger ledger;
+    ledger.reserve({1}, 2, 1);
+    static_cast<void>(record_many(ledger, 0, 5));
+    static_cast<void>(read_identities(ledger));
+
+    ledger.reserve({1}, 2, 1);
+
+    EXPECT_EQ(record_many(ledger, 0, 5), 2u) << "only collect() sizes the next run's rows to the demand";
 }
 
 /** @brief Tests that a record for a node past the ledger is counted under its own cause. */

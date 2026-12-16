@@ -234,9 +234,19 @@ namespace SushiRuntime
             void collect(std::vector<NodeEventRecord>& out) noexcept
             {
                 for (std::size_t n = 0; n < node_count_; ++n)
+                    row_high_water_[n] = cursors_[n].load(std::memory_order_relaxed);
+                read(out);
+            }
+
+            /**
+             * @brief Appends every slot a node used in the last run, in node order, to @p out,
+             *        as collect() does, and leaves the size of the next reserve() as it was.
+             */
+            void read(std::vector<NodeEventRecord>& out) const noexcept
+            {
+                for (std::size_t n = 0; n < node_count_; ++n)
                 {
                     const std::uint32_t demand = cursors_[n].load(std::memory_order_relaxed);
-                    row_high_water_[n] = demand;
                     const std::uint32_t used = std::min(demand, row_capacity_[n]);
                     const std::size_t base = row_offset_[n];
                     for (std::uint32_t i = 0; i < used; ++i)
