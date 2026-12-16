@@ -19,6 +19,11 @@ include(CMakeFindDependencyMacro)
 # The public log headers include SushiLog, and the library links it.
 find_dependency(SushiLog CONFIG)
 
+# The public profiling headers include SushiProfiler when the library was built with it.
+if("@SR_ENABLE_PROFILER@")
+    find_dependency(SushiProfiler CONFIG)
+endif()
+
 # The package does not provide a SYCL compiler. The runtime's kernels are header templates a
 # consumer instantiates in its own translation units, so the consumer's compiler is a SYCL
 # compiler it configured itself. This file states which toolchain the library was built for

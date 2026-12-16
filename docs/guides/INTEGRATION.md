@@ -141,6 +141,9 @@ You supply:
   `find_package(IntelSYCL)` for those two, and defines an empty target and command for
   `intel-llvm`. The compiler itself is yours to configure.
 - **C++17 or later.**
+- **SushiLog's package, and SushiProfiler's when the library was built with `SR_ENABLE_PROFILER`.**
+  The package calls `find_dependency()` for each, so add their prefixes to `CMAKE_PREFIX_PATH`
+  or set `SushiLog_DIR` and `SushiProfiler_DIR`.
 - **The shared library on the loader path at run time**, with what your SYCL implementation
   needs beside it.
 
