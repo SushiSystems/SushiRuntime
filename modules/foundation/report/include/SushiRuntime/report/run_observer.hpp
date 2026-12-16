@@ -74,7 +74,7 @@ namespace SushiRuntime
              * @brief Receives the capture of one finished run, on the thread that learned the run finished.
              *
              * Called once per run while the observer is added, after the run finished without a
-             * fault, with no records for a run of a plan built before the observer was added. Must not
+             * fault, with no records for a run already armed when the observer was added. Must not
              * throw, must not start a run and must not add or remove an observer.
              */
             virtual void on_run(const RunObservation& observation) noexcept = 0;
