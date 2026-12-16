@@ -60,6 +60,7 @@ both files use the same `[tool.<platform>]` sections.
 | --- | --- |
 | `sr toolchain` | Chooses the SYCL toolchain: `intel-llvm`, `adaptivecpp` or `oneapi` |
 | `sr build`, `test`, `run`, `bench`, `clean`, `docs` | Build, test, run and document the C++ project |
+| `sr backlog`, `design` | Read and change the backlog in `docs/backlog/` and the design topics in `docs/design/` |
 | `sr package` | Installs the built tree to a prefix and archives it with CPack |
 | `sr container` | Builds and runs the development container |
 | `sr config` | Prints the resolved configuration |
@@ -107,6 +108,8 @@ sr build --distributed    # also compile the distributed module
 sr build --no-test        # skip the test programs (SR_BUILD_TESTS=OFF)
 sr build --jobs 8         # compile with eight parallel jobs
 sr build --report         # print the time and peak memory of each kind of build edge
+sr build --lean           # no tests, examples or benchmarks, as a package build of the runtime
+sr build --build-dir build/mine  # build in this tree, below the checkout, not the type's tree
 sr build --force          # fall back to clang++/clang when the selected toolchain's
                           # compiler is missing
 ```
@@ -174,8 +177,8 @@ sr test --label package          # install to a prefix, then build and run a con
 The `package` label checks the installed package from outside. It installs the built tree to a
 prefix, then configures, compiles and runs `tests/package/` against that prefix with nothing
 else on the path. A missing export, a leaked private flag or a header the install rule forgot
-fails there. It is slower than the sized tests because it configures and compiles a second
-CMake project.
+fails there. It configures and compiles a second CMake project, and a run takes about 20 s on
+the test bed.
 
 ```bash
 sr test --filter 'sr_engine_tests.scheduler'     # only tests whose shard name matches the regex
@@ -188,8 +191,8 @@ sr test --jobs 3                                 # run at most 3 tests at once
 ```
 
 `--filter` (`-f`) is a `ctest -R` regex matched against the shard names `<program>.<module>.<size>_shard_<i>of<N>`; `tests/README.md` describes the shards. `--repeat` (`-r`)
-uses CTest's `--repeat until-fail`. `--jobs` (`-j`) is passed to ctest as `--parallel`; left out,
-ctest decides and `CTEST_PARALLEL_LEVEL` holds.
+uses CTest's `--repeat until-fail`. `--jobs` (`-j`) sets how many tests run at once and is passed
+to ctest as `--parallel`; left out, the command runs one per core, lowered to fit the free memory.
 
 For a GoogleTest option CTest does not expose, run the program with `sr run` and pass the
 option after `--`.
@@ -203,6 +206,7 @@ measures and is not a test, so CTest does not register these programs.
 ```bash
 sr bench                         # every benchmark program
 sr bench --filter 'Benchmark_Steal*'  # passed to each program as --gtest_filter
+sr bench --distributed           # run against a build with the distributed layer
 ```
 
 `sr bench <scenario>` runs a scenario benchmark of `applications/benchmarks/` from the same tree

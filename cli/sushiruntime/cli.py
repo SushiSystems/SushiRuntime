@@ -179,7 +179,7 @@ def test(
         False, "--distributed", help="Run against a distributed-enabled build."),
     filter: Optional[str] = typer.Option(
         None, "--filter", "-f",
-        help="ctest -R regex over 'Suite.Case' test names."),
+        help="ctest -R regex over the shard names <program>.<module>.<size>_shard_<i>of<N>."),
     module: Optional[str] = typer.Option(
         None, "--module", "-m",
         help="Run the tests of one module (its folder name); replaces --label."),
