@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 2026-12-16 — cmake: Made the package config find SushiProfiler, so find_package(SushiRuntime) works on a package built with the profiler (B-250).
 - 2026-12-16 — docs: Corrected the manual against the code: the replay lanes, the chain's refusals, 21 profiler zones, the public modules and targets, the placement refusals and a worker's batch order (`docs/`).
 - 2026-12-16 — cli: Named the shard names that the filter of sr test matches in its help (`cli.py`).
 - 2026-12-16 — benchmarks: Reran the comparison with contenders after the lane race, 182 rows and a second run; W3 replays in 22.6 and 56.1 us a step against raw CUDA Graph's 23.7 and 57.4 (`results/rtx_3080_ti_windows.csv`).
