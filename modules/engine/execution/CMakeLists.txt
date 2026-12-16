@@ -17,11 +17,14 @@ sushiruntime_add_module(
         host_execution_engine.cpp
         host_step_plan.cpp
         host_step_run.cpp
+        lane_candidates.cpp
         lane_plan.cpp
+        lane_race.cpp
         launch_budget.cpp
         ledger_node_costs.cpp
         probed_replay_costs.cpp
         queue_recorded_chain.cpp
+        raced_steps.cpp
         recorded_captures.cpp
         replay_executable.cpp
         scheduler_execution_engine.cpp

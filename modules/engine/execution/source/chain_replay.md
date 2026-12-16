@@ -44,8 +44,10 @@ own.
 so it captures nothing another thread submits. Each node is added with
 `property::node::depends_on` naming the nodes the lane plan keeps as its sources
 ([the lane planning page](lane_planning.md)); `make_edge` is not called, since it checks for a cycle
-at every edge. The `chain.lanes` zone covers the planning, `chain.record` the adding and
-`chain.finalize` the finalize. A `LateWindow` node is added while its `LateBindings::replay_words`
+at every edge. Under `ReplayLanes::Costed` a plan wider than one node is recorded once for each
+lane candidate and raced as `RacedSteps` ([the lane planning page](lane_planning.md)); the first
+candidate is recorded here, the others at their first turn. The `chain.lanes` zone covers the
+planning, `chain.record` the adding and `chain.finalize` the finalize. A `LateWindow` node is added while its `LateBindings::replay_words`
 points at its three words in one host-USM block, and the pointer is cleared after it, so layer 1
 never lowers the node to the recorded form.
 

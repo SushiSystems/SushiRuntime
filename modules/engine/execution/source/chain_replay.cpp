@@ -31,9 +31,7 @@
 #include <SushiRuntime/execution/chain_replay.hpp>
 
 #include <cstddef>
-#include <cstdint>
 #include <memory>
-#include <optional>
 #include <utility>
 #include <vector>
 
@@ -48,26 +46,19 @@
 #include <SushiRuntime/graph/refreshable_steps.hpp>
 #include <SushiRuntime/graph/replay_recordings.hpp>
 #include <SushiRuntime/log/logger.hpp>
-#include <SushiRuntime/machine/replay_lanes.hpp>
-#include <SushiRuntime/observability/profiling_ledger.hpp>
 #include <SushiRuntime/profile/profile.hpp>
-#include <SushiRuntime/report/node_event_record.hpp>
 #include <SushiRuntime/sycl/error_translation.hpp>
 #include <SushiRuntime/task/node.hpp>
 #include <SushiRuntime/task/submit_form.hpp>
-#include <SushiRuntime/execution/chain_dag.hpp>
-#include <SushiRuntime/execution/costed_lane_planner.hpp>
-#include <SushiRuntime/execution/every_edge_planner.hpp>
+#include <SushiRuntime/execution/execution_engine.hpp>
 #include <SushiRuntime/execution/execution_log_category.hpp>
 #include <SushiRuntime/execution/launch_budget.hpp>
 #include <SushiRuntime/execution/lane_plan.hpp>
-#include <SushiRuntime/execution/ledger_node_costs.hpp>
-#include <SushiRuntime/execution/replay_cost_source.hpp>
+#include <SushiRuntime/execution/raced_steps.hpp>
 #include <SushiRuntime/execution/runtime_context.hpp>
-#include <SushiRuntime/execution/single_lane_planner.hpp>
-#include <SushiRuntime/execution/wave_node_costs.hpp>
 
 #include "explicit_recorded_graph.hpp"
+#include "lane_candidates.hpp"
 #include "queue_recorded_chain.hpp"
 #include "sycl_graph.hpp"
 
@@ -97,79 +88,6 @@ namespace SushiRuntime
                 return false;
             }
 
-            /** @brief Returns the work-items @p device holds at once: its compute units times a work-group. */
-            std::uint64_t resident_items(const sycl::device& device)
-            {
-                const std::uint64_t units = device.get_info<sycl::info::device::max_compute_units>();
-                const std::uint64_t group = device.get_info<sycl::info::device::max_work_group_size>();
-                return units * group;
-            }
-
-            /** @brief Returns each node's launched width, by its position in @p order. */
-            std::vector<std::size_t> widths_of(const std::vector<Node*>& order)
-            {
-                std::vector<std::size_t> widths;
-                widths.reserve(order.size());
-                for (const Node* node : order)
-                    widths.push_back(node->baked_width);
-                return widths;
-            }
-
-            /** @brief Returns each node's registration index, by its position in @p order. */
-            std::vector<std::uint32_t> registrations_of(const std::vector<Node*>& order)
-            {
-                std::vector<std::uint32_t> registrations;
-                registrations.reserve(order.size());
-                for (const Node* node : order)
-                    registrations.push_back(node->registration_index);
-                return registrations;
-            }
-
-            /**
-             * @brief Returns the lanes a costed planner chooses for @p dag from the costs of
-             *        @p queue's device, or one lane when they are not known.
-             */
-            LanePlan costed_lanes(RuntimeContext& context, Internal::Graph::CompiledGraph& graph,
-                                  sycl::queue& queue, const ChainDag& dag)
-            {
-                const std::optional<ReplayCosts> costs = context.replay_costs().costs_on(queue);
-                if (!costs)
-                    return SingleLanePlanner().plan(dag);
-                const std::vector<Node*>& order = graph.chain.order;
-                const WaveNodeCosts waves(widths_of(order), costs->node_ns, resident_items(queue.get_device()));
-                std::vector<NodeEventRecord> records;
-                graph.profiling_ledger.read(records);
-                const LedgerNodeCosts measured(records, registrations_of(order), waves);
-                return CostedLanePlanner(*costs, measured).plan(dag);
-            }
-
-            /**
-             * @brief Returns the lanes and edges the plan is recorded with, as the runtime's
-             *        replay_lanes setting asks; a plan no wider than one lane takes one.
-             */
-            LanePlan plan_lanes(RuntimeContext& context, Internal::Graph::CompiledGraph& graph, sycl::queue& queue)
-            {
-                SR_ZONE(context.profile_collector(), "chain.lanes");
-                const ChainDag dag = ChainDag::of(graph.chain.order);
-                LanePlan lanes;
-                switch (context.settings().replay_lanes)
-                {
-                    case ReplayLanes::EveryEdge:
-                        lanes = EveryEdgePlanner().plan(dag);
-                        break;
-                    case ReplayLanes::Costed:
-                        lanes = dag.width() > 1 ? costed_lanes(context, graph, queue, dag) : SingleLanePlanner().plan(dag);
-                        break;
-                    case ReplayLanes::Single:
-                        lanes = SingleLanePlanner().plan(dag);
-                        break;
-                }
-                SR_LOG_DEBUG(K_EXECUTION_LOG_CATEGORY,
-                             "A plan of {} nodes, {} edges and width {} is recorded as {} edges on {} lanes.",
-                             dag.size(), dag.edge_count(), dag.width(), lanes.edge_count(), lanes.lanes);
-                return lanes;
-            }
-
             /** @brief Returns whether a graph finalized on @p device may be updated in place. */
             bool updates_on(const sycl::device& device) noexcept
             {
@@ -184,8 +102,9 @@ namespace SushiRuntime
             }
 
             /**
-             * @brief Records @p copies steps of the plan with its lane plan, or on one in-order lane
-             *        when the device refuses that recording.
+             * @brief Records @p copies steps of the plan with its first lane candidate, racing the
+             *        others on the plan's own steps, or on one in-order lane when the device refuses
+             *        the node-by-node recording.
              * @throws What a node's command group throws, and what allocating, recording or
              *         finalizing the in-order lane throws.
              */
@@ -199,8 +118,27 @@ namespace SushiRuntime
                 const bool updatable = graph.chain.replay.was_reused() && updates_on(queue.get_device());
                 try
                 {
-                    return std::make_unique<ExplicitRecordedGraph>(queue, order, plan_lanes(context, graph, queue),
-                                                                   copies, updatable, collector);
+                    std::vector<LaneCandidate> candidates = lane_candidates(context, graph, queue);
+                    std::vector<const char*> names;
+                    std::vector<LanePlan> plans;
+                    names.reserve(candidates.size());
+                    plans.reserve(candidates.size());
+                    for (LaneCandidate& candidate : candidates)
+                    {
+                        names.push_back(candidate.name);
+                        plans.push_back(std::move(candidate.plan));
+                    }
+                    RacedSteps::Recorder record = [queue, order, plans = std::move(plans), copies, updatable,
+                                                   &collector](std::size_t candidate)
+                    {
+                        return std::make_unique<ExplicitRecordedGraph>(queue, order, plans[candidate], copies,
+                                                                       updatable, collector);
+                    };
+                    RacedSteps::Recording first = record(0);
+                    if (names.size() == 1)
+                        return first;
+                    return std::make_unique<RacedSteps>(std::move(first), std::move(names), std::move(record),
+                                                        context.execution_engine().clock());
                 }
                 catch (const sycl::exception& refused)
                 {

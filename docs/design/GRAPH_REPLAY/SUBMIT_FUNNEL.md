@@ -201,6 +201,20 @@ The `dispatch.submit` zone moves to the funnel thread for kernel nodes and HOST 
 that thread must be one the collector records. A worker gains a `dispatch.funnel_push` zone and
 keeps no `dispatch.submit` zone.
 
+### Cost of a timed chained submit
+
+A timed chained submit costs the host more than an untimed one for causes that sit in the submit call,
+not in the runtime's bookkeeping. The untimed chain submits through `experimental::submit` on a plain in-order queue and keeps no
+event. The timed chain submits through `queue.submit` on a queue built with `enable_profiling`, keeps
+the returned event, and takes a steady reading and a `PendingEvent` per node. Under CUDA the adapter creates three
+`CUevent`s per profiled command, records them around the kernel and on the host-submit-time stream, and
+SYCL reads a device timestamp for the submission time (above); each of those is a driver
+call under the per-context serialisation. The runtime's own per-node work (`steady_now_ns`,
+`snapshot_widths`, one `push_back` into the reserved vector) is under 0.2 microseconds and allocates
+nothing. The reads of the events, the ledger writes and the observer hand-off happen after the wait, so they are in the
+run's wall time and not in the `chain.submit_step` zone. This split is expected, not measured: `Benchmark_TimedChainSubmit` in
+`tests/surface/profiling/` prints host microseconds per submit and per run with and without an observer (RW-140), and
+the split is confirmed or corrected by its row on CUDA.
 ### Alternatives set aside
 
 - **One queue per worker**, out-of-order or in-order: no faster, because the kernel mutex and the

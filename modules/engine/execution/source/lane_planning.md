@@ -1,6 +1,6 @@
 # lane_planning
 
-**Describes:** `modules/engine/execution/include/SushiRuntime/execution/chain_dag.hpp`, `modules/engine/execution/include/SushiRuntime/execution/lane_plan.hpp`, `modules/engine/execution/include/SushiRuntime/execution/lane_planner.hpp`, `modules/engine/execution/include/SushiRuntime/execution/costed_lane_planner.hpp`, `modules/engine/execution/include/SushiRuntime/execution/replay_costs.hpp`, `modules/engine/execution/source/probed_replay_costs.cpp`, `modules/engine/execution/source/ledger_node_costs.cpp`, `modules/engine/execution/source/wave_node_costs.cpp`
+**Describes:** `modules/engine/execution/include/SushiRuntime/execution/chain_dag.hpp`, `modules/engine/execution/include/SushiRuntime/execution/lane_plan.hpp`, `modules/engine/execution/include/SushiRuntime/execution/lane_planner.hpp`, `modules/engine/execution/include/SushiRuntime/execution/costed_lane_planner.hpp`, `modules/engine/execution/include/SushiRuntime/execution/replay_costs.hpp`, `modules/engine/execution/source/probed_replay_costs.cpp`, `modules/engine/execution/source/ledger_node_costs.cpp`, `modules/engine/execution/source/wave_node_costs.cpp`, `modules/engine/execution/source/lane_candidates.cpp`, `modules/engine/execution/include/SushiRuntime/execution/lane_race.hpp`, `modules/engine/execution/include/SushiRuntime/execution/raced_steps.hpp`
 
 How a replayed plan's nodes are laid out on lanes before `ExplicitRecordedGraph` records them
 ([the replay's page](chain_replay.md)). The cost model and its terms are in
@@ -38,7 +38,33 @@ fewer dependencies the device resolves at every replay.
   lane. The fewest lanes win a tie, since a lane costs the device a stream.
 
 A plan of width 1 takes one lane under `Costed` without a probe. When the costs of the device are not
-known, `Costed` takes one lane.
+known, the costed planner gives one lane.
+
+## Candidates and the race
+
+`lane_candidates()` returns the plans a chained plan may be recorded with, in the order they are
+tried. `Single` and `EveryEdge` give their one plan. `Costed` gives, for a plan wider than one node,
+the costed planner's plan, the every-edge plan and the one-lane plan, and drops a plan that adds the
+same nodes in the same order with the same edges as one before it. Each is logged at `DEBUG` with
+its edge and lane counts.
+
+`record_steps()` records the first candidate at once. With more than one, `RacedSteps` holds it and
+records each other candidate at its first turn. `LaneRace` orders the turns: `K_LEAD_TURNS`, 8,
+untimed submissions of the first candidate alone, one untimed submission of each other candidate,
+then `K_TIMED_ROUNDS`, 4, rounds of one timed submission each, in candidate order.
+A timed submission waits for the queue before and after it, so its time is its own. The candidate
+whose fastest timed submission is fastest wins, and a tie keeps the earlier one, the costed plan
+first. The race runs on the plan's own steps, so every submission is a step the run asked for;
+every candidate keeps every dependency of the plan, so the bytes do not depend on which one ran.
+A race of three candidates takes 22 submissions.
+
+Once the race is decided, the queue is drained, the losing recordings are freed, each candidate's
+fastest time is logged at `DEBUG` with the winner, and every later submission runs the winner.
+A candidate whose recording throws a `sycl::exception` leaves the race, and its turn goes to the
+next one. Before the decision, the race is current while every recording it holds is current, and
+its refresh updates each recording that is not, so a reuse that rebinds the plan keeps the race;
+when one of them offers no refresh, none is refreshed and the plan is recorded again.
+`docs/design/GRAPH_REPLAY/LANE_RACE.md` holds the reasoning.
 
 ## Costs
 

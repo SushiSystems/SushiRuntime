@@ -531,3 +531,36 @@ The oracle of each test is the schedule worked by hand from the stated costs.
 | --- | --- |
 | `Small_LedgerNodeCosts.ANodeCostsItsMedianRecordedTime` | A node costs the median of its recorded times: 20 ns from 10, 30 and 20. |
 | `Small_LedgerNodeCosts.ANodeWithNoRecordCostsTheFallback` | A node with no record costs what the fallback gives. |
+
+## test_lane_race.cpp
+
+`LaneRace` alone: the turns are driven by hand and each timed turn is given a time, so no device
+or clock is involved.
+
+| Test | What it proves |
+| --- | --- |
+| `Small_LaneRace.TheFirstCandidateLeadsThenTheOthersWarmInOrder` | A race of three opens with `K_LEAD_TURNS` turns of candidate 0, then one of candidate 1 and one of candidate 2, none timed. |
+| `Small_LaneRace.ARoundTimesOneTurnOfEachCandidateInOrder` | After the lead and the warm turn of a race of two, the next two turns time candidate 0, then candidate 1. |
+| `Small_LaneRace.ARaceTakesTheLeadTheWarmTurnsAndEveryRound` | A race of three takes `K_LEAD_TURNS + 2 + 3 * K_TIMED_ROUNDS` turns before it is decided. |
+| `Small_LaneRace.TheFastestTimedTurnWins` | Candidates whose fastest timed turns are 300, 200 and 250 ns leave candidate 1 the winner, its 200 ns from the second round. |
+| `Small_LaneRace.ATieKeepsTheEarlierCandidate` | Candidates 1 and 2 both at 200 ns leave candidate 1 the winner. |
+| `Small_LaneRace.AWithdrawnCandidateGetsNoTurnAndCannotWin` | A candidate withdrawn at its warm turn gets none of the remaining `1 + 2 * K_TIMED_ROUNDS` turns and does not win. |
+| `Small_LaneRace.TheLastCandidateLeftWinsAtOnce` | Withdrawing one of two candidates decides the race for the other. |
+| `Small_LaneRace.ARaceOfOneIsDecidedAtOnce` | A race of one candidate is decided before any turn, with no time kept. |
+
+## test_raced_steps.cpp
+
+`RacedSteps` over three fake recordings whose every submission moves a `ManualClock` by a fixed
+time, 300, 100 and 200 ns. The race waits on a queue of the default device, on which nothing runs.
+
+| Test | What it proves |
+| --- | --- |
+| `Medium_RacedSteps.EverySubmissionAfterTheRaceRunsTheFastestCandidate` | The five submissions after the race of three all run candidate 1. |
+| `Medium_RacedSteps.TheLosersAreFreedOnceTheRaceIsDecided` | Once the race is decided, candidates 0 and 2 are freed and candidate 1 is kept. |
+| `Medium_RacedSteps.TheLeadRecordsNoOtherCandidate` | The first `K_LEAD_TURNS` submissions call the recorder for no candidate. |
+| `Medium_RacedSteps.ACandidateIsRecordedAtItsFirstTurn` | The submission after the lead calls the recorder once, for candidate 1. |
+| `Medium_RacedSteps.ACandidateWhoseRecordingThrowsLeavesTheRace` | A candidate whose recording throws a `sycl::exception` hands its turn to the next one and never runs; candidate 2 wins the race of two. |
+| `Medium_RacedSteps.ARaceIsNotCurrentWhenARecordedCandidateIsNot` | A race holding a recorded candidate that is not current is not current. |
+| `Medium_RacedSteps.AMidRaceRefreshRefreshesTheStaleRecordings` | Mid-race, the race's refresh refreshes the recording that is not current and leaves the current one alone. |
+| `Medium_RacedSteps.AMidRaceRefreshFailsWhenAStaleRecordingOffersNone` | Mid-race, a stale recording with no refresh makes the race's refresh fail with nothing refreshed. |
+| `Medium_RacedSteps.ADecidedRaceOffersTheWinnersRefresh` | Once decided, the refresh the race offers is the winner's. |

@@ -77,9 +77,11 @@ affinity.
 A replayed plan is recorded as one command graph, and the shape of that graph sets how much of the
 plan runs at once on the device. `Single` records the plan's order as one chain, so every node waits
 for the one before it. `EveryEdge` records every dependency the plan holds and nothing else, so every
-independent node may run at once. `Costed`, the default, schedules the plan onto one, two, four and
-more lanes with the device's measured launch, node, edge and lane costs, and records the lane count
-whose predicted step is shortest. `docs/design/GRAPH_REPLAY/REPLAY_COST_MODEL.md` holds the model.
+independent node may run at once. `Costed`, the default, records three candidates: the lane count
+whose step a cost model of the device's measured launch, node, edge and lane costs predicts shortest,
+every edge, and one lane. It runs the plan's first steps on each in turn, times them and keeps the
+fastest. `docs/design/GRAPH_REPLAY/REPLAY_COST_MODEL.md` holds the model and
+`docs/design/GRAPH_REPLAY/LANE_RACE.md` the race.
 
 ## node_facts.hpp
 

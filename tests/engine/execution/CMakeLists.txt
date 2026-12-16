@@ -27,8 +27,10 @@ sushiruntime_add_module_tests(
         test_host_step_plan.cpp
         test_host_step_run.cpp
         test_lane_plan.cpp
+        test_lane_race.cpp
         test_launch_budget.cpp
         test_ledger_node_costs.cpp
+        test_raced_steps.cpp
         test_run_failures.cpp
         test_run_marker.cpp
         test_run_observer_registry.cpp

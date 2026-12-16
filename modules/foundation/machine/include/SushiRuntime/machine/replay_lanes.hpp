@@ -41,7 +41,7 @@ namespace SushiRuntime
      */
     enum class ReplayLanes : std::uint8_t
     {
-        Costed,   /**< The lane count whose predicted step time is shortest, from the device's measured costs. */
+        Costed,   /**< The fastest of the modelled lanes, every edge and one lane, raced on first steps. */
         Single,   /**< One lane: every node after the one before it, in the plan's order. */
         EveryEdge /**< No lanes: every dependency of the plan is an edge of the recorded graph. */
     };

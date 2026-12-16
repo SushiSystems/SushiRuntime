@@ -52,6 +52,14 @@ lanes as a `LanePlan`: `SingleLanePlanner`, `EveryEdgePlanner` and `CostedLanePl
 schedules by the device's replay costs. `plan_on_lanes()` keeps only the edges that nothing else
 orders. [Their page](source/lane_planning.md) records the rules.
 
+## lane_race.hpp and raced_steps.hpp
+
+`LaneRace` orders a race between a plan's candidate recordings: one untimed submission of each,
+then rounds that time one submission of each, and the fastest wins. `RacedSteps` is the
+`RecordedSteps` that runs those turns on the plan's own steps, records each candidate at its first
+turn, and keeps only the winner once the race is decided
+([the lane planning page](source/lane_planning.md)).
+
 ## replay_costs.hpp, replay_cost_source.hpp and node_cost_source.hpp
 
 `ReplayCosts` holds the five terms of a device's replay cost; a `ReplayCostSource` gives them for a
@@ -473,8 +481,9 @@ touch a plan the scheduler runs.
 
 ### replay_lanes
 
-replay_lanes names how a replayed plan's nodes are laid out on lanes: `Costed`, the default, from the
-device's probed costs; `Single`, the chain's order on one lane; or `EveryEdge`, every dependency kept.
+replay_lanes names how a replayed plan's nodes are laid out on lanes: `Costed`, the default, races
+the lanes the device's probed costs choose, every edge and one lane on the plan's first steps and
+keeps the fastest; `Single` takes the chain's order on one lane; `EveryEdge` keeps every dependency.
 It changes the recording and not the bytes a run leaves
 ([the lane planning page](source/lane_planning.md)).
 

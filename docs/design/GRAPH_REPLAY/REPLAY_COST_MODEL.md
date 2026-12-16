@@ -160,6 +160,17 @@ The target was a replayed one-node step within 0.5 us of `L`. Three costs sat on
    above `L` is out of reach. Phase 18 pays it once per launch. The step loops take the engine's
    `CancelSignal` once per run and read it with one load (`layer_steps.cpp`).
 
+   The `run(1)` row moved from 10.2 us on 2026-12-15 to 11.1 on 2026-12-16 (B-239). Three runs of
+   the 100-step row the same day gave 10.89, 10.96 and 11.50 us, and three of 20 000 steps gave
+   9.86 to 10.27, so the 11.1 is the short row's spread, and the long row matches 2026-12-15.
+   Against raw CUDA Graph's 8.76 us at 20 000 steps (Taskflow 8.75, Kokkos 8.93) the gap is about
+   1.3 us. VTune's software sampling over 100 000 steps puts 4.98 us of our step in
+   `cuGraphLaunch` and 2.03 in `cuStreamSynchronize`, against raw's 3.83 and 4.85: the driver
+   takes 7.0 us of ours and 8.7 of raw's, so the gap lies on the host outside it. Of that, 0.62 us
+   is heap allocation in SYCL's handler construction and `finalize`, and the rest is the run path
+   item 3 lists, no function of it above 4 samples at the 10 ms interval. VTune cannot sample the
+   Ryzen 7600X in hardware mode, so no finer split was measured. B-242 holds cutting it.
+
 ## Phase 17: lanes chosen by cost
 
 Phase 9 records the compiled DAG node by node with `command_graph::add`, each node naming its
@@ -200,10 +211,13 @@ SYCL exception records the plan on one in-order queue.
 
 On the test bed the probe gave `L` 5.9 to 7.7 us, `t_node` 0.93 to 1.0, `t_edge` 1.7 to 1.8,
 `t_lane` 0.70 to 0.97 and `t_join` 3.2 to 4.6 over three processes. The costed planner kept W2 at
-W = 256 on one lane and put W3 on 5 lanes at 8 x 8 and 8 at 16 x 16. The comparison of 2026-12-16
-replays W3 in 38.2 and 99.2 us a step against 74.9 and 321.0 on one lane, and against raw CUDA
-Graph's 22.4 and 57.8, so the phase's 5% is not met (B-240). W2 at W = 256 replays in 260.4 us,
-26% of raw CUDA Graph's 999.1.
+W = 256 on one lane and put W3 on 5 lanes at 8 x 8 and 8 at 16 x 16. The first comparison of
+2026-12-16 replayed W3 in 38.2 and 99.2 us a step against 74.9 and 321.0 on one lane, and against
+raw CUDA Graph's 22.4 and 57.8. The model prices a wavefront's two-input joins at `t_join` each,
+which the device does not pay, so phase 20 ([LANE_RACE.md](LANE_RACE.md)) races its plan against
+every edge and one lane on the plan's own steps. With the race, the comparison replays W3 in 22.6
+and 56.1 us in `run(steps)` against raw CUDA Graph's 23.7 and 57.4, and W2 at W = 256 in 257.4 us,
+26% of raw CUDA Graph's 999.5.
 
 ## Phase 18: several steps per launch
 

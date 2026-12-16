@@ -1,6 +1,6 @@
 # SushiRuntime: replaying a graph's device work as one submission
 
-**Status:** Open — phases 1-8, 10-14, 17 to be verified
+**Status:** Open — phases 1-8, 10-14 to be verified
 **About:** SushiEngine's matter device solver is launch-bound on the device.
 **Modules:** modules/engine/execution
 
@@ -293,20 +293,9 @@ real. `RunReport` states which layer ran, so a measurement never mixes them sile
 reports `ExecutionLayer::Chain`. The graph extension's `property::graph::enable_profiling` gives one
 span per replay, not one per node, so layer 2 does not use it.
 
-#### Cost of a timed chained submit
+A timed chained submit costs the host more than an untimed one; [the submit funnel
+page](SUBMIT_FUNNEL.md#cost-of-a-timed-chained-submit) splits that cost.
 
-A timed chained submit costs the host more than an untimed one for causes that sit in the submit call,
-not in the runtime's bookkeeping. The untimed chain submits through `experimental::submit` on a plain in-order queue and keeps no
-event. The timed chain submits through `queue.submit` on a queue built with `enable_profiling`, keeps
-the returned event, and takes a steady reading and a `PendingEvent` per node. Under CUDA the adapter creates three
-`CUevent`s per profiled command, records them around the kernel and on the host-submit-time stream, and
-SYCL reads a device timestamp for the submission time (`SUBMIT_FUNNEL.md`); each of those is a driver
-call under the per-context serialisation. The runtime's own per-node work (`steady_now_ns`,
-`snapshot_widths`, one `push_back` into the reserved vector) is under 0.2 microseconds and allocates
-nothing. The reads of the events, the ledger writes and the observer hand-off happen after the wait, so they are in the
-run's wall time and not in the `chain.submit_step` zone. This split is expected, not measured: `Benchmark_TimedChainSubmit` in
-`tests/surface/profiling/` prints host microseconds per submit and per run with and without an observer (RW-140), and
-the split is confirmed or corrected by its row on CUDA.
 Determinism does not change: layers 1 and 2 submit in the compiled topological order, which is one
 valid order of the same DAG, and every primitive's result is already defined to be order-free
 (`fixed_order_scan.hpp`, the reduction's fixed tile plan).
@@ -365,7 +354,8 @@ comparison in the tree (15), a replayed step within 0.5 us of `L` (16, withdrawn
 lanes chosen by a HEFT
 schedule over measured constants (17), several steps per launch when `L` exceeds a step's device
 time (18), and a recording that survives plan reuse (19). Phase 17 builds on phase 9's explicit
-recording.
+recording. Where the model misprices the device, as on W3, phase 20 races the costed, every-edge
+and one-lane recordings on the plan's own first steps ([the lane race page](LANE_RACE.md)).
 
 ## Phases
 
@@ -387,9 +377,10 @@ recording.
 | 14 | Host-only event guard in ChainRun::record_events: PendingEvent carries has_device_event so ForceReference tasks record a host span without calling get_profiling_info or logging UnreadableEvent. Done when: a profiled ChainRun containing a ForceReference task emits zero UnreadableEvent warnings and records a valid host span. | built |
 | 15 | The comparison in the tree (REPLAY_COST_MODEL.md): applications/benchmarks/graph_runtimes runs W1 to W5 of BENCHMARKS.md on the scheduler, the chain and the replay, as one run(steps) and as steps calls of run(1), and writes one CSV with median, interquartile range, 95th percentile, the layer RunReport named and the machine. Done when: sr bench graph_runtimes prints every row on CUDA and BENCHMARKS.md carries replay rows from it | verified |
 | 16 | A lean replayed step (REPLAY_COST_MODEL.md): event-less execute_graph when no window reads host words, and the step's own cost split by zones and cut where it does nothing for an untimed replay. Done when: phase 15 shows a replayed one-node step within 0.5 us of the graph launch floor L, bytes equal to layer 1 | withdrawn |
-| 17 | Lanes chosen by cost (REPLAY_COST_MODEL.md): a LanePlanner with single, every-edge and costed kinds over phase 9's explicit recording, device constants from a replay probe, edges between lanes pruned by per-lane vector clocks. Done when: phase 15 shows W2 at W = 256 in at most half of Raw CUDA Graph's row and W3 within 5% of it, outputs bit-identical to the scheduler | built |
+| 17 | Lanes chosen by cost (REPLAY_COST_MODEL.md): a LanePlanner with single, every-edge and costed kinds over phase 9's explicit recording, device constants from a replay probe, edges between lanes pruned by per-lane vector clocks. Done when: phase 15 shows W2 at W = 256 in at most half of Raw CUDA Graph's row and W3 within 5% of it, outputs bit-identical to the scheduler | verified |
 | 18 | Several steps per launch (REPLAY_COST_MODEL.md): a count-driven, untimed run of a plan with no hooks and no host words replays k recorded steps per launch, k from a node budget B. Done when: phase 15 shows W1 at N = 1 at most 1.5 us per step with bytes equal to layer 1, and a plan with a hook keeps one step per launch | verified |
 | 19 | A recording that survives plan reuse (REPLAY_COST_MODEL.md): equal capture fingerprints keep it, otherwise a whole-graph update of an updatable executable, otherwise it is dropped as today. Done when: phase 15 shows W4 reused on replay at most 2.0 us per node at N = 256 with bytes equal, and a reuse with changed captures updates without a finalize | verified |
+| 20 | Lanes raced on the plan's own steps (LANE_RACE.md): under ReplayLanes::Costed a plan wider than one node records the costed, every-edge and one-lane plans, runs one untimed and four timed submissions of each after the first one's lead of 8 steps, and keeps the fastest. Done when: phase 15 shows W3 within 5% of Raw CUDA Graph's row at 8 x 8 and 16 x 16, W2 at W = 256 still at most half of it, outputs bit-identical to the scheduler | verified |
 
 Each phase ends with the spike's table re-measured through `Graph::run` on every device the
 machine has, so the gain is shown, not assumed. Phases 1, 2 and 4 have not had that measurement.

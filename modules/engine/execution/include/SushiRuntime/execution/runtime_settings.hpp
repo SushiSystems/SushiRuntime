@@ -95,9 +95,10 @@ namespace SushiRuntime
             bool submit_funnel = false;
 
             /**
-             * @brief Lays a replayed plan's nodes out as lanes a cost model chooses, as one lane, or
-             *        with every dependency as an edge; Costed by default.
-             * @see docs/design/GRAPH_REPLAY/REPLAY_COST_MODEL.md
+             * @brief Lays a replayed plan's nodes out as the fastest of a cost model's lanes, every
+             *        edge and one lane, raced on the plan's first steps; as one lane; or with every
+             *        dependency as an edge; Costed by default.
+             * @see docs/design/GRAPH_REPLAY/LANE_RACE.md
              */
             ReplayLanes replay_lanes = ReplayLanes::Costed;
 
