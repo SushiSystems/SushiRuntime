@@ -23,7 +23,7 @@
 
 /**
  * @file wire_frame.hpp
- * @brief Declares FrameHeader, the 12-byte header in front of every version 5 payload.
+ * @brief Declares FrameHeader, the 12-byte header in front of every frame's payload.
  * @author Mustafa Garip
  * @see modules/extension/wire/README.md
  */
