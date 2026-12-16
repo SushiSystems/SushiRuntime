@@ -137,7 +137,8 @@ include driver compilation. Neither is recorded, and their size is not measured.
 
 ## Limits
 
-- A run on the in-order chain reports one device, the chain's queue, and its worker values are zero.
+- A run on the in-order chain reports one device, the chain's queue, and writes no worker values, which only the
+  scheduler writes.
 - The distributed layer writes no zones; its timing is its own phase.
 - Two devices that share an event clock still get two pairings.
 - A task body that submits several kernels hands each event to `note_dispatch_event()`; otherwise its dispatch is
