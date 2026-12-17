@@ -34,7 +34,8 @@ from .services import packaging as packaging_svc
 from .services import project as project_svc
 from .services import select as select_svc
 from .services.project import (
-    K_BENCH_TYPE, K_DEFAULT_TREE, K_DEFAULT_TYPE, BuildType, DistributedRole, Label, build_tree)
+    K_BENCH_TYPE, K_DEFAULT_TREE, K_DEFAULT_TYPE, K_TREE_VARIANTS, BuildType, DistributedRole,
+    Label, build_tree)
 from .services.surroundings import Surroundings
 
 K_DISTRIBUTION = "sushiruntime-cli"
@@ -127,7 +128,9 @@ def build(
              "'asan' uses an isolated build/asan-release tree (CUDA off); 'tsan' builds "
              "ThreadSanitizer into build/tsan-relwithdebinfo."),
     distributed: bool = typer.Option(
-        False, "--distributed", help="Enable the master-worker distributed layer."),
+        False, "--distributed",
+        help="Build the master-worker distributed layer, in a tree of its own: "
+             "build/distributed-<type>."),
     rocm: bool = typer.Option(
         False, "--rocm",
         help="On Windows, also offload to the AMD GPU through the ROCm route under the "
@@ -177,7 +180,7 @@ def test(
         None, "--label", "-l", case_sensitive=False,
         help="Run one size (small, medium, large), the quarantined tests or the package check."),
     distributed: bool = typer.Option(
-        False, "--distributed", help="Run against a distributed-enabled build."),
+        False, "--distributed", help="Run the tests of the tree built with --distributed."),
     filter: Optional[str] = typer.Option(
         None, "--filter", "-f",
         help="ctest -R regex over the shard names <program>.<module>.<size>_shard_<i>of<N>."),
@@ -222,7 +225,7 @@ def bench(
         False, "--contenders",
         help="With graph_runtimes, also build and run its raw CUDA, Taskflow and Kokkos programs."),
     distributed: bool = typer.Option(
-        False, "--distributed", help="Run against a distributed-enabled build."),
+        False, "--distributed", help="Run the benchmarks of the tree built with --distributed."),
     filter: Optional[str] = typer.Option(
         None, "--filter", "-f", help="--gtest_filter passed to every benchmark program."),
     type: BuildType = _tree_option(K_BENCH_TYPE, "the benchmarks run from"),
@@ -233,7 +236,7 @@ def bench(
                                  "--contenders")
     if scenario is not None:
         raise typer.Exit(project_svc.bench_scenario(scenario, contenders, list(ctx.args), type,
-                                                    _surroundings(ctx)))
+                                                    _surroundings(ctx), distributed))
     raise typer.Exit(project_svc.bench(distributed, filter, type, _surroundings(ctx)))
 
 
@@ -260,7 +263,8 @@ def run(
         help="With --pick, also list the test and benchmark programs."),
     distributed: Optional[DistributedRole] = typer.Option(
         None, "--distributed", metavar="ROLE", case_sensitive=False,
-        help="Forward a role (master|worker) to the application."),
+        help="Run from the tree built with --distributed and forward a role (master|worker) "
+             "to the application."),
     type: BuildType = _tree_option(K_DEFAULT_TYPE, "the executable is run from"),
     asan: bool = typer.Option(
         False, "--asan",
@@ -289,6 +293,8 @@ def package(
         None, "--build-dir", metavar="PATH",
         help="The built tree to install from, below the checkout. Defaults to the tree of --type."),
     type: BuildType = _tree_option(K_DEFAULT_TYPE, "that is installed"),
+    distributed: bool = typer.Option(
+        False, "--distributed", help="Install from the tree built with --distributed."),
     prefix: Optional[str] = typer.Option(
         None, "--prefix",
         help="Where to install; the directory is emptied first. Defaults to build/dist."),
@@ -308,12 +314,12 @@ def package(
     raise typer.Exit(
         packaging_svc.package(prefix=prefix, archive=not no_archive, force=force,
                               build_dir=build_dir, build_type=type,
-                              surroundings=_surroundings(ctx)))
+                              surroundings=_surroundings(ctx), distributed=distributed))
 
 
 register_clean_command(
     app, lambda ctx: _surroundings(ctx) or Surroundings(), program="sr", panel=K_PROJECT,
-    names={None: K_DEFAULT_TREE},
+    names={None: K_DEFAULT_TREE}, variants=K_TREE_VARIANTS,
     build_types=[BuildType.debug.value, BuildType.release.value, BuildType.relwithdebinfo.value],
     type_trees={build_type.value: build_tree(Path(), build_type).name
                 for build_type in (BuildType.asan, BuildType.tsan)})

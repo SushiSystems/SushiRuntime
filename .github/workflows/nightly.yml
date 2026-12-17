@@ -34,8 +34,8 @@ jobs:
       - uses: ./.github/actions/setup-sr
       - name: sr build --type release --distributed
         run: sr build --type release --distributed
-      - name: sr bench
-        run: sr bench
+      - name: sr bench --distributed
+        run: sr bench --distributed
 
   quarantined:
     name: Quarantined tests (reported, never gating)
@@ -49,9 +49,9 @@ jobs:
       - uses: ./.github/actions/setup-sr
       - name: sr build --distributed
         run: sr build --distributed
-      - name: sr test --label quarantined
+      - name: sr test --label quarantined --distributed
         id: quarantined
         continue-on-error: true
-        run: sr test --label quarantined
+        run: sr test --label quarantined --distributed
       - name: Report the quarantined result
-        run: echo "::notice::sr test --label quarantined finished with ${{ steps.quarantined.outcome }}"
+        run: echo "::notice::sr test --label quarantined --distributed finished with ${{ steps.quarantined.outcome }}"

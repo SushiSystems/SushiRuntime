@@ -38,7 +38,7 @@ def _cpack(cfg: Config) -> str:
 
 def package(prefix: str | None = None, archive: bool = True, force: bool = False,
             build_dir: str | None = None, build_type: BuildType = K_DEFAULT_TYPE,
-            surroundings: Surroundings | None = None) -> int:
+            surroundings: Surroundings | None = None, distributed: bool = False) -> int:
     """Install the built tree to a prefix and archive it.
 
     :param prefix: Where to install. Defaults to build/dist under the project root.
@@ -56,7 +56,7 @@ def package(prefix: str | None = None, archive: bool = True, force: bool = False
     console.header("Project Package")
     root = ws.root
     cfg = ws.cfg
-    built = build_tree(root, build_type, build_dir)
+    built = build_tree(root, build_type, build_dir, distributed)
 
     if not (built / "CMakeCache.txt").is_file():
         console.error(f"No configured build tree at {built}. Run `sr build` first.")

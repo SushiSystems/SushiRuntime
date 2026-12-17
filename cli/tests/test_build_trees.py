@@ -246,3 +246,56 @@ def test_build_no_longer_deletes_a_tree(rig):
 
     assert result.exit_code == 2
     assert tree.is_dir()
+
+
+@pytest.mark.parametrize("command, folder", [
+    (["build", "--distributed"], "distributed-debug"),
+    (["build", "--type", "release", "--distributed"], "distributed-release"),
+    (["build", "--type", "asan", "--distributed"], "asan-distributed-release"),
+])
+def test_a_distributed_build_compiles_in_a_tree_of_its_own(command, folder, rig):
+    """`--distributed` configures and compiles beside the plain tree, not in it."""
+    built = rig()
+    assert CliRunner().invoke(cli.app, command, obj=built.surroundings).exit_code == 0
+    assert str(built.root / "build" / folder) in built.shown[0]
+    assert str(built.root / "build" / folder) in built.shown[1]
+
+
+@pytest.mark.parametrize("command, folder", [
+    (["test", "--distributed"], "distributed-debug"),
+    (["run", "--distributed", "master"], "distributed-debug"),
+    (["bench", "--distributed"], "distributed-release"),
+    (["package", "--distributed"], "distributed-debug"),
+])
+def test_the_distributed_flag_selects_the_distributed_tree(command, folder, rig):
+    """Every command that reads a tree finds the distributed one under `--distributed`."""
+    built = rig()
+    tree = _configured_tree(built, folder)
+    _executable(tree, "sr_surface_tests")
+    _executable(tree / "tests", "sr_api_benchmarks")
+    assert CliRunner().invoke(cli.app, command, obj=built.surroundings).exit_code == 0
+    assert any(str(tree) in word for word in _words(built))
+
+
+def test_a_default_tree_configured_as_distributed_is_refused_and_kept(rig):
+    """A plain build stops before cmake runs and names the command that removes the tree."""
+    built = rig()
+    tree = _configured_tree(built, "default-release")
+    (tree / "CMakeCache.txt").write_text("SR_ENABLE_DISTRIBUTED:BOOL=ON\n", encoding="utf-8")
+
+    assert project.build(BuildType.release, surroundings=built.surroundings) == 1
+
+    assert built.runner.commands == []
+    assert "`sr clean --type release --yes`" in built.console.texts("error")[0]
+    assert tree.is_dir()
+
+
+def test_clean_with_the_distributed_flag_removes_the_distributed_tree_only(rig):
+    """`sr clean --type release --distributed --yes` leaves the plain Release tree."""
+    built = rig()
+    plain = _configured_tree(built, "default-release")
+    distributed = _configured_tree(built, "distributed-release")
+
+    assert _clean(built, "--type", "release", "--distributed", "--yes").exit_code == 0
+
+    assert plain.is_dir() and not distributed.exists()

@@ -92,10 +92,10 @@ jobs:
         with:
           path: .ccache
           key: ccache-linux-icpx-release-${{ hashFiles('**/CMakeLists.txt', 'cmake/**', 'cli/sushiruntime/services/project.py') }}-${{ github.sha }}
-      - name: sr test --label small
-        run: sr test --label small
-      - name: sr test --label medium
-        run: sr test --label medium
+      - name: sr test --label small --distributed
+        run: sr test --label small --distributed
+      - name: sr test --label medium --distributed
+        run: sr test --label medium --distributed
 
   linux-intel-llvm:
     name: Linux intel-llvm (small, medium)
@@ -120,10 +120,10 @@ jobs:
         with:
           path: .ccache
           key: ccache-linux-intel-llvm-release-${{ hashFiles('**/CMakeLists.txt', 'cmake/**', 'cli/sushiruntime/services/project.py') }}-${{ github.sha }}
-      - name: sr test --label small
-        run: sr test --label small
-      - name: sr test --label medium
-        run: sr test --label medium
+      - name: sr test --label small --distributed
+        run: sr test --label small --distributed
+      - name: sr test --label medium --distributed
+        run: sr test --label medium --distributed
 
   linux-adaptivecpp:
     name: Linux adaptivecpp (small, medium)
@@ -149,10 +149,10 @@ jobs:
         with:
           path: .ccache
           key: ccache-linux-adaptivecpp-release-${{ hashFiles('**/CMakeLists.txt', 'cmake/**', 'cli/sushiruntime/services/project.py') }}-${{ github.sha }}
-      - name: sr test --label small
-        run: sr test --label small
-      - name: sr test --label medium
-        run: sr test --label medium
+      - name: sr test --label small --distributed
+        run: sr test --label small --distributed
+      - name: sr test --label medium --distributed
+        run: sr test --label medium --distributed
 
   windows:
     name: Windows intel-llvm (small, medium)
@@ -192,10 +192,10 @@ jobs:
         with:
           path: .ccache
           key: ccache-windows-intel-llvm-release-${{ hashFiles('**/CMakeLists.txt', 'cmake/**', 'cli/sushiruntime/services/project.py') }}-${{ github.sha }}
-      - name: sr test --label small
-        run: sr test --label small
-      - name: sr test --label medium
-        run: sr test --label medium
+      - name: sr test --label small --distributed
+        run: sr test --label small --distributed
+      - name: sr test --label medium --distributed
+        run: sr test --label medium --distributed
 
   sanitizers:
     name: ASan and UBSan (small)
@@ -218,8 +218,8 @@ jobs:
         with:
           path: .ccache
           key: ccache-linux-icpx-asan-${{ hashFiles('**/CMakeLists.txt', 'cmake/**', 'cli/sushiruntime/services/project.py') }}-${{ github.sha }}
-      - name: sr test --asan --label small
-        run: sr test --asan --label small
+      - name: sr test --asan --label small --distributed
+        run: sr test --asan --label small --distributed
 
   docs:
     name: API docs site
@@ -273,11 +273,11 @@ jobs:
         with:
           path: .ccache
           key: ccache-linux-icpx-tsan-${{ hashFiles('**/CMakeLists.txt', 'cmake/**', 'cli/sushiruntime/services/project.py') }}-${{ github.sha }}
-      - name: sr test --type tsan --label small
+      - name: sr test --type tsan --label small --distributed
         env:
           TSAN_OPTIONS: halt_on_error=1:second_deadlock_stack=1:ignore_noninstrumented_modules=1
-        run: sr test --type tsan --label small
-      - name: sr test --type tsan --label medium
+        run: sr test --type tsan --label small --distributed
+      - name: sr test --type tsan --label medium --distributed
         env:
           TSAN_OPTIONS: halt_on_error=1:second_deadlock_stack=1:ignore_noninstrumented_modules=1
-        run: sr test --type tsan --label medium
+        run: sr test --type tsan --label medium --distributed

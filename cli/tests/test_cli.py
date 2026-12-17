@@ -128,9 +128,9 @@ def test_env_keeps_its_own_asan_flag(flag, tmp_path, monkeypatch):
     assert (tmp_path / "build" / "asan-release").is_dir()
 
 
-def _demo_tree(built) -> None:
-    """Makes the Debug tree of the rig checkout and an executable called demo in it."""
-    tree = built.root / "build" / "default-debug"
+def _demo_tree(built, name: str = "default-debug") -> None:
+    """Makes the Debug tree *name* of the rig checkout and an executable called demo in it."""
+    tree = built.root / "build" / name
     tree.mkdir(parents=True)
     program = tree / ("demo.exe" if os.name == "nt" else "demo")
     program.write_text("", encoding="utf-8")
@@ -140,7 +140,7 @@ def _demo_tree(built) -> None:
 def test_run_forwards_a_known_role(rig):
     """`sr run --distributed worker` hands the role to the program it runs."""
     built = rig()
-    _demo_tree(built)
+    _demo_tree(built, "distributed-debug")
     result = CliRunner().invoke(
         app, ["run", "demo", "--distributed", "WORKER"], obj=built.surroundings)
     assert result.exit_code == 0, result.output

@@ -20,7 +20,8 @@ import shutil
 from pathlib import Path
 
 from sushicore import build_admission, build_report, cmake_cache
-from sushicore.build_tree import K_DEFAULT_BUILD_TYPE, refuse_another_build_type, tree_dir
+from sushicore.build_tree import K_DEFAULT_BUILD_TYPE, refuse_another_build_type
+from sushicore.tree_variants import TreeFeature, TreeVariants
 from sushicore.errors import SushiCoreError
 from sushicore.example_catalog import ExampleCatalog
 from sushicore.proc import CommandRunner
@@ -78,6 +79,15 @@ K_DEFAULT_TREE = "default"
 K_SANITIZER_TREE = "asan"
 K_THREAD_SANITIZER_TREE = "tsan"
 
+#: The features a tree can be built with; each gives the tree a name of its own.
+K_TREE_VARIANTS = TreeVariants((TreeFeature("distributed", "SR_ENABLE_DISTRIBUTED"),))
+
+
+def tree_features(distributed: bool) -> tuple[str, ...]:
+    """Returns the words of the features a command asked for."""
+    return ("distributed",) if distributed else ()
+
+
 #: The CMake option that wires ThreadSanitizer in (cmake/Sanitizers.cmake); only `--type tsan` sets it.
 K_THREAD_SANITIZER_OPTION = "-DSR_THREAD_SANITIZER=ON"
 
@@ -114,16 +124,25 @@ _CMAKE_BUILD_TYPE = {
 }
 
 
-def build_tree(root: Path, build_type: BuildType, requested: str | None = None) -> Path:
+def build_tree(root: Path, build_type: BuildType, requested: str | None = None,
+               distributed: bool = False) -> Path:
     """Return the tree of *build_type*: *requested* below *root* when given, else its own.
 
     The tree is `build/default-<type>`; the sanitizer trees are `build/asan-release` and
-    `build/tsan-relwithdebinfo`.
+    `build/tsan-relwithdebinfo`. *distributed* names the tree built with the distributed layer,
+    such as `build/distributed-release`.
     """
     if requested:
         return root / requested
     name = _TREE_NAME.get(build_type, K_DEFAULT_TREE)
-    return tree_dir(root, name, _CMAKE_BUILD_TYPE[build_type])
+    return K_TREE_VARIANTS.directory(root, name, _CMAKE_BUILD_TYPE[build_type],
+                                     tree_features(distributed))
+
+
+def _clean_command(build_type: BuildType, distributed: bool) -> str:
+    """Returns the command that removes the tree of *build_type* and *distributed*."""
+    flag = " --distributed" if distributed else ""
+    return f"sr clean --type {build_type.value}{flag} --yes"
 
 
 def thread_sanitizer_applies(is_windows: bool, build_type: BuildType) -> bool:
@@ -508,11 +527,14 @@ def build(build_type: BuildType, distributed: bool = False, force: bool = False,
     asan = build_type == BuildType.asan
     dist = "ON" if distributed else "OFF"
     cmake_build_type = _CMAKE_BUILD_TYPE[build_type]
-    tree = build_tree(root, build_type, build_dir)
+    tree = build_tree(root, build_type, build_dir, distributed)
     tests = tests and not lean
 
     try:
         refuse_another_build_type(tree, cmake_build_type)
+        if build_dir is None:
+            K_TREE_VARIANTS.refuse_another_variant(
+                tree, tree_features(distributed), _clean_command(build_type, distributed))
         build_admission.refuse_a_stopped_gate(tree)
         refuse_unreusable_tree(driver, tree, generator=cfg.generator, root=root, program="sr")
     except SushiCoreError as error:
@@ -612,7 +634,7 @@ def test(label: Label | None, distributed: bool = False, filter: str | None = No
     console.header("Project Test")
     root = ws.root
     cfg = ws.cfg
-    build_dir = build_tree(root, build_type)
+    build_dir = build_tree(root, build_type, distributed=distributed)
     if not build_dir.is_dir():
         console.error(f"{build_dir.name}/ not found. Run `sr build` first.")
         return 1
@@ -622,9 +644,6 @@ def test(label: Label | None, distributed: bool = False, filter: str | None = No
             "(e.g. a Docker volume build reused on this host).\n"
             "  - run `sr build` to reconfigure it cleanly first.")
         return 1
-    if distributed:
-        console.info("Note: distributed tests only exist if built with --distributed.")
-
     # ctest spawns the test binaries, so it needs the same LD_LIBRARY_PATH repair as `run`.
     env = _run_environment(cfg, build_dir)
     # An inherited CUDA_LAUNCH_BLOCKING=1 serializes every kernel and breaks the overlap tests.
@@ -665,15 +684,12 @@ def bench(distributed: bool = False, filter: str | None = None,
     console.header("Project Bench")
     root = ws.root
     cfg = ws.cfg
-    build_dir = build_tree(root, build_type)
+    build_dir = build_tree(root, build_type, distributed=distributed)
     programs = sorted(p for p in (build_dir / "tests").glob("sr_*_benchmarks*")
                       if p.is_file() and p.suffix in ("", ".exe"))
     if not programs:
         console.error("No benchmark program found. Run `sr build` with SR_BUILD_BENCHMARKS=ON.")
         return 1
-    if distributed:
-        console.info("Note: distributed benchmarks only exist if built with --distributed.")
-
     env = _run_environment(cfg, build_dir)
     env.pop("CUDA_LAUNCH_BLOCKING", None)
     forwarded = [f"--gtest_filter={filter}"] if filter else []
@@ -695,7 +711,8 @@ K_SCENARIOS = ("graph_runtimes",)
 
 def bench_scenario(scenario: str, contenders: bool, options: list[str],
                    build_type: BuildType = K_BENCH_TYPE,
-                   surroundings: Surroundings | None = None) -> int:
+                   surroundings: Surroundings | None = None,
+                   distributed: bool = False) -> int:
     """Run a scenario benchmark with *options*; 2 for a scenario applications/benchmarks lacks.
 
     Args:
@@ -707,7 +724,7 @@ def bench_scenario(scenario: str, contenders: bool, options: list[str],
     if scenario not in K_SCENARIOS:
         console.error(f"No scenario benchmark '{scenario}'; there is {', '.join(K_SCENARIOS)}.")
         return 2
-    tree = build_tree(ws.root, build_type)
+    tree = build_tree(ws.root, build_type, distributed=distributed)
     env = _run_environment(ws.cfg, tree)
     env.pop("CUDA_LAUNCH_BLOCKING", None)
     return GraphRuntimesBench(ws, tree, env, _CMAKE_BUILD_TYPE[build_type]).run(contenders,
@@ -723,7 +740,7 @@ def run(target: str | None = None, sort: bool = False,
     console.header("Project Run")
     root = ws.root
     cfg = ws.cfg
-    build_dir = build_tree(root, build_type)
+    build_dir = build_tree(root, build_type, distributed=distributed_role is not None)
     if not build_dir.is_dir():
         console.error(f"{build_dir.name}/ not found. Run `sr build` first.")
         return 1
