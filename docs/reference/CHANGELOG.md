@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- 2026-12-17 — cli: Added `sr map`, which opens a zoomable map of the repository's modules and answers who depends on whom (`cli/`).
+
 ## v0.9.0 — 2026-12-16
 
 - 2026-12-16 — cmake: Made the package config find SushiProfiler, so find_package(SushiRuntime) works on a package built with the profiler (B-250).

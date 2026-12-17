@@ -27,7 +27,7 @@ K_VISIBLE = [
     "doctor", "env", "link", "package", "run", "setup", "test", "toolchain", "unlink",
 ]
 #: The groups sushicore adds whole; their commands are sushicore's to list, so only the group is checked.
-K_SUSHICORE_GROUPS = ("backlog", "design")
+K_SUSHICORE_GROUPS = ("backlog", "design", "map")
 K_GIT = (
     "git", "-c", "user.name=tests", "-c", "user.email=tests@example.invalid",
     "-c", "commit.gpgsign=false",

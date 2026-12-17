@@ -10,6 +10,7 @@ layer in ``sushiruntime.services``.
 
 from __future__ import annotations
 
+from importlib.util import find_spec
 from pathlib import Path
 from typing import Callable, NamedTuple, Optional, Sequence
 
@@ -359,6 +360,18 @@ register_design_commands(
     report=lambda line: console.success(line),
     group_cls=_help_group,
 )
+
+if find_spec("sushicore.map") is not None:
+    from sushicore.map import register_map_command
+
+    register_map_command(
+        app,
+        program=PROFILE.program,
+        panel=K_PROJECT,
+        project_root=find_project_root,
+        report=lambda line: console.success(line),
+        group_cls=_help_group,
+    )
 
 
 @container_app.command(
