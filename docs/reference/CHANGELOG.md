@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 2026-12-17 — cli: Raised sushicore to 0.25.7, the first release that carries `sr map` (`cli/pyproject.toml`).
 - 2026-12-17 — cli: Added `sr map`, which opens a zoomable map of the repository's modules and answers who depends on whom (`cli/`).
 
 ## v0.9.0 — 2026-12-16
