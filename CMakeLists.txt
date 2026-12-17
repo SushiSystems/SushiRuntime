@@ -3,7 +3,7 @@
 # Copyright (c) 2026-present Mustafa Garip & Sushi Systems
 # Licensed under the Apache License 2.0. See LICENSE.
 
-cmake_minimum_required(VERSION 3.20)
+cmake_minimum_required(VERSION 3.29)
 
 # SushiRuntime — compiler-agnostic, GPU-vendor-agnostic SYCL 2020 runtime.
 #
@@ -28,6 +28,40 @@ cmake_minimum_required(VERSION 3.20)
 set(SR_CMAKE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 list(APPEND CMAKE_MODULE_PATH "${SR_CMAKE_DIR}")
 
+# Put the sushicore package's cmake/ folder on CMAKE_MODULE_PATH when the caller did not
+# pass it (for example a direct cmake --preset run outside `sr build`).
+function(sushiruntime_find_sushicore_modules)
+    foreach(folder IN LISTS CMAKE_MODULE_PATH)
+        if(EXISTS "${folder}/SushiBuild.cmake")
+            return()
+        endif()
+    endforeach()
+    find_package(Python 3.11 QUIET COMPONENTS Interpreter)
+    if(NOT Python_Interpreter_FOUND)
+        message(FATAL_ERROR
+            "include(SushiBuild) needs the sushicore package, and no Python 3.11 interpreter "
+            "was found to ask for its cmake folder.")
+    endif()
+    execute_process(
+        COMMAND "${Python_EXECUTABLE}" -c
+                "import sushicore.cmake_modules as m; print(m.K_CMAKE_MODULES.as_posix())"
+        OUTPUT_VARIABLE folder
+        ERROR_VARIABLE error
+        RESULT_VARIABLE result
+        OUTPUT_STRIP_TRAILING_WHITESPACE)
+    if(NOT result EQUAL 0 OR NOT EXISTS "${folder}/SushiBuild.cmake")
+        message(FATAL_ERROR
+            "${Python_EXECUTABLE} has no sushicore package with SushiBuild.cmake; "
+            "install the CLI with pip install -e ./cli. ${error}")
+    endif()
+    message(STATUS "Found the sushicore CMake modules: ${folder}")
+    set(CMAKE_MODULE_PATH ${CMAKE_MODULE_PATH} "${folder}" PARENT_SCOPE)
+endfunction()
+
+sushiruntime_find_sushicore_modules()
+include(SushiBuild)
+sushi_vcpkg_disable_applocal()
+
 # --- Pre-project: options and toolchain shaping ----------------------------------
 include("${SR_CMAKE_DIR}/SushiRuntimeOptions.cmake") # every option a person or the CLI sets
 include("${SR_CMAKE_DIR}/SushiRuntimeVcpkg.cmake")   # (Windows) locate vcpkg + set the toolchain file
@@ -39,6 +73,8 @@ project(SushiRuntime VERSION 0.9.0 LANGUAGES CXX)
 message(STATUS ">>> SYCL toolchain: ${SR_SYCL_TOOLCHAIN} (${CMAKE_CXX_COMPILER})")
 
 # --- Post-project: policy, deps, and the GPU backend --------------------------
+sushi_build_policy()
+sushi_pin_abi()
 include("${SR_CMAKE_DIR}/SushiRuntimeLanguage.cmake") # policies and the C++17 baseline
 
 # Compile policy. BuildPolicy composes the warning, architecture, floating-point

@@ -23,6 +23,12 @@ option(SR_BUILD_BENCHMARKS
     "Build the benchmarks: the test tree's with SR_BUILD_TESTS, applications/benchmarks at top level"
     ON)
 option(SR_BUILD_EXAMPLES "Build applications/examples" ${SR_IS_TOP_LEVEL})
+option(SR_HEADER_CHECKS
+    "Compile every public header alone in a unit of its own (opt-in verification)"
+    OFF)
+option(SR_GPU_SKIP_INTEGRATED
+    "In SR_GPU_BACKEND=auto, skip integrated AMD GPUs when a discrete compute GPU is active"
+    ON)
 
 # What the runtime reports to SushiProfiler (modules/foundation/profile). The settings reach
 # the code through the generated profile_config.hpp and no compile definition, so a change of

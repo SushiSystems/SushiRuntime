@@ -49,11 +49,13 @@ set(SR_GPU_VENDORS cuda rocm intel)
 # vendor strategy files, which need them for flags such as intel/llvm's --cuda-path.
 foreach(_sr_vendor IN LISTS SR_GPU_VENDORS)
     string(TOUPPER "${_sr_vendor}" _sr_vendor_upper)
-    string(SUBSTRING "${_sr_vendor_upper}" 0 1 _sr_vendor_initial)
-    string(SUBSTRING "${_sr_vendor}" 1 -1 _sr_vendor_rest)
-    include("${CMAKE_CURRENT_LIST_DIR}/locate/${_sr_vendor_initial}${_sr_vendor_rest}Toolkit.cmake" OPTIONAL
-        RESULT_VARIABLE _sr_locator_file)
-    if(NOT _sr_locator_file)
+    if(_sr_vendor STREQUAL "cuda")
+        include("${CMAKE_CURRENT_LIST_DIR}/locate/CudaToolkit.cmake")
+    elseif(_sr_vendor STREQUAL "rocm")
+        include("${CMAKE_CURRENT_LIST_DIR}/locate/RocmToolkit.cmake")
+    elseif(_sr_vendor STREQUAL "intel")
+        include("${CMAKE_CURRENT_LIST_DIR}/locate/IntelToolkit.cmake")
+    else()
         message(FATAL_ERROR "gpu/locate/ has no toolkit locator for vendor '${_sr_vendor}'.")
     endif()
     cmake_language(CALL sushiruntime_gpu_locate_${_sr_vendor}_toolkit
@@ -61,9 +63,7 @@ foreach(_sr_vendor IN LISTS SR_GPU_VENDORS)
     set(SR_${_sr_vendor_upper}_TOOLKIT_ROOT "${_sr_toolkit_root}")
     list(APPEND _sr_toolkit_search_report "${_sr_vendor}: ${_sr_toolkit_searched}")
 endforeach()
-unset(_sr_vendor_initial)
-unset(_sr_vendor_rest)
-unset(_sr_locator_file)
+unset(_sr_vendor_upper)
 unset(_sr_toolkit_root)
 unset(_sr_toolkit_searched)
 
@@ -166,6 +166,7 @@ endforeach()
 # scope, so it is named for this loop alone: a vendor file that happened to write
 # _sr_entry would otherwise rename the backend that just ran.
 set(_sr_resolved "")
+set(SR_GPU_HAS_DISCRETE FALSE)
 
 foreach(_sr_entry IN LISTS _sr_request)
     set(SR_GPU_BACKEND_DECLINED FALSE)
@@ -180,6 +181,9 @@ foreach(_sr_entry IN LISTS _sr_request)
 
     if(NOT SR_GPU_BACKEND_DECLINED)
         list(APPEND _sr_resolved "${_sr_entry}")
+        if(_sr_entry STREQUAL "cuda")
+            set(SR_GPU_HAS_DISCRETE TRUE)
+        endif()
     endif()
 endforeach()
 

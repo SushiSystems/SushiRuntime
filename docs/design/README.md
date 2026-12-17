@@ -7,6 +7,7 @@ One document per topic. Look the topic up here before writing; extend the docume
 <!-- topics:begin -->
 | Topic | State | About |
 | --- | --- | --- |
+| [BUILD_THROUGHPUT](BUILD_THROUGHPUT/README.md) | Open | SushiBuild policy adoption, opt-in header checks, bounded SYCL linking, compute-GPU targeting, shared PCH and test kernel consolidation |
 | [ENGINE_BACKBONE_REFACTOR](ENGINE_BACKBONE_REFACTOR/README.md) | Open | The runtime's simulation core is already the right machine: dependency-inferred DAG, compile-once replay, late-bound sizes and bases, fixed-order deterministic reductions, interval-exact... |
 | [GLOBAL_HANDLE](GLOBAL_HANDLE/README.md) | Open | One identity for every buffer on every device and machine, resolved by the runtime, with the copies between devices planned as graph nodes. |
 | [GRAPH_REPLAY](GRAPH_REPLAY/README.md) | Open | SushiEngine's matter device solver is launch-bound on the device. |

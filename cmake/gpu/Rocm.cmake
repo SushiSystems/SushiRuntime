@@ -47,8 +47,17 @@ if(NOT DEFINED SR_AMD_ARCH OR SR_AMD_ARCH STREQUAL "")
     endif()
 
     # Windows ships no rocm_agent_enumerator. hipInfo, which sits beside hipcc in the toolkit
-    # the CLI passed as SR_ROCM_PATH, lists each agent with its gcnArchName.
+    # the CLI passed as SR_ROCM_PATH, lists each agent with its gcnArchName and isIntegrated flag.
+    # On Linux, hipInfo is also queried when SR_GPU_SKIP_INTEGRATED needs to distinguish an APU
+    # from a discrete AMD GPU alongside another discrete accelerator.
+    set(_sr_need_hipinfo FALSE)
     if(WIN32 AND NOT _sr_gfx AND SR_ROCM_TOOLKIT_ROOT)
+        set(_sr_need_hipinfo TRUE)
+    elseif(NOT WIN32 AND _sr_gfx AND SR_ROCM_TOOLKIT_ROOT
+           AND SR_GPU_SKIP_INTEGRATED AND NOT SR_GPU_BACKEND_EXPLICIT AND SR_GPU_HAS_DISCRETE)
+        set(_sr_need_hipinfo TRUE)
+    endif()
+    if(_sr_need_hipinfo)
         find_program(_sr_hipinfo hipInfo PATHS "${SR_ROCM_TOOLKIT_ROOT}/bin" NO_DEFAULT_PATH)
         if(_sr_hipinfo)
             execute_process(
@@ -56,12 +65,27 @@ if(NOT DEFINED SR_AMD_ARCH OR SR_AMD_ARCH STREQUAL "")
                 OUTPUT_VARIABLE _sr_hip_report
                 ERROR_QUIET
             )
-            string(REGEX MATCHALL "gcnArchName: *gfx[0-9a-f]+" _sr_hip_lines "${_sr_hip_report}")
-            foreach(_sr_line IN LISTS _sr_hip_lines)
-                string(REGEX REPLACE "^.*(gfx[0-9a-f]+)$" "\\1" _sr_line "${_sr_line}")
-                list(APPEND _sr_gfx "${_sr_line}")
+            set(_sr_hip_gfx "")
+            string(REPLACE "device#" ";device#" _sr_hip_blocks "${_sr_hip_report}")
+            foreach(_sr_block IN LISTS _sr_hip_blocks)
+                if(_sr_block MATCHES "gcnArchName:[ \t]*(gfx[0-9a-f]+)")
+                    set(_sr_arch "${CMAKE_MATCH_1}")
+                    if(SR_GPU_SKIP_INTEGRATED AND NOT SR_GPU_BACKEND_EXPLICIT
+                       AND SR_GPU_HAS_DISCRETE
+                       AND _sr_block MATCHES "isIntegrated:[ \t]*1")
+                        message(STATUS
+                            "GPU auto-detect: skipping integrated AMD GPU (${_sr_arch}) because "
+                            "a discrete compute GPU is active. Set -DSR_GPU_SKIP_INTEGRATED=OFF "
+                            "or -DSR_GPU_BACKEND=\"cuda;rocm\" to build it.")
+                    else()
+                        list(APPEND _sr_hip_gfx "${_sr_arch}")
+                    endif()
+                endif()
             endforeach()
-            list(REMOVE_DUPLICATES _sr_gfx)
+            list(REMOVE_DUPLICATES _sr_hip_gfx)
+            if(WIN32 OR NOT _sr_hip_gfx STREQUAL "${_sr_gfx}")
+                set(_sr_gfx "${_sr_hip_gfx}")
+            endif()
         endif()
     endif()
 

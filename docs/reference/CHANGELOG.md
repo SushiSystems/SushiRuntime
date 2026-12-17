@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 2026-12-17 — cmake: Adopted `SushiBuild` on CMake 3.29, gated header checks, bounded SYCL link jobs, enabled reused PCH and unity tests, and made GPU locator includes explicit; not built yet (`docs/design/BUILD_THROUGHPUT/README.md`).
 - 2026-12-17 — cli: Moved distributed builds to a build tree of their own, selected with the same flag in every command that reads a tree (`cli/`).
 - 2026-12-17 — cli: Raised sushicore to 0.25.8 with the other repositories of the stack (`cli/pyproject.toml`).
 - 2026-12-17 — cli: Raised sushicore to 0.25.7, the first release that carries `sr map` (`cli/pyproject.toml`).

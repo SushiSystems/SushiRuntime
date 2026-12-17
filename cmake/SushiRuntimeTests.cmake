@@ -19,35 +19,8 @@
 # every gating run, and runs apart from the shards.
 # `sr test --label <size>` selects one label.
 
-# Puts the cmake folder of the installed sushicore package on CMAKE_MODULE_PATH, where
-# include(SushiTestSupport) looks. The CLI passes the folder itself; a configure from
-# CMakePresets.json asks the Python interpreter's sushicore for it, so no machine path is kept.
-function(sushiruntime_find_sushicore_modules)
-    foreach(folder IN LISTS CMAKE_MODULE_PATH)
-        if(EXISTS "${folder}/SushiTestSupport.cmake")
-            return()
-        endif()
-    endforeach()
-    find_package(Python 3.11 QUIET COMPONENTS Interpreter)
-    if(NOT Python_Interpreter_FOUND)
-        message(FATAL_ERROR "include(SushiTestSupport) needs the sushicore package, and no "
-                            "Python 3.11 interpreter was found to ask for its cmake folder")
-    endif()
-    execute_process(
-        COMMAND "${Python_EXECUTABLE}" -c
-                "import sushicore.cmake_modules as m; print(m.K_CMAKE_MODULES.as_posix())"
-        OUTPUT_VARIABLE folder
-        ERROR_VARIABLE error
-        RESULT_VARIABLE result
-        OUTPUT_STRIP_TRAILING_WHITESPACE)
-    if(NOT result EQUAL 0 OR NOT EXISTS "${folder}/SushiTestSupport.cmake")
-        message(FATAL_ERROR "${Python_EXECUTABLE} has no sushicore package with "
-                            "SushiTestSupport.cmake; install the CLI with pip install -e ./cli. "
-                            "${error}")
-    endif()
-    message(STATUS "Found the sushicore CMake modules: ${folder}")
-    set(CMAKE_MODULE_PATH ${CMAKE_MODULE_PATH} "${folder}" PARENT_SCOPE)
-endfunction()
+# sushiruntime_find_sushicore_modules() is defined in the root CMakeLists.txt before
+# include(SushiBuild); SushiTestSupport is already loaded through SushiBuild.
 
 # Suite.Case names of the intermittent tests, each with its known issue
 # in docs/backlog/.
@@ -107,11 +80,7 @@ endif()
 enable_testing()
 find_package(GTest CONFIG REQUIRED)
 
-# The tolerance helper, tolerance.hpp, comes from the sushicore package: the function above puts
-# the package's cmake/ folder on CMAKE_MODULE_PATH, and sushi_test_support() adds the helper's
-# folder to a target.
-sushiruntime_find_sushicore_modules()
-include(SushiTestSupport)
+# SushiTestSupport is already included via include(SushiBuild) in the root CMakeLists.txt.
 
 # The imported GTest targets ask for cxx_std_14, which a compiler newer than CMake's
 # feature table cannot answer; the tree pins C++17 itself.
@@ -201,7 +170,11 @@ function(sushiruntime_add_test_program)
         CXX_STANDARD 17
         CXX_STANDARD_REQUIRED ON
         RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/tests")
-    sushiruntime_apply_sycl(${ARG_NAME} SOURCES ${ARG_SOURCES} DEVICE_SOURCES ${ARG_DEVICE_SOURCES})
+    if(ARG_DEVICE_SOURCES)
+        sushiruntime_apply_sycl(${ARG_NAME} SOURCES ${ARG_SOURCES} DEVICE_SOURCES ${ARG_DEVICE_SOURCES})
+    else()
+        sushiruntime_apply_sycl(${ARG_NAME} SOURCES ${ARG_SOURCES} HOST_HEADERS)
+    endif()
     if(WIN32)
         add_dependencies(${ARG_NAME} sushiruntime_tests_runtime_dll)
     endif()
@@ -463,6 +436,32 @@ function(sushiruntime_add_test_objects)
         CXX_STANDARD 17
         CXX_STANDARD_REQUIRED ON)
     sushiruntime_apply_sycl(${ARG_NAME} SOURCES ${ARG_SOURCES} DEVICE_SOURCES ${ARG_DEVICE_SOURCES})
+    if(SR_SYCL_PER_SOURCE)
+        if(NOT TARGET sushiruntime_test_pch)
+            sushi_precompile_headers_donor(sushiruntime_test_pch
+                EXTRA <gtest/gtest.h>
+                LINK GTest::gtest sushiruntime_internal_headers)
+            sushiruntime_apply_build_policy(sushiruntime_test_pch)
+            set_target_properties(sushiruntime_test_pch PROPERTIES
+                CXX_STANDARD 17
+                CXX_STANDARD_REQUIRED ON)
+        endif()
+        set(_sr_pch_skip ${ARG_DEVICE_SOURCES})
+        foreach(_src IN LISTS ARG_SOURCES)
+            get_filename_component(_base "${_src}" NAME)
+            if(_base MATCHES "^compile_|^gate_unit_|^test_device_pass\\.cpp$")
+                list(APPEND _sr_pch_skip "${_src}")
+            endif()
+        endforeach()
+        list(REMOVE_DUPLICATES _sr_pch_skip)
+        list(LENGTH ARG_SOURCES _sr_total_srcs)
+        list(LENGTH _sr_pch_skip _sr_skip_srcs)
+        if(_sr_total_srcs GREATER _sr_skip_srcs)
+            sushi_precompile_headers(${ARG_NAME}
+                REUSE_FROM sushiruntime_test_pch
+                SKIP ${_sr_pch_skip})
+        endif()
+    endif()
     sushiruntime_check_test_sizes(${ARG_NAME} ${ARG_SOURCES})
 
     sushiruntime_scan_test_sources(patterns declared ${ARG_SOURCES})
@@ -471,6 +470,9 @@ function(sushiruntime_add_test_objects)
     string(REGEX REPLACE "/.*$" "" tier "${folder}")
     set_property(GLOBAL APPEND PROPERTY SR_TEST_TIERS ${tier})
     set_property(GLOBAL APPEND PROPERTY SR_TEST_OBJECTS_${tier} ${ARG_NAME})
+    if(ARG_DEVICE_SOURCES)
+        set_property(GLOBAL PROPERTY SR_TIER_HAS_DEVICE_${tier} TRUE)
+    endif()
     set_property(TARGET ${ARG_NAME} PROPERTY SR_TEST_MODULE "${ARG_MODULE}")
     set_property(TARGET ${ARG_NAME} PROPERTY SR_TEST_PATTERNS "${patterns}")
     set_property(TARGET ${ARG_NAME} PROPERTY SR_TEST_DECLARED "${declared}")
@@ -498,7 +500,12 @@ function(sushiruntime_add_tier_test_programs)
             CXX_STANDARD 17
             CXX_STANDARD_REQUIRED ON
             RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/tests")
-        sushiruntime_apply_sycl(${program})
+        get_property(tier_has_device GLOBAL PROPERTY SR_TIER_HAS_DEVICE_${tier})
+        if(tier_has_device)
+            sushiruntime_apply_sycl(${program} DEVICE_LINK)
+        else()
+            sushiruntime_apply_sycl(${program} HOST_HEADERS)
+        endif()
         if(WIN32)
             add_dependencies(${program} sushiruntime_tests_runtime_dll)
         endif()

@@ -3,7 +3,7 @@
 # Copyright (c) 2026-present Mustafa Garip & Sushi Systems
 # Licensed under the Apache License 2.0. See LICENSE.
 
-cmake_minimum_required(VERSION 3.20)
+cmake_minimum_required(VERSION 3.29)
 
 # Each example is one self-contained binary linked against the library, with the
 # SYCL policy of cmake/SushiRuntimeSyclTarget.cmake applied. The standalone
@@ -37,8 +37,12 @@ function(sushiruntime_add_example name)
     set_target_properties(${name} PROPERTIES
         CXX_STANDARD 17
         CXX_STANDARD_REQUIRED ON)
-    sushiruntime_apply_sycl(${name}
-        SOURCES ${device_sources} ${host_sources} DEVICE_SOURCES ${device_sources})
+    if(device_sources)
+        sushiruntime_apply_sycl(${name}
+            SOURCES ${device_sources} ${host_sources} DEVICE_SOURCES ${device_sources})
+    else()
+        sushiruntime_apply_sycl(${name} SOURCES ${host_sources} HOST_HEADERS)
+    endif()
     if(WIN32)
         # A dependency, so the staging runs before this target links and its
         # applocal pass reads the directory.

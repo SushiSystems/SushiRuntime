@@ -56,22 +56,34 @@ function(sushiruntime_sycl_device_options out_compile out_link)
         # -Xsycl-target-frontend spelling reaches it too, but the driver reports it unused.
         list(APPEND compile "SHELL:-Xarch_device -O3")
         list(APPEND link -O3)
+        _sushi_sycl_device_link_jobs(_sr_link_jobs)
+        if(_sr_link_jobs GREATER 1)
+            list(APPEND link "-fsycl-max-parallel-link-jobs=${_sr_link_jobs}")
+        endif()
     endif()
     set(${out_compile} "${compile}" PARENT_SCOPE)
     set(${out_link} "${link}" PARENT_SCOPE)
 endfunction()
 
-# sushiruntime_apply_sycl(<target> [SOURCES <file>...] [DEVICE_SOURCES <file>...])
-#   Applies the SYCL policy to <target>. DEVICE_SOURCES, each a source of <target>, compile with
-#   the device options; the other units compile for the host. An executable or a shared library
-#   links with the device options. SOURCES are the units that include SYCL; a toolchain without
-#   per-source compilation registers them with add_sycl_to_target() and compiles every unit of
-#   <target> with the device options.
+# sushiruntime_apply_sycl(<target> [SOURCES <file>...] [DEVICE_SOURCES <file>...]
+#                         [HOST_HEADERS] [DEVICE_LINK])
+#   Applies the SYCL policy to <target>. On intel-llvm (SR_SYCL_PER_SOURCE):
+#     - HOST_HEADERS gives an executable or library the SYCL headers and host SYCL runtime import
+#       library with no -fsycl device link.
+#     - DEVICE_LINK attaches the device link options without compiling device sources (for shared
+#       libraries or tier test executables linking object libraries that carry device code).
+#     - DEVICE_SOURCES compiles only those sources for the device and links with the device options.
+#   On toolchains without per-source compilation, SOURCES are registered with add_sycl_to_target()
+#   and every unit of <target> takes the device options.
 function(sushiruntime_apply_sycl target)
-    cmake_parse_arguments(ARG "" "" "SOURCES;DEVICE_SOURCES" ${ARGN})
+    cmake_parse_arguments(ARG "HOST_HEADERS;DEVICE_LINK" "" "SOURCES;DEVICE_SOURCES" ${ARGN})
     if(ARG_UNPARSED_ARGUMENTS)
         message(FATAL_ERROR
             "sushiruntime_apply_sycl(${target}): unexpected '${ARG_UNPARSED_ARGUMENTS}'.")
+    endif()
+    if(ARG_HOST_HEADERS AND (ARG_DEVICE_LINK OR ARG_DEVICE_SOURCES))
+        message(FATAL_ERROR
+            "sushiruntime_apply_sycl(${target}): HOST_HEADERS excludes DEVICE_LINK and DEVICE_SOURCES.")
     endif()
 
     get_target_property(target_sources ${target} SOURCES)
@@ -85,11 +97,11 @@ function(sushiruntime_apply_sycl target)
 
     sushiruntime_sycl_device_options(device_compile device_link)
     get_target_property(type ${target} TYPE)
-    if(type STREQUAL "EXECUTABLE" OR type STREQUAL "SHARED_LIBRARY")
-        target_link_options(${target} PRIVATE ${device_link})
-    endif()
 
     if(NOT SR_SYCL_PER_SOURCE)
+        if(type STREQUAL "EXECUTABLE" OR type STREQUAL "SHARED_LIBRARY")
+            target_link_options(${target} PRIVATE ${device_link})
+        endif()
         if(ARG_SOURCES)
             add_sycl_to_target(TARGET ${target} SOURCES ${ARG_SOURCES})
         endif()
@@ -97,17 +109,22 @@ function(sushiruntime_apply_sycl target)
         return()
     endif()
 
-    if(ARG_DEVICE_SOURCES)
-        # A source's COMPILE_OPTIONS does not expand SHELL: groups, so each group becomes its arguments.
-        set(source_options "")
-        foreach(option IN LISTS device_compile)
-            if(option MATCHES "^SHELL:(.*)$")
-                separate_arguments(group NATIVE_COMMAND "${CMAKE_MATCH_1}")
-                list(APPEND source_options ${group})
-            else()
-                list(APPEND source_options "${option}")
+    if(ARG_HOST_HEADERS)
+        if(type STREQUAL "EXECUTABLE" OR type STREQUAL "SHARED_LIBRARY")
+            sushi_sycl_host_runtime_lib(_sr_host_lib)
+            if(_sr_host_lib)
+                target_link_libraries(${target} PRIVATE "${_sr_host_lib}")
             endif()
-        endforeach()
+        endif()
+        return()
+    endif()
+
+    if(type STREQUAL "EXECUTABLE" OR type STREQUAL "SHARED_LIBRARY")
+        target_link_options(${target} PRIVATE ${device_link})
+    endif()
+
+    if(ARG_DEVICE_SOURCES)
+        sushi_sycl_source_options(source_options ${device_compile})
         set_source_files_properties(${ARG_DEVICE_SOURCES} TARGET_DIRECTORY ${target}
             PROPERTIES COMPILE_OPTIONS "${source_options}")
     endif()

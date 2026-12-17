@@ -57,38 +57,25 @@ endfunction()
 # headers include; an installed header includes none.
 function(sushiruntime_add_header_check)
     cmake_parse_arguments(ARG "" "MODULE;INCLUDE_ROOT" "EXCLUDE;EXTERNAL" ${ARGN})
-
-    file(GLOB_RECURSE headers CONFIGURE_DEPENDS RELATIVE "${ARG_INCLUDE_ROOT}"
-        "${ARG_INCLUDE_ROOT}/*.hpp" "${ARG_INCLUDE_ROOT}/*.h")
-    if(ARG_EXCLUDE)
-        list(REMOVE_ITEM headers ${ARG_EXCLUDE})
-    endif()
-    if(NOT headers)
-        return()
-    endif()
-
-    set(units "")
-    foreach(header IN LISTS headers)
-        string(MAKE_C_IDENTIFIER "${header}" unit_name)
-        set(unit "${CMAKE_CURRENT_BINARY_DIR}/header_check/${unit_name}.cpp")
-        file(CONFIGURE OUTPUT "${unit}" CONTENT "#include <${header}>\n" @ONLY)
-        list(APPEND units "${unit}")
-    endforeach()
-
     set(check "sushiruntime_module_${ARG_MODULE}_header_check")
-    add_library(${check} OBJECT ${units})
-    target_link_libraries(${check} PRIVATE
-        "sushiruntime_module_${ARG_MODULE}" sushiruntime_deterministic_fp IntelSYCL::SYCL_CXX
-        ${ARG_EXTERNAL})
-    target_compile_definitions(${check} PRIVATE
-        NOMINMAX WIN32_LEAN_AND_MEAN
-        $<$<BOOL:${SR_ENABLE_DISTRIBUTED}>:SR_DISTRIBUTED>)
-    sushiruntime_apply_build_policy(${check})
-    set_target_properties(${check} PROPERTIES
-        CXX_STANDARD 17
-        CXX_STANDARD_REQUIRED ON
-        POSITION_INDEPENDENT_CODE ON)
-    sushiruntime_apply_sycl(${check} SOURCES ${units})
+    sushi_header_checks(
+        TARGET ${check}
+        INCLUDE_ROOT "${ARG_INCLUDE_ROOT}"
+        OPTION SR_HEADER_CHECKS
+        EXCLUDE ${ARG_EXCLUDE}
+        LINK "sushiruntime_module_${ARG_MODULE}" sushiruntime_deterministic_fp IntelSYCL::SYCL_CXX
+            ${ARG_EXTERNAL}
+        DEFINITIONS NOMINMAX WIN32_LEAN_AND_MEAN
+            $<$<BOOL:${SR_ENABLE_DISTRIBUTED}>:SR_DISTRIBUTED>)
+    if(TARGET ${check})
+        sushiruntime_apply_build_policy(${check})
+        set_target_properties(${check} PROPERTIES
+            CXX_STANDARD 17
+            CXX_STANDARD_REQUIRED ON
+            POSITION_INDEPENDENT_CODE ON)
+        get_target_property(units ${check} SOURCES)
+        sushiruntime_apply_sycl(${check} SOURCES ${units} HOST_HEADERS)
+    endif()
 endfunction()
 
 # sushiruntime_add_exported_module(NAME <module> INCLUDE_ROOT <dir> [DEPENDS <module>...]
@@ -258,6 +245,34 @@ function(sushiruntime_add_module)
             set(sycl_sources ${sources})
         endif()
         sushiruntime_apply_sycl(${objects} SOURCES ${sycl_sources} DEVICE_SOURCES ${device_sources})
+        if(SR_SYCL_PER_SOURCE AND NOT ARG_TEST_ONLY)
+            set(_sr_has_pkg_external FALSE)
+            foreach(_ext IN LISTS ARG_EXTERNAL)
+                if(_ext MATCHES "^PkgConfig::")
+                    set(_sr_has_pkg_external TRUE)
+                endif()
+            endforeach()
+            if(NOT _sr_has_pkg_external)
+                if(NOT TARGET sushiruntime_lib_pch)
+                    sushi_precompile_headers_donor(sushiruntime_lib_pch
+                        LINK sushiruntime_deterministic_fp IntelSYCL::SYCL_CXX
+                        DEFINITIONS SUSHIRUNTIME_EXPORTS NOMINMAX WIN32_LEAN_AND_MEAN
+                            $<$<BOOL:${SR_ENABLE_DISTRIBUTED}>:SR_DISTRIBUTED>
+                        VISIBILITY_HIDDEN PIC)
+                    sushiruntime_apply_build_policy(sushiruntime_lib_pch)
+                    set_target_properties(sushiruntime_lib_pch PROPERTIES
+                        CXX_STANDARD 17
+                        CXX_STANDARD_REQUIRED ON)
+                endif()
+                list(LENGTH sources _sr_src_count)
+                list(LENGTH device_sources _sr_dev_count)
+                if(_sr_src_count GREATER _sr_dev_count)
+                    sushi_precompile_headers(${objects}
+                        REUSE_FROM sushiruntime_lib_pch
+                        SKIP ${device_sources})
+                endif()
+            endif()
+        endif()
         if(ARG_TEST_ONLY)
             target_link_libraries(${objects} PRIVATE sushiruntime_internal_headers)
             set_property(GLOBAL APPEND PROPERTY SUSHIRUNTIME_TEST_OBJECT_TARGETS ${objects})
