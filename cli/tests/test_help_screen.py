@@ -2,7 +2,7 @@
 # SushiRuntime - https://github.com/SushiSystems/SushiRuntime
 # Copyright (c) 2026-present Mustafa Garip & Sushi Systems
 # Licensed under the Apache License 2.0. See LICENSE.
-"""sr's help screen groups its commands under four headings and carries examples."""
+"""sr's help screen groups its commands under five headings and carries examples."""
 
 from __future__ import annotations
 
@@ -20,9 +20,10 @@ pytestmark = pytest.mark.medium
 
 K_GROUPS = {
     "Toolchain": ["toolchain"],
-    "Project": ["build", "test", "bench", "run", "package", "clean", "docs", "backlog", "design", "map"],
+    "Project": ["build", "test", "bench", "run", "package", "clean", "docs"],
     "Diagnostics": ["config", "env", "setup", "doctor", "link", "unlink"],
     "Container": ["container"],
+    "Records": ["backlog", "design", "map"],
 }
 K_CONTAINER_COMMANDS = ["build", "run"]
 K_COLOURS = "green|red|yellow|cyan|blue|dim"
@@ -55,7 +56,7 @@ def _commands_by_heading(page: str) -> dict[str, list[str]]:
     return grouped
 
 
-def test_root_help_lists_the_four_groups_with_the_sub_app_last():
+def test_root_help_lists_the_five_groups_in_order():
     lines = [line.rstrip() for line in _run("--help").splitlines()]
     positions = [lines.index(heading) for heading in K_GROUPS]
     assert positions == sorted(positions)

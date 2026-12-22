@@ -17,6 +17,7 @@ from typing import Callable, NamedTuple, Optional, Sequence
 import typer
 from sushicore import entry
 from sushicore.clean_command import register_clean_command
+from sushicore.command_surface import K_RECORDS_PANEL
 from sushicore.diag_commands import register_diagnostic_commands
 from sushicore.backlog import register_backlog_commands
 from sushicore.design import register_design_commands
@@ -352,7 +353,7 @@ register_docs_commands(
 register_backlog_commands(
     app,
     program=PROFILE.program,
-    panel=K_PROJECT,
+    panel=K_RECORDS_PANEL,
     project_root=find_project_root,
     report=lambda line: console.success(line),
     group_cls=_help_group,
@@ -361,7 +362,7 @@ register_backlog_commands(
 register_design_commands(
     app,
     program=PROFILE.program,
-    panel=K_PROJECT,
+    panel=K_RECORDS_PANEL,
     project_root=find_project_root,
     report=lambda line: console.success(line),
     group_cls=_help_group,
@@ -373,7 +374,7 @@ if find_spec("sushicore.map") is not None:
     register_map_command(
         app,
         program=PROFILE.program,
-        panel=K_PROJECT,
+        panel=K_RECORDS_PANEL,
         project_root=find_project_root,
         report=lambda line: console.success(line),
         group_cls=_help_group,
