@@ -13,6 +13,14 @@ Each file includes one header alone, so the header carries every include it need
 plain struct, an alias or a function alias, which have no behaviour of their own to test. The promise of
 `LateBindings` that a default count uses the baked width is held by `test_node_widths.cpp`.
 
+## test_dispatch_device.cpp
+
+DispatchDeviceScope, which names the device the command group being built runs on.
+
+| Test | What it proves |
+| --- | --- |
+| `Medium_DispatchDeviceScope.NamesTheDeviceOfTheInnermostOpenScope` | The device is named only while a scope is open, and an inner scope restores the outer one. It makes a `sycl::device`, so it runs medium. |
+
 ## test_dispatch_events.cpp
 
 DispatchEventScope, which collects the events a task body hands over.

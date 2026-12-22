@@ -17,6 +17,7 @@ sushiruntime_add_module_tests(
         compile_split_stage.cpp
         compile_task_work.cpp
         compile_usm_placement_memory.cpp
+        test_dispatch_device.cpp
         test_dispatch_events.cpp
         test_handle_location.cpp
         test_in_memory_offload_coordinator.cpp

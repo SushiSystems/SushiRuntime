@@ -13,6 +13,7 @@ sushiruntime_add_module(
         bound_operands.cpp
         bound_pointers.cpp
         buffer.cpp
+        dispatch_device.cpp
         dispatch_events.cpp
         emit_dynamic.cpp
         graph_id.cpp

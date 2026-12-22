@@ -42,6 +42,7 @@
 
 #include <SushiRuntime/core/assert.hpp>
 #include <SushiRuntime/core/span.hpp>
+#include <SushiRuntime/task/dispatch_device.hpp>
 #include <SushiRuntime/task/node.hpp>
 
 namespace SushiRuntime
@@ -52,10 +53,15 @@ namespace SushiRuntime
         {
             using Internal::Graph::Node;
 
-            /** @brief Adds a node that runs @p node's command group after @p after. */
-            GraphNode add_node(ModifiableGraph& graph, Node& node, const std::vector<GraphNode>& after)
+            /** @brief Adds a node that runs @p node's command group on @p device after @p after. */
+            GraphNode add_node(ModifiableGraph& graph, const sycl::device& device, Node& node,
+                               const std::vector<GraphNode>& after)
             {
-                auto group = [&node](sycl::handler& h) { node.execute(h); };
+                auto group = [&device, &node](sycl::handler& h)
+                {
+                    const Internal::Graph::DispatchDeviceScope scope(device);
+                    node.execute(h);
+                };
                 if (after.empty())
                     return graph.add(group);
                 return graph.add(group, {GraphExtension::property::node::depends_on(after)});
@@ -125,7 +131,7 @@ namespace SushiRuntime
                         after.insert(after.end(), copy_after.begin(), copy_after.end());
                     Node& node = *order[position];
                     const WordsLoan loan(node, executable_.words_for(position));
-                    added[position] = add_node(graph, node, after);
+                    added[position] = add_node(graph, device_, node, after);
                 }
                 copy_ends.clear();
                 for (const std::uint32_t position : ends_)

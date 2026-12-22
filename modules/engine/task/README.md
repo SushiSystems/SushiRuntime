@@ -46,6 +46,7 @@ fields it stores behind `OffloadState::payload`.
 | `recording_task.hpp` | `Internal::Scheduler::RecordingTask`, a host task that counts its runs and completions and submits nothing |
 | `node_widths.hpp` | `Internal::Graph::NodeWidths`, `Internal::Graph::snapshot_widths` (defined in `modules/engine/task/source/node_widths.cpp`) |
 | `task_submission.hpp` | `Internal::Graph::submit_task`, `Internal::Graph::submit_task_discarding` (defined in `modules/engine/task/source/task_submission.cpp`): submit one task behind its event dependencies and, for `submit_task`, one more event (the trailing `after`, null by default, which the scheduler sets for a node released at its predecessor's submit; `ChainRun` passes none), the one path `ChainRun` and `TaskScheduler` share; both return a `Result`, which holds the error a host body returned |
+| `dispatch_device.hpp` | `Internal::Graph::DispatchDeviceScope`, the thread-local scope that names the device a command group runs on |
 | `dispatch_events.hpp` | `Internal::DispatchEvents::DispatchEventScope`, the thread-local scope that collects the events a task body hands over |
 | `node_placement.hpp` | `Internal::Graph::K_DEFAULT_PLACEMENT`, `Internal::Graph::placement_of`, `Internal::Graph::anchor_of` and `Internal::Graph::anchor_device` (defined in `modules/engine/task/source/node_placement.cpp`): the one anchor rule, the handle a node is anchored to and its owning device, and the device a node runs on |
 | `handle_location.hpp` | The memory space of each device (host 0, device i at i + 1), `locate()`, the lowest device instance of a handle, and `resolve_on_device()`, the pointer a node dispatched on a device works on; both read a `HandleResolver` only |
@@ -89,6 +90,13 @@ exported, so the library and every program linked to it see one instance; an inl
 would give each DLL its own. The returned event must complete after every handed-over event, since
 the dispatch is timed across the handed-over ones and completes with the returned one. The body
 signature and `execute_host()` are unchanged.
+
+## The device a command group runs on
+
+SYCL hands a command group its handler and no device. `submit_task()`, `submit_task_discarding()` and the
+recording of a replay open a `DispatchDeviceScope` over the queue's or the graph's device around
+`Task::execute()`, and the API's `dispatch_device()` reads it. The slot is a `thread_local` defined once
+in `source/dispatch_device.cpp` and exported, for the reason the event slot above is.
 
 ## The pointers a kernel receives
 

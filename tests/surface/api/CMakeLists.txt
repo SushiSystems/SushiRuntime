@@ -64,6 +64,7 @@ sushiruntime_add_module_tests(
         graph/test_batch_run_handle.cpp
         graph/test_bound_operands.cpp
         graph/test_device_sized.cpp
+        graph/test_dispatch_device.cpp
         graph/test_dispatch_events.cpp
         graph/test_dynamic_graph/test_dynamic_graph_regions.cpp
         graph/test_dynamic_graph/test_dynamic_graph_node_events.cpp
@@ -134,6 +135,7 @@ sushiruntime_add_module_tests(
         graph/plumbing/test_step_driver/test_step_driver.cpp
         graph/test_batch_run_handle.cpp
         graph/test_device_sized.cpp
+        graph/test_dispatch_device.cpp
         graph/test_dispatch_events.cpp
         graph/test_dynamic_graph/test_dynamic_graph_regions.cpp
         graph/test_dynamic_graph/test_dynamic_graph_node_events.cpp

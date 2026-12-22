@@ -69,3 +69,20 @@ TEST_F(Small_EmitLateCountResolver, TheFillReceivesTheLiveCounts)
 
     EXPECT_EQ(TestSupport::contents(out), (std::vector<int>{6, 4}));
 }
+
+/** @brief Tests that a resolver a host provider feeds asks to be submitted at every step. */
+TEST(Small_LateCountResolverForm, AHostProviderKeepsTheResolverOutOfARecording)
+{
+    const std::array<LateCount, 2> counts{LateCount::fixed(6),
+                                          LateCount::from_host(10, [] { return std::size_t{4}; })};
+
+    EXPECT_EQ(Detail::resolver_submit_form(counts), Detail::SubmitForm::StepBound);
+}
+
+/** @brief Tests that a resolver of counts no host code changes is one a recording can keep. */
+TEST(Small_LateCountResolverForm, FixedCountsLetTheResolverBeRecorded)
+{
+    const std::array<LateCount, 2> counts{LateCount::fixed(6), LateCount::fixed(10)};
+
+    EXPECT_EQ(Detail::resolver_submit_form(counts), Detail::SubmitForm::Fixed);
+}

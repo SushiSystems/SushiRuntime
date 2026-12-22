@@ -275,6 +275,26 @@ namespace SushiRuntime
             }
 
             /**
+             * @brief Records a raw command group as raw_kernel(access, body) whose body reads its
+             *        operands' pointers through bound_operands(), so the node may run on any device.
+             * @param handles The buffer of each operand, in the order the body reads them.
+             * @param kernel_body Callable invoked as kernel_body(sycl::handler&); it submits the same
+             *        work at every step and may own what its operands need to stay allocated.
+             * @see modules/surface/api/include/SushiRuntime/api/graph/README.md
+             */
+            template <class F>
+            std::size_t raw_kernel(Access access, std::vector<GlobalHandle> handles,
+                                   F&& kernel_body, NodeOptions options = {})
+            {
+                return record(Detail::operand_raw_node(std::move(access.reads),
+                                                       std::move(access.writes),
+                                                       std::move(handles),
+                                                       std::forward<F>(kernel_body),
+                                                       options.width),
+                              access.lives, options);
+            }
+
+            /**
              * @brief Records a launch whose kernel gets one raw pointer per capture.
              * @tparam Launch std::size_t, Extent<N> or NdRange<N>.
              * @param pointers A std::tuple of pointers, passed to kernel_body after the index;

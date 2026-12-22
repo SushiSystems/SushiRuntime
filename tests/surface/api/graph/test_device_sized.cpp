@@ -34,6 +34,7 @@
 #include <vector>
 
 #include <gtest/gtest.h>
+#include <sycl/sycl.hpp>
 
 #include <SushiRuntime/api/data/buffer.hpp>
 #include <SushiRuntime/api/data/device_index.hpp>
@@ -43,10 +44,12 @@
 #include <SushiRuntime/api/graph/graph.hpp>
 #include <SushiRuntime/api/graph/node_options.hpp>
 #include <SushiRuntime/api/graph/recorder.hpp>
+#include <SushiRuntime/api/runtime/advanced_controls.hpp>
 #include <SushiRuntime/api/runtime/runtime.hpp>
 #include <SushiRuntime/api/vocabulary/dependencies.hpp>
 #include <SushiRuntime/api/vocabulary/dynamic.hpp>
 #include <SushiRuntime/api/vocabulary/late_count.hpp>
+#include <SushiRuntime/execution/chain_replay.hpp>
 #include <SushiRuntime/region/buffer_region.hpp>
 
 #include "support/host_runtime.hpp"
@@ -189,6 +192,15 @@ namespace
             EXPECT_TRUE(report.is_successful);
             return std::vector<std::uint32_t>(history.data(), history.data() + K_STEPS);
         }
+
+        /** @brief Does what record() does and checks that the run took @p layer. */
+        std::vector<std::uint32_t> record(Graph& g, ExecutionLayer layer)
+        {
+            const auto report = g.run(K_STEPS).value();
+            EXPECT_TRUE(report.is_successful);
+            EXPECT_EQ(report.layer, layer);
+            return std::vector<std::uint32_t>(history.data(), history.data() + K_STEPS);
+        }
     };
 
     /** @brief Folds the first words words of source into a digest, as the digest kernel does. */
@@ -221,10 +233,8 @@ class Small_SizedFromDevice : public TestSupport::HostRuntimeTest
 {
 };
 
-/**
- * @brief Fixture of the rows that run a device-sized workload on the in-order chain (false) and on the worker pool (true).
- */
-class Medium_DeviceSizedLayers : public TestSupport::LayerRuntimeTest
+/** @brief Fixture of the rows that run a device-sized workload once per execution layer. */
+class Medium_DeviceSizedLayers : public ::testing::TestWithParam<ExecutionLayer>
 {
 };
 
@@ -383,17 +393,23 @@ TEST_P(Medium_DeviceSizedLayers, DeviceSizedRuleMatchesTheHostModelAsTheCountsCh
     constexpr std::size_t CAPACITY = 4096;
     constexpr std::size_t SALT = 7;
 
-    Harness hx(runtime(), CAPACITY);
-    auto marks = runtime().buffer<std::uint32_t>(CAPACITY).value();
+    Runtime& rt = TestSupport::RuntimeEnvironment::layer_runtime(GetParam() == ExecutionLayer::Scheduler);
+    const sycl::device device = rt.advanced().queue(DeviceIndex{0}).get_device();
+    if (GetParam() == ExecutionLayer::Replay && !Internal::Execution::replays_on(device))
+        GTEST_SKIP() << "the runtime's backend does not replay";
+
+    Harness hx(rt, CAPACITY);
+    auto marks = rt.buffer<std::uint32_t>(CAPACITY).value();
     for (std::size_t i = 0; i < CAPACITY; ++i)
         marks[i] = static_cast<std::uint32_t>(i);
 
-    auto g = runtime().graph();
+    auto g = rt.graph();
     hx.add_producer(g);
     record_marking_rule(g.recorder(), marks, device_count(hx.counter, CAPACITY),
                         LateCount::fixed(SALT));
     hx.add_digest(g, marks, CAPACITY);
-    const std::vector<std::uint32_t> measured = hx.record(g);
+    g.allow_replay(GetParam() == ExecutionLayer::Replay);
+    const std::vector<std::uint32_t> measured = hx.record(g, GetParam());
 
     const std::vector<std::uint32_t> schedule = schedule_for(CAPACITY);
     std::vector<std::uint32_t> model(CAPACITY);
@@ -447,7 +463,9 @@ TEST_F(Small_SizedFromDevice, SizedFromDeviceMatchesTheHostModelAsTheCountChange
     EXPECT_EQ(measured, expected);
 }
 
-INSTANTIATE_TEST_SUITE_P(Rows, Medium_DeviceSizedLayers, ::testing::Values(false, true));
+INSTANTIATE_TEST_SUITE_P(Rows, Medium_DeviceSizedLayers,
+                         ::testing::Values(ExecutionLayer::Scheduler, ExecutionLayer::Chain,
+                                           ExecutionLayer::Replay));
 
 /** @brief Tests that a device count over its capacity fails the run. */
 TEST_F(Small_DeviceSizedLaunch, DeviceCountOverCapacityFailsTheRun)

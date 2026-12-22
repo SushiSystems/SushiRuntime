@@ -42,6 +42,8 @@
 #include <SushiRuntime/api/data/buffer.hpp>
 #include <SushiRuntime/api/data/device_index.hpp>
 #include <SushiRuntime/api/data/state.hpp>
+#include <SushiRuntime/api/graph/access.hpp>
+#include <SushiRuntime/api/graph/bound_operands.hpp>
 #include <SushiRuntime/api/graph/dynamic_graph.hpp>
 #include <SushiRuntime/api/graph/graph.hpp>
 #include <SushiRuntime/api/runtime/runtime.hpp>
@@ -409,6 +411,60 @@ namespace ReplayTests
                 bool replay_;      /**< Whether each recording allows a replay. */
         };
 
+        /**
+         * @brief Owns a Graph of two independent raw command groups whose bodies read their buffer
+         *        through bound_operands(), with or without a replay.
+         */
+        class BoundWorkload final
+        {
+            public:
+                /** @brief Records the two command groups on fresh seeded buffers. */
+                BoundWorkload(Runtime& rt, bool replay)
+                    : left_(seeded(rt)), right_(seeded(rt)), graph_(rt.graph())
+                {
+                    record_bound(left_, 3u);
+                    record_bound(right_, 5u);
+                    graph_.allow_replay(replay);
+                }
+
+                BoundWorkload(const BoundWorkload&) = delete;
+                BoundWorkload& operator=(const BoundWorkload&) = delete;
+                BoundWorkload(BoundWorkload&&) = delete;
+                BoundWorkload& operator=(BoundWorkload&&) = delete;
+                ~BoundWorkload() = default;
+
+                /** @brief Runs @p steps steps and returns the layer the report names. */
+                ExecutionLayer run(std::size_t steps) { return graph_.run(steps).value().layer; }
+
+                /** @brief Returns both buffers' words, the left one first. */
+                std::vector<Word> image() const
+                {
+                    std::vector<Word> words = words_of(left_);
+                    const std::vector<Word> right = words_of(right_);
+                    words.insert(words.end(), right.begin(), right.end());
+                    return words;
+                }
+
+            private:
+                /** @brief Records a command group that folds each word of @p acc with @p factor. */
+                void record_bound(Buffer<Word>& acc, Word factor)
+                {
+                    graph_.recorder().raw_kernel(
+                        Access(Reads{}, Writes(acc)), {acc.handle()}, [factor](sycl::handler& h)
+                        {
+                            Word* p = bound_operands().at<Word>(0).address;
+                            h.parallel_for(sycl::range<1>(K_N), [p, factor](sycl::id<1> i)
+                            {
+                                p[i[0]] = p[i[0]] * factor + static_cast<Word>(i[0]) + 1u;
+                            });
+                        });
+                }
+
+                Buffer<Word> left_;  /**< Written by the first command group. */
+                Buffer<Word> right_; /**< Written by the second command group. */
+                Graph graph_;        /**< Last, so it is destroyed before what it reads. */
+        };
+
         /** @brief Returns the program's runtime that records replays with @p lanes. */
         Runtime& runtime_with(ReplayLanes lanes)
         {
@@ -469,6 +525,20 @@ namespace ReplayTests
         auto g = runtime().graph();
         record_fixed(g, acc);
         EXPECT_EQ(g.run(K_STEPS).value().layer, ExecutionLayer::Chain);
+    }
+
+    /** @brief Tests that raw command groups bound by handle replay, and leave the bytes of the chain. */
+    TEST_F(Medium_Replay, RawGroupsBoundByHandleLeaveTheBytesOfTheChain)
+    {
+        BoundWorkload chained(runtime(), false);
+        BoundWorkload replayed(runtime(), true);
+
+        for (std::size_t run = 0; run < K_RUNS; ++run)
+        {
+            EXPECT_EQ(chained.run(K_STEPS), ExecutionLayer::Chain);
+            EXPECT_EQ(replayed.run(K_STEPS), replay_layer(runtime()));
+            expect_same_bytes(chained.image(), replayed.image(), run);
+        }
     }
 
     /** @brief Tests that a recomposition drops the recorded step and the next run records the new plan once. */

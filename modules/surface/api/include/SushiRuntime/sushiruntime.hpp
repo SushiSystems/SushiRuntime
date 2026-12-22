@@ -38,6 +38,7 @@
 #include <SushiRuntime/api/graph/batch_run_handle.hpp>
 #include <SushiRuntime/api/graph/bound_operands.hpp>
 #include <SushiRuntime/api/graph/device_sized.hpp>
+#include <SushiRuntime/api/graph/dispatch_device.hpp>
 #include <SushiRuntime/api/graph/dispatch_events.hpp>
 #include <SushiRuntime/api/graph/dynamic_graph.hpp>
 #include <SushiRuntime/api/graph/graph.hpp>

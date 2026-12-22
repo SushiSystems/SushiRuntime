@@ -40,6 +40,7 @@
 #include <SushiRuntime/api/detail/emit_launch.hpp>
 #include <SushiRuntime/api/detail/node_description.hpp>
 #include <SushiRuntime/core/capture_fingerprint.hpp>
+#include <SushiRuntime/handle/global_handle.hpp>
 #include <SushiRuntime/region/buffer_region.hpp>
 
 namespace SushiRuntime
@@ -106,6 +107,26 @@ namespace SushiRuntime
             description.writes = std::move(writes);
             description.width = width;
             description.work = CommandGroupWork(std::forward<F>(kernel));
+            return description;
+        }
+
+        /**
+         * @brief Describes a raw command group that reads its operands' pointers through
+         *        bound_operands(), as bound on the node's device at dispatch.
+         * @param handles The buffer of each operand, in the order the command group reads them.
+         * @see modules/surface/api/include/SushiRuntime/api/detail/README.md
+         */
+        template <class F>
+        NodeDescription operand_raw_node(std::vector<BufferRegion> reads,
+                                         std::vector<BufferRegion> writes,
+                                         std::vector<GlobalHandle> handles, F&& kernel,
+                                         std::size_t width)
+        {
+            NodeDescription description = raw_node(std::move(reads), std::move(writes),
+                                                   std::forward<F>(kernel), width);
+            description.pointer_handles = std::move(handles);
+            // The command group reads no address but the bound operands, so it may run on any device.
+            description.rebindable = !description.pointer_handles.empty();
             return description;
         }
     } // namespace Detail

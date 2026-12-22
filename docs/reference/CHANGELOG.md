@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- 2026-12-22 — execution: Let a replay record a device-sized launch and a late-count resolver no host provider feeds, so a SushiBLAS reduce, scan or counting sort no longer keeps its graph on the chain (`chain_replay.cpp`).
+- 2026-12-22 — api: Added `Recorder::raw_kernel(access, handles, body)`, a command group over bound operands that a replay takes, and `dispatch_device()`, the device a command group runs on (`docs/design/GRAPH_REPLAY/README.md`).
 - 2026-12-17 — cmake: Adopted `SushiBuild` on CMake 3.29, gated header checks, bounded SYCL link jobs, enabled reused PCH and unity tests, and made GPU locator includes explicit; not built yet (`docs/design/BUILD_THROUGHPUT/README.md`).
 - 2026-12-17 — cli: Moved distributed builds to a build tree of their own, selected with the same flag in every command that reads a tree (`cli/`).
 - 2026-12-17 — cli: Raised sushicore to 0.25.8 with the other repositories of the stack (`cli/pyproject.toml`).

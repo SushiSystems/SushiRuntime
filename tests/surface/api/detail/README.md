@@ -163,11 +163,14 @@ touches no device, so both tests are small.
 
 ## test_emit_late_count_resolver.cpp
 
-The file tests `late_count_resolver_node()`: the fill receives each count's live value.
+The file tests `late_count_resolver_node()`, whose fill receives each count's live value, and
+`resolver_submit_form()`, which says whether a replay may record the resolver.
 
 | Test | What it proves |
 | --- | --- |
 | `Small_EmitLateCountResolver.TheFillReceivesTheLiveCounts` | A fixed and a host count reach the fill as their live values through the host form. |
+| `Small_LateCountResolverForm.AHostProviderKeepsTheResolverOutOfARecording` | One count from a host provider makes the resolver `StepBound`, so its provider is asked at every step. |
+| `Small_LateCountResolverForm.FixedCountsLetTheResolverBeRecorded` | A resolver of fixed counts alone is `Fixed`. |
 
 ## test_emit_launch.cpp
 
@@ -213,8 +216,8 @@ The file tests `task_node()` and `operand_task_node()`: task descriptions whose 
 
 ## test_emit_tracked.cpp
 
-The file tests `launch_node()`, `range_node()` and `raw_node()`: the width each states and the work
-each runs. The description tests and the launch run test are small; the range and raw run tests use the program's runtime.
+The file tests `launch_node()`, `range_node()`, `raw_node()` and `operand_raw_node()`: the width each
+states and the work each runs. The description tests and the launch run test are small; the range and raw run tests use the program's runtime.
 
 | Test | What it proves |
 | --- | --- |
@@ -223,6 +226,8 @@ each runs. The description tests and the launch run test are small; the range an
 | `Small_EmitTracked.ARangeNodeStatesItsWidth` | A range description states the width it was given. |
 | `Medium_EmitTracked.ARangeKernelGetsTheWholeRange` | A range kernel is handed the whole range and the handler. |
 | `Small_EmitTracked.ARawNodeKeepsTheStatedWidth` | A raw command group keeps the width the caller states. |
+| `Small_EmitTracked.ARawNodeBoundByHandleIsRebindableWithItsHandlesInOrder` | `operand_raw_node()` is a kernel node of the `Fixed` form that keeps the handles in the order given, leaves `pointer_homes` empty for the directory, and is `rebindable`. |
+| `Small_EmitTracked.ARawNodeBoundToNoHandleStaysFixedToHome` | With no handle the description is not `rebindable`. |
 | `Medium_EmitTracked.ARawNodeRunsItsCommandGroup` | The command group of a raw description runs. |
 
 ## test_emit_untracked.cpp

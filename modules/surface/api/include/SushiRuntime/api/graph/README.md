@@ -19,6 +19,7 @@ symbol or passage it explains, and that header's file block cites this page.
 | `access.hpp` | Access, what one node reads and writes |
 | `device_sized.hpp` | DeviceSized, a launch that reads its live width on the device |
 | `node_options.hpp` | NodeOptions: the width, the name, the operation, the parameters, the placement class and key, the determinism, the cost, the promise to order after dependencies and the split of a node |
+| `dispatch_device.hpp` | `dispatch_device()`, the device the command group being built runs on |
 | `dispatch_events.hpp` | `note_dispatch_event()`, which a host-work body calls for each event it submitted |
 | `bound_operands.hpp` | `bound_operands()`, the operands a task bound by handle reads, as the handle module's `BoundOperands` |
 | `plan_view.hpp` | PlanView and PlanNode: the copy of a plan that Graph::plan() returns |
@@ -291,6 +292,15 @@ hands those pointers to every kernel it submits. The node gets a `KernelPointers
 addresses the residency directory gives, and is `KernelAddressing::Rebindable`, so the planner may
 place it on a device in another SYCL context and copy its regions there. The other task forms bind
 nothing and stay `FixedToHome`.
+
+### raw_kernel(access, handles, body)
+
+The same node as raw_kernel(access, body), with one handle per operand the body reads. The body reads
+each operand through `bound_operands()`, as the body of task(access, handles, body) does, and its device
+through `dispatch_device()`; the node is `KernelAddressing::Rebindable` for the same reason. It is a
+command group of the `SubmitForm::Fixed` form, so a replay takes it, which refuses a task body. The body
+lives as long as the node, so a closure that owns its operands' storage keeps it allocated.
+
 ### record: liveness
 
 record() takes the liveness observers of the typed handles a node names, so a run can detect a
@@ -431,6 +441,16 @@ NodeOptions is an aggregate, and every field has a default member initializer. `
 therefore states a width alone, also in a build that turns `-Wmissing-field-initializers` into an
 error; a caller that states a later field alone assigns it to a default-constructed object.
 
+## dispatch_device.hpp
+
+### dispatch_device
+
+A task body reads its device from the queue it is handed. A raw command group is handed only a
+`sycl::handler`, which names no device, and the runtime picks the device at dispatch, so the body
+cannot capture it. `dispatch_device()` returns that device while the command group is built, whether it
+is submitted to a queue or recorded into a replay, and null outside one. A body whose work-group size
+or launch shape depends on the device reads it there.
+
 ## dispatch_events.hpp
 
 ### note_dispatch_event
@@ -451,8 +471,8 @@ a thread-local scope the dispatcher opens (`modules/engine/task/README.md`).
 
 `bound_operands()` returns the `BoundOperands` view (`modules/foundation/handle/README.md`) of the
 pointer table the node being dispatched on this thread bound on its device: one operand per handle
-given to task(access, handles, body), in that order. `at<T>(position)` hands out one as a `T*` when
-the element type fits the buffer's layout and says why when it does not, so a body asking for a
+given to task(access, handles, body) or raw_kernel(access, handles, body), in that order.
+`at<T>(position)` hands out one as a `T*` when the element type fits the buffer's layout and says why when it does not, so a body asking for a
 `double*` over a buffer of `float` is refused here and not at a kernel. The view is valid only during
 the body, and empty outside one. It is the one view of the table: the capture launches read the
 thread-local scope (`modules/engine/task/README.md`), and a part kernel of a split receives the same

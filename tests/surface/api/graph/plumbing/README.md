@@ -356,6 +356,7 @@ backends on layer 1; the tests that need a recording skip on those.
 | `AReplayedGraphLeavesTheBytesOfTheChain` | Three runs of 24 steps of a replayed `Graph` and of its twin on the chain leave the same bytes after each run, and each report names its layer. |
 | `AReplayedDynamicGraphLeavesTheBytesOfTheChain` | The same for a `DynamicGraph` whose two kernels sit in two regions, under `allow_chain(true)`. |
 | `AGraphNotAllowedToReplayRunsOnTheChain` | A graph that never called `allow_replay()` runs on the chain. |
+| `RawGroupsBoundByHandleLeaveTheBytesOfTheChain` | Two independent raw command groups that read their buffer through `bound_operands()` run on the replay layer and leave the chain twin's bytes after each of three runs. |
 | `ARecompositionRecordsTheNewPlanOnce` | A raw command group counts its calls: two runs of one composition call it once, the recording's; a region added later recomposes once and records once more. |
 | `AFailedRecordingFallsBackToTheChainAndLogsOnce` | A raw command group throws on its first call, which is the recording's. Three runs report the chain, one warning says the recording failed, and every step of every run ran once. |
 | `ATimedRunReportsTheChain` | A run while an observer is added reports the chain, as does its observation; the next untimed run replays the recording again, and the bytes match the chain twin. |

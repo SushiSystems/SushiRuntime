@@ -49,6 +49,19 @@ namespace SushiRuntime
     namespace Detail
     {
         /**
+         * @brief Returns whether a recorded graph can keep a resolver of @p counts: it cannot once
+         *        one of them asks a host provider at every submission.
+         */
+        template <std::size_t K>
+        [[nodiscard]] SubmitForm resolver_submit_form(const std::array<LateCount, K>& counts) noexcept
+        {
+            for (const LateCount& count : counts)
+                if (LateCountAccess::host(count) != nullptr)
+                    return SubmitForm::StepBound;
+            return SubmitForm::Fixed;
+        }
+
+        /**
          * @brief Describes the single task that resolves K late counts.
          * @param fault The node's fault record; the step that follows reads it.
          * @param fill  Device callable run once as fill(live), in the order of counts.
@@ -63,6 +76,7 @@ namespace SushiRuntime
         {
             require_device_pass<Fill>();
             NodeDescription description;
+            description.submit_form = resolver_submit_form(counts);
             description.reads = std::move(reads);
             description.writes = std::move(writes);
             description.width = width;

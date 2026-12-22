@@ -23,7 +23,7 @@
 
 /**
  * @file test_emit_tracked.cpp
- * @brief Tests launch_node(), range_node() and raw_node(): the width each states and the work each runs.
+ * @brief Tests launch_node(), range_node(), raw_node() and operand_raw_node(): the width each states and the work each runs.
  * @see tests/surface/api/detail/README.md
  * @author Mustafa Garip
  */
@@ -35,6 +35,7 @@
 #include <sycl/sycl.hpp>
 
 #include <SushiRuntime/api/detail/emit_tracked.hpp>
+#include <SushiRuntime/handle/global_handle.hpp>
 
 #include "description_runner.hpp"
 #include "support/buffer_contents.hpp"
@@ -126,6 +127,34 @@ TEST(Small_EmitTracked, ARawNodeKeepsTheStatedWidth)
         {}, {TestSupport::region_at(&target)}, [](sycl::handler&) {}, 9);
 
     EXPECT_EQ(description.width, 9u);
+}
+
+/** @brief Tests that a raw command group bound by handle keeps its handles in order, leaves the homes to the directory and is rebindable. */
+TEST(Small_EmitTracked, ARawNodeBoundByHandleIsRebindableWithItsHandlesInOrder)
+{
+    int target = 0;
+    const GlobalHandle first(0, 0, HandleKind::Buffer, HandleFlags::None, 1, 3);
+    const GlobalHandle second(0, 0, HandleKind::Buffer, HandleFlags::None, 2, 5);
+
+    const Detail::NodeDescription description = Detail::operand_raw_node(
+        {}, {TestSupport::region_at(&target)}, {second, first}, [](sycl::handler&) {}, 9);
+
+    EXPECT_EQ(description.kind, Detail::NodeKind::Kernel);
+    EXPECT_EQ(description.submit_form, Detail::SubmitForm::Fixed);
+    EXPECT_EQ(description.pointer_handles, (std::vector<GlobalHandle>{second, first}));
+    EXPECT_TRUE(description.pointer_homes.empty()) << "the directory gives each home";
+    EXPECT_TRUE(description.rebindable) << "the command group reads only its bound operands";
+}
+
+/** @brief Tests that a raw command group recorded with an empty handle list stays fixed to the home of its data. */
+TEST(Small_EmitTracked, ARawNodeBoundToNoHandleStaysFixedToHome)
+{
+    int target = 0;
+
+    const Detail::NodeDescription description = Detail::operand_raw_node(
+        {}, {TestSupport::region_at(&target)}, {}, [](sycl::handler&) {}, 9);
+
+    EXPECT_FALSE(description.rebindable) << "the command group captured addresses of its own";
 }
 
 /** @brief Tests that the command group of a raw description runs. */

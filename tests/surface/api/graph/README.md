@@ -84,8 +84,8 @@ The file covers the launches of phase 4 of `docs/design/GRAPH_REPLAY/README.md` 
 `Recorder::kernel(DeviceSized, ...)` and a `sized_from_device` task, both sized by a count a
 predecessor wrote in the same step. `Small_SizedFromDevice` and `Small_DeviceSizedLaunch` run on a host
 runtime, where a device-sized launch and a resolver have a host form that loops on the calling thread.
-The two rows of `Medium_DeviceSizedLayers` run the kernel on the device, one on the in-order chain and one
-on a runtime forced onto the scheduler.
+The three rows of `Medium_DeviceSizedLayers` run the kernel on the device: on a runtime forced onto the
+scheduler, on the in-order chain and as a replay. Each row also checks the layer the run reports.
 
 ### `record_marking_rule`
 
@@ -109,8 +109,9 @@ model of one such write.
 On every step a producer kernel writes a new width, 0 and the capacity included. The test computes
 the digest of the whole buffer for each of 48 steps on the host, with `marked` and `digest_of`, and
 the run must record the same digests bit for bit. The digests must also change on more than a
-quarter of the steps, so a match shows the width at work. Both rows of `Medium_DeviceSizedLayers`
-hold the promise of the device-sized rule: the chain and the forced scheduler each answer to the host model, not to each other.
+quarter of the steps, so a match shows the width at work. Every row of
+`Medium_DeviceSizedLayers` holds the promise of the device-sized rule: the scheduler, the chain and the
+replay each answer to the host model, not to each other.
 The salt is fixed, since a host provider of the salt would make the model depend on how often the
 runtime calls it.
 
@@ -688,6 +689,12 @@ The file tests `bound_operands()`: the operands a task bound by handle reads dur
 | `Small_BoundOperands.OutsideABodyTheViewIsEmpty` | With no node dispatching, the view holds no pointer. |
 | `Small_BoundOperands.ATaskOnDeviceOneReadsTheCopiedInstanceInEveryKernel` | A table made by handle and bound on device 1 hands the copied instances to two kernels in a row; the home instances stay untouched. |
 | `Small_BoundOperands.AnOperandAskedForAnotherElementTypeIsRefused` | Inside a body, an operand of `int` is handed out as `int` and refused as `double`. |
+
+## test_dispatch_device.cpp
+
+`Medium_DispatchDevice.ARawGroupReadsTheDeviceItRunsOn` runs one raw command group on the scheduler, on
+the chain and on a replay. Each build reads the device of the runtime's queue through
+`dispatch_device()`, and the function returns null once the run is over.
 
 ## test_dispatch_events.cpp
 

@@ -103,12 +103,10 @@ TEST(Small_ChainReplay, AFixedKernelRecords)
     EXPECT_EQ(refusal_of_a_kernel_in(SubmitForm::Fixed), "");
 }
 
-/** @brief Tests that a kernel sized from a device word is refused, naming that word. */
-TEST(Small_ChainReplay, ADeviceSizedKernelIsRefused)
+/** @brief Tests that a kernel sized from a device word records, since it launches at its capacity. */
+TEST(Small_ChainReplay, ADeviceSizedKernelRecords)
 {
-    const std::string refused = refusal_of_a_kernel_in(SubmitForm::DeviceSized);
-
-    EXPECT_NE(refused.find("sized from a word a predecessor writes on the device"), std::string::npos) << refused;
+    EXPECT_EQ(refusal_of_a_kernel_in(SubmitForm::DeviceSized), "");
 }
 
 /** @brief Tests that a kernel reading host state at submit is refused, since a step may change it. */

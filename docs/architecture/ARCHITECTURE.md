@@ -139,7 +139,7 @@ device layers, or on the calling thread when its graph's run placement policy se
   once; `run_for()` and `run_until()` wait after each step.
 - **The replay.** A chained plan whose graph opts in with `allow_replay(true)` is recorded once as
   a SYCL command graph and replayed with one submission per step. A timed run, a task body, a
-  device-sized node or a failed recording keeps the plan on the chain.
+  window whose count or base a kernel writes, or a failed recording keeps the plan on the chain.
 - **The host.** A graph given a `RunPlacementPolicy` with `set_run_placement_policy()` asks it once
   per blocking run. An answer of `RunPlacement::Host` runs every step on the calling thread
   through each node's host form, and the report names `ExecutionLayer::Host`; a plan with a node

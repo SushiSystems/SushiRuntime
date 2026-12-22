@@ -47,6 +47,7 @@ type of the engine is compiled into the library, from `source/`.
 | `layer_steps.cpp` | `run_layer_steps()`: the step loop of each layer, the scheduler's, the in-order one and the replay's launches |
 | `batch_steps.cpp` | `prepare_batch_step()`, which readies each step of a batch entry, and `clear_batch_counts()` |
 | `graph_id.cpp` | The process-wide counter `GraphId` draws from |
+| `dispatch_device.cpp` | `dispatch_device()`, which a raw command group calls to plan its launch for its device |
 | `dispatch_events.cpp` | `note_dispatch_event()`, which a task body calls for each event it submitted |
 | `assertion_logging.cpp` | The assertion handler `Runtime::create()` installs, which logs a failed check at `FATAL` |
 
@@ -162,10 +163,10 @@ its headers and the loaded library agree.
 
 ## sushiruntime.hpp
 
-`SushiRuntime/sushiruntime.hpp` includes 47 headers: the 19 that `api/fluent.hpp` lists, 12 more
-of the `api` module and 16 of `core`. The 12 are `api/data/device_index.hpp` and `residency.hpp`; `api/graph/access.hpp`,
-`bound_operands.hpp`, `device_sized.hpp`, `dispatch_events.hpp`, `node_options.hpp` and
-`plan_view.hpp`; `api/interop/host_export.hpp` and `interop.hpp`; and
+`SushiRuntime/sushiruntime.hpp` includes 48 headers: the 19 that `api/fluent.hpp` lists, 13 more
+of the `api` module and 16 of `core`. The 13 are `api/data/device_index.hpp` and `residency.hpp`; `api/graph/access.hpp`,
+`bound_operands.hpp`, `device_sized.hpp`, `dispatch_device.hpp`, `dispatch_events.hpp`,
+`node_options.hpp` and `plan_view.hpp`; `api/interop/host_export.hpp` and `interop.hpp`; and
 `api/runtime/host_runtime_config.hpp` and `placement_scope.hpp`. The 16 are the eight headers of the
 core vocabulary (`assert`, `error`, `operation_id`, `ref_counted`, `result`, `span`, `sushi_ptr`,
 `version`), the work a node states (`determinism`, `node_cost`, `operation_kind`, `placement_class`)

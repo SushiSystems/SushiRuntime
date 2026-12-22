@@ -200,14 +200,13 @@ namespace SushiRuntime
                 switch (node.submit_form)
                 {
                     case SubmitForm::Fixed:
+                    case SubmitForm::DeviceSized:
                         return nullptr;
                     case SubmitForm::LateWindow:
                         return (node.bindings_ == nullptr || node.bindings_->device_count != nullptr ||
                                 node.bindings_->device_base != nullptr)
                             ? "a late-bound node reads its window from a word a predecessor writes on the device"
                             : nullptr;
-                    case SubmitForm::DeviceSized:
-                        return "a node is sized from a word a predecessor writes on the device";
                     case SubmitForm::StepBound:
                         break;
                 }

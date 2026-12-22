@@ -329,7 +329,7 @@ every shape: apply_stamp() writes it after the node is added.
 | --- | --- |
 | launch_node, captured_node, state_launch_node, coupled_launch_node, untracked_launch_node | launch_count() of the launch |
 | range_node, untracked_range_node | the count |
-| raw_node, task_node, host_node, device_sized_node, late_count_resolver_node | the width NodeOptions states |
+| raw_node, operand_raw_node, task_node, host_node, device_sized_node, late_count_resolver_node | the width NodeOptions states |
 | dynamic_node | the width NodeOptions states, or the capacity |
 | dynamic_state_node | the State's size |
 | untracked_raw_node | none |
@@ -351,7 +351,8 @@ convert to both.
 operand_task_node() describes the same node with the handles of the operands its body reads, in
 order. It leaves `pointer_homes` empty, since a task names no address; attach_kernel_pointers()
 then reads each home from the residency directory. It marks the description `rebindable` when it
-names any handle, and the body reads its pointers through `bound_operands()`.
+names any handle, and the body reads its pointers through `bound_operands()`. operand_raw_node()
+does the same for a raw command group.
 
 ### State builders
 
@@ -430,7 +431,8 @@ is inside the command group their header builds.
 copies it onto `Node::submit_form`. A launch, a captured launch and a raw command group are `Fixed`,
 an `add_dynamic` window is `LateWindow`, a launch sized on the device is `DeviceSized`, and every
 other description stays `StepBound`, which a recording refuses (`docs/design/GRAPH_REPLAY/README.md`,
-"What a recording refuses").
+"What a recording refuses"). `resolver_submit_form()` picks the form of a late-count resolver: `Fixed`,
+unless a host provider feeds one of its counts, which must be asked at every step.
 
 `fingerprint` is the `CaptureFingerprint` of the closure the node runs, which the library copies onto
 `Node::capture_fingerprint` when it adds or rebinds the node and resets when it releases the work.

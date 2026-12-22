@@ -231,15 +231,15 @@ loop is shared by both and the replay adds no branch to `ChainRun`.
 
 A chainable plan is recorded only when every node's submission is one a recorded graph can keep.
 Each node carries a `SubmitForm`, set by the verb that recorded it: a launch, a captured launch and a
-raw command group are `Fixed`; an `add_dynamic` window is `LateWindow`; a device-sized launch is
-`DeviceSized`; everything else is `StepBound`. The first refusal is kept and logged at debug level,
+raw command group are `Fixed`, and so is a late-count resolver no host provider feeds; an
+`add_dynamic` window is `LateWindow`; a device-sized launch is `DeviceSized`, which records because
+it launches at its capacity; everything else is `StepBound`. The first refusal is kept and logged at debug level,
 as `classify_chain()` logs its own:
 
 - a task body, because a recording is not shown to capture what its body submits;
 - a `StepBound` node, whose command group reads host state that may change between steps: a State
-  rule reads the fields the State swaps, and a late-count resolver reads its sources at submit;
-- a device-sized node, or a late-bound window with a device count or base slot, because phases 3 and 6
-  cover only plans without device-sized nodes;
+  rule reads the fields the State swaps, and a late-count resolver asks its host providers at submit;
+- a late-bound window with a device count or base slot, which phase 10 has still to lift;
 - a backend other than CUDA and OpenCL, which decision 4 keeps on layer 1 until the spike or CI
   has replayed on it.
 
@@ -370,9 +370,9 @@ and one-lane recordings on the plan's own first steps ([the lane race page](LANE
 | 7 | Submit funnel for the scheduler path, opt-in through RuntimeConfig::submit_funnel and off by default: per device, workers push ready kernel nodes into a lock-free ring and one thread submits them with the same queue, dependencies and per-node events (SUBMIT_FUNNEL.md). Test: a wide plan gives bit-identical outputs with the funnel on and off, profiling off and on, and a timed run keeps one NodeEventRecord per node | built |
 | 8 | Layer 1 for a composed plan whose task bodies the dependencies leave unordered: classify_chain() refuses only a pair of HOST nodes no path orders, not every plan with a HOST node and an unordered pair; under allow_chain(true) such a pair chains when both declare every byte they touch and share none, reads included; a static plan keeps the refusal for any such pair. Test: two unordered task bodies over disjoint data in a composed plan run as Chain with the forced scheduler's bytes, two that read one buffer stay on the scheduler, and a static plan's unordered pair stays refused | built |
 | 9 | Explicit-DAG Layer 2 recording: build `ChainReplay`'s `command_graph` via `command_graph::add`, each node naming its sources through `property::node::depends_on`, from the compiled DAG edges instead of linear `in_order` queue capture, keeping queue-recording/Layer 1 fallback on unsupported backends. Test: wide multi-lane DAGs match Scheduler bit for bit and show multi-lane wall-time reduction on CUDA | verified |
-| 10 | Replayable device-sized, late-window, and resolver nodes: stamp device-only late-count resolvers `SubmitForm::Fixed` and lift `ChainReplay` refusals for capacity-launched `DeviceSized` and `sized_from_device` `LateWindow` nodes. Test: scan, counting sort, reduce, and `sized_from_device` graphs run on `ExecutionLayer::Replay` with bit-identical outputs across varying live counts | planned |
+| 10 | Replayable device-sized, late-window, and resolver nodes: stamp device-only late-count resolvers `SubmitForm::Fixed` and lift `ChainReplay` refusals for capacity-launched `DeviceSized` and `sized_from_device` `LateWindow` nodes. Test: scan, counting sort, reduce, and `sized_from_device` graphs run on `ExecutionLayer::Replay` with bit-identical outputs across varying live counts | building |
 | 11 | Device-resident ring-slotted parameter slab for `ChainReplay`: pack host-supplied `replay_words` into a contiguous device slab updated by one coalesced H2D copy per step, removing per-warp host-USM PCIe reads and lifting the inter-step `last_->wait_and_throw()` stall in `run(steps)`. Test: multi-step `LateWindow` replay matches Layer 1 bit for bit with one wait per run | planned |
-| 12 | Direct `SubmitForm::Fixed` kernel recording path for single-kernel BLAS/consumer dispatches (paired with `SushiBLAS::GraphTaskSink`), removing `ExecutionMode::Host` task wrapping for fixed-count `for_each`. Test: static graphs with independent fixed-count `for_each` nodes stay on Chain/Replay instead of falling back to Scheduler and match bit for bit | planned |
+| 12 | Direct `SubmitForm::Fixed` kernel recording path for single-kernel BLAS/consumer dispatches (paired with `SushiBLAS::GraphTaskSink`), removing `ExecutionMode::Host` task wrapping for fixed-count `for_each`. Test: static graphs with independent fixed-count `for_each` nodes stay on Chain/Replay instead of falling back to Scheduler and match bit for bit | building |
 | 13 | Chained and replayed `RunBatch`: run batches whose plans are all chainable on one device through Layer 1 / Layer 2 on one device timeline with one completion signal or wait, falling back to Scheduler only when a plan is non-chainable. Test: multi-graph `RunBatch` matches per-graph `run()` bit for bit and reports `ExecutionLayer::Replay` or `Chain` | planned |
 | 14 | Host-only event guard in ChainRun::record_events: PendingEvent carries has_device_event so ForceReference tasks record a host span without calling get_profiling_info or logging UnreadableEvent. Done when: a profiled ChainRun containing a ForceReference task emits zero UnreadableEvent warnings and records a valid host span. | built |
 | 15 | The comparison in the tree (REPLAY_COST_MODEL.md): applications/benchmarks/graph_runtimes runs W1 to W5 of BENCHMARKS.md on the scheduler, the chain and the replay, as one run(steps) and as steps calls of run(1), and writes one CSV with median, interquartile range, 95th percentile, the layer RunReport named and the machine. Done when: sr bench graph_runtimes prints every row on CUDA and BENCHMARKS.md carries replay rows from it | verified |

@@ -36,6 +36,7 @@
 #include <sycl/ext/oneapi/experimental/enqueue_functions.hpp>
 #define SR_HAS_ENQUEUE_FUNCTIONS 1
 #endif
+#include <SushiRuntime/task/dispatch_device.hpp>
 #include <SushiRuntime/task/dispatch_events.hpp>
 #include <SushiRuntime/task/small_event_vector.hpp>
 #include <SushiRuntime/task/task.hpp>
@@ -66,21 +67,23 @@ namespace SushiRuntime
             }
 
             /**
-             * @brief Builds the command group that runs @p task after @p dependencies and @p after.
+             * @brief Builds the command group that runs @p task on @p device after @p dependencies and @p after.
              *
              * One depends_on() per event builds no heap vector.
              * @param dependencies,after The events, or null for none.
              */
-            auto kernel_group(Scheduler::Task& task, const SmallEventVector* dependencies,
+            auto kernel_group(const sycl::device& device, Scheduler::Task& task,
+                              const SmallEventVector* dependencies,
                               const sycl::event* after = nullptr)
             {
-                return [&task, dependencies, after](sycl::handler& h)
+                return [&device, &task, dependencies, after](sycl::handler& h)
                 {
                     if (dependencies != nullptr)
                         for (const sycl::event& event : *dependencies)
                             h.depends_on(event);
                     if (after != nullptr)
                         h.depends_on(*after);
+                    const DispatchDeviceScope scope(device);
                     task.execute(h);
                 };
             }
@@ -94,7 +97,10 @@ namespace SushiRuntime
                                         std::vector<sycl::event>* handed_over, const sycl::event* after)
         {
             if (task.execution_mode() != Scheduler::Task::ExecutionMode::Host)
-                return queue.submit(kernel_group(task, dependencies, after));
+            {
+                const sycl::device device = queue.get_device();
+                return queue.submit(kernel_group(device, task, dependencies, after));
+            }
 
             const std::vector<sycl::event> copied = host_dependencies(dependencies, after);
             if (handed_over == nullptr)
@@ -117,10 +123,11 @@ namespace SushiRuntime
                     return make_error(std::move(ran.error()));
                 return {};
             }
+            const sycl::device device = queue.get_device();
 #if defined(SR_HAS_ENQUEUE_FUNCTIONS)
-            sycl::ext::oneapi::experimental::submit(queue, kernel_group(task, dependencies));
+            sycl::ext::oneapi::experimental::submit(queue, kernel_group(device, task, dependencies));
 #else
-            static_cast<void>(queue.submit(kernel_group(task, dependencies)));
+            static_cast<void>(queue.submit(kernel_group(device, task, dependencies)));
 #endif
             return {};
         }
