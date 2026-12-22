@@ -107,7 +107,7 @@ dispatch the run lost. The record's dropped spans count all of them, so a profil
 ## What it costs
 
 The numbers below are the profiler's budgets and arithmetic on what the runtime does, not measurements of this
-runtime; the overhead benchmark has not run yet (B-69 in [the backlog](../backlog/README.md)).
+runtime; the overhead benchmark has not run yet.
 
 | Case | Cost |
 | --- | --- |

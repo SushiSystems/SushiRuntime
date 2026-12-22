@@ -314,10 +314,10 @@ rebuild.
 
 | Workload | Against Taskflow | Against Kokkos Graph | Work on the gap |
 | --- | ---: | ---: | --- |
-| W1, N = 1 | 0.25 to 1.40 | 0.25 to 1.22 | B-242 |
+| W1, N = 1 | 0.25 to 1.40 | 0.25 to 1.22 | |
 | W1, N = 16 to 1024 | 0.96 to 1.01 | 0.88 to 0.94 | |
 | W2 | 0.25 to 0.36 | 0.25 to 0.35 | |
-| W3 | 0.98 to 1.06 | 0.87 to 0.98 | B-242 |
+| W3 | 0.98 to 1.06 | 0.87 to 0.98 | |
 | W4 | 0.50 to 0.59 | 0.37 to 0.44 | |
 | W5 | 1.02 | 1.02 to 1.03 | |
 

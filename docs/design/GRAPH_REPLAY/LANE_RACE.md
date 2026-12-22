@@ -53,7 +53,7 @@ A race of three candidates takes 22 submissions, 12 of them timed and waited for
 comparison's harness runs 3 warm-up samples of 10 steps, so the race ends inside the warm-up of
 W3. A run shorter than the race leaves it to the next run of the same plan; the race state lives
 in the plan's recording, which a reuse keeps. A wide plan compiled anew for every run of more than
-9 steps pays the two extra recordings at every run (B-241); the lead keeps a shorter run at one.
+9 steps pays the two extra recordings at every run; the lead keeps a shorter run at one.
 
 A timed submission measures latency, launch and device time in series, while a run of many steps
 overlaps the next launch with the device's work. The two rank candidates the same way when the
@@ -76,7 +76,7 @@ race, the second comparison of 2026-12-16 replays W3 in `run(steps)` in 22.6 us 
 56.1 at 16 x 16, against raw CUDA Graph's 23.7 and 57.4 and Taskflow's 21.9 and 57.3; the first
 comparison of the day, on the costed plan alone, took 38.2 and 99.2. In `run(1)` the replay
 matches raw CUDA Graph at 16 x 16 and runs 6% above it at 8 x 8, 29.1 against 27.5 us, which is the
-per-run host cost of `run(1)` (B-242). W2 keeps its one-lane plan, 257.4 us at W = 256, and every
+per-run host cost of `run(1)`. W2 keeps its one-lane plan, 257.4 us at W = 256, and every
 other replay row stays within the run-to-run spread. The wide replay test with kernels that
 accumulate, `AWideGraphOnCostedLanesLeavesTheBytesOfTheChain`, races on its first run and leaves
 the chain's bytes after each of three runs.

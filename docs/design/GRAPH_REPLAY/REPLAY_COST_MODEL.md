@@ -14,8 +14,8 @@ SushiRuntime and Kokkos CUDA Stream on W5 is a difference cannot be read from it
 No SushiRuntime row names layer 2: the W1 rows name layers 0 and 1, and the other rows name none.
 `ChainReplay`, built in phases 3 and 6, runs only after `allow_replay(true)`, and no benchmark in
 the tree calls it
-(`benchmark_graph.cpp`, `benchmark_plan_cycle.cpp`, `benchmark_dynamic_graph.cpp`). B-144 has asked
-for that measurement since phase 6.
+(`benchmark_graph.cpp`, `benchmark_plan_cycle.cpp`, `benchmark_dynamic_graph.cpp`). That measurement has been
+owed since phase 6.
 
 W1 states "100 steps at N = 1" without saying whether that is one `run(100)` or a hundred calls
 of `run(1)`. The two differ by the run's fixed cost, and a frame loop pays the second.
@@ -169,7 +169,7 @@ The target was a replayed one-node step within 0.5 us of `L`. Three costs sat on
    takes 7.0 us of ours and 8.7 of raw's, so the gap lies on the host outside it. Of that, 0.62 us
    is heap allocation in SYCL's handler construction and `finalize`, and the rest is the run path
    item 3 lists, no function of it above 4 samples at the 10 ms interval. VTune cannot sample the
-   Ryzen 7600X in hardware mode, so no finer split was measured. B-242 holds cutting it.
+   Ryzen 7600X in hardware mode, so no finer split was measured.
 
 ## Phase 17: lanes chosen by cost
 

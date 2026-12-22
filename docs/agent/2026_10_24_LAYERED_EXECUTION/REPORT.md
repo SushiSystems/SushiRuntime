@@ -309,9 +309,9 @@ dispatch: R11 — sonnet medium, 45 turns, passed, rung 1
 dispatch: R9 placement rule — opus low, passed, rung 1
 ```
 
-## Work left under B-65
+## Work left
 
-These four follow-ups of the work-sharing change stay in this work folder, under B-65, until one of
+These four follow-ups of the work-sharing change stay in this work folder until one of
 them is taken up as its own entry.
 
 - Let a split's cost price work that falls along its axis. Done when a cost term with a falling
