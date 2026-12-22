@@ -135,8 +135,9 @@ A change that makes a sentence of the manual false corrects that sentence in the
 - **A document goes where the tree says.** A manual page goes in `getting_started/`,
   `architecture/`, `guides/` or `reference/`. Intent with an open phase goes in `design/`, with
   a status line and a row in [`design/README.md`](design/README.md). Open work goes in
-  the backlog, read and written with `sr backlog`, never by hand. What an agent writes
-  while it works goes in its folder under `agent/`. Finished material moves to `archive/` and is
+  the backlog, read and written with `sr backlog`, never by hand. What an agent will
+  build and why goes into its topic under `design/` from the first draft; its plan and report are
+  not documents, and `agent/` takes no new folder. Finished material moves to `archive/` and is
   not edited there. [`DOCUMENTATION_STYLE_GUIDE.md`](DOCUMENTATION_STYLE_GUIDE.md) says how a
   page is written.
 - **A code block in the manual is taken from a file the build compiles**, an example or a test,
