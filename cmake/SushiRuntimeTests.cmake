@@ -25,16 +25,17 @@
 # Suite.Case names of the intermittent tests, each with its known issue
 # in docs/backlog/.
 set(SR_QUARANTINED_TESTS
+    # B-67: fails under four parallel test jobs.
     Medium_DataHandlesDeathTest.StateStopsOnAWindowPastTheEnd
-    # KI-41: a 4-byte Shared USM allocation was refused once in a death test's child.
+    # B-160: a 4-byte Shared USM allocation was refused once in a death test's child.
     Medium_DataHandleWindowDeathTest.StopsOnAWindowThatDoesNotFit/*
     Medium_LateBindingsDeathTest.ASlotTheHostCannotReadStopsTheCallThatNamesIt/*
-    # KI-40: failed once under an 8-job medium run.
+    # B-163: failed once under an 8-job medium run.
     Medium_RuntimeSession.ResolvesEverySubmitThreadToAnEnclosingZone
     # B-223: lost a span once on the oneAPI job.
     Medium_RuntimeSession.ARunAsyncStepWaitedForLateStillLandsInItsPeriod
 )
-# The tests AdaptiveCpp's CPU backend fails, KI-18 to KI-22 in docs/backlog/CORRECTNESS.md.
+# The tests AdaptiveCpp's CPU backend fails, B-75 in docs/backlog/.
 if(SR_SYCL_TOOLCHAIN STREQUAL "adaptivecpp")
     list(APPEND SR_QUARANTINED_TESTS
         Medium_UsmAllocatorFailure.LogsTheRefusedRequest
@@ -42,10 +43,10 @@ if(SR_SYCL_TOOLCHAIN STREQUAL "adaptivecpp")
         Medium_PlacementScopeDevice.AKindOrMemoryNoDeviceHasIsAbsent
         Medium_RuntimeSession.ResolvesEverySubmitThreadToAnEnclosingZone
         Medium_InteropBorrow.ARangeCopyReachesBorrowedMemoryTheRuntimeDidNotAllocate
-        # B-211: a held host step on the part queue stops the split behind it.
+        # B-173: a held host step on the part queue stops the split behind it.
         Medium_SplitDispatch.ANoneJoinEventWaitsOnEveryPart
         Medium_SplitDispatch.TheNodeEventDoesNotWaitOnUnrelatedWorkOnThePartsQueue
-        # KI-45 to KI-48 in docs/backlog/CORRECTNESS.md, fixed by RW-173.
+        # B-173: the tests AdaptiveCpp failed in November.
         Medium_SYCLUSMSource/USMSourceContract/0.AnAllocationReportsItsKindAndForeignMemoryNone
         Medium_MemoryExchangeImport.AnImportWithNoKindIsRefused
         Medium_DistributedTcpFaultsTest.MasterKilledWorkerSurvivesAndReconnects
