@@ -75,7 +75,7 @@ Worth stating, because it bounds the ask:
 | # | Gap | Outcome |
 |---|---|---|
 | **16** | Device-driven iteration count | **Built.** `API::sized_from_device(counter, index)`. The count is resolved at *dispatch* rather than at the step boundary, which the request document did not realise was possible: the kernel reads the device slot itself, so a value a predecessor kernel wrote is visible whenever the device orders the kernel after that predecessor, whether the worker dispatched it after the predecessor's event or at its submit with `depends_on` on that event. That makes both proposed designs unnecessary: no second `run()`, no readback stall, no host node in a device chain, and no launch at worst-case width. The counter is registered as a read of the consuming task, so the producer edge is structural, not a convention. |
-| **17** | Fixed-order deterministic reductions | **Built.** `Graph::add_reduce` and `Graph::add_segmented_reduce`, plus `Sum`/`Minimum`/`Maximum`. A fixed 256-element tile fold repeated over the partials; the combination order is a function of the element layout alone. |
+| **17** | Fixed-order deterministic reductions | **Built, then moved to SushiBLAS.** The runtime computes nothing of its own, so commit `4748ba52` took the reductions out on 2026-10-10. They are `reduce()` and `segmented_reduce()` of SushiBLAS's module `graph_primitives`: a fixed tile fold repeated over the partials, whose combination order is a function of the element layout alone. |
 | **18** | Sub-range ordering at the region boundary | **Built.** The boundary pins carry their byte intervals and every hazard test is an interval overlap, so two regions writing disjoint element ranges of one allocation gain no edge. One region per simulation island is now viable. |
 | **20** | Dependency tracking on every overload | **Built, as Option A.** Every launch shape has a tracked overload (three were missing), and the five dependency-blind ones are spelled `add_untracked`. Inference was never possible for a callable that captures its USM pointers, so "always offer a tracked form, and make the untracked one name itself" is the honest reading of Option A. |
 | **19** | **Asynchronous step** | **Built**: `Graph::run_async()` / `DynamicGraph::run_async()` returning a move-only `RunHandle`. No driver thread was needed: the work was always on the worker pool and `execute()` only added the blocking, so it split into `submit()` + `complete()` and the asynchronous path is those two halves with the caller's own work in between. |
@@ -310,10 +310,10 @@ Option B (document it) leaves a correctness guarantee resting on a reviewer noti
   slices of one buffer whose offsets shift as the constraint set changes; `sized()` varies the count
   but the base index is baked into the kernel's capture. Workable today with an index-indirection
   buffer at one extra load per element, so this is convenience, not capability.
-- **Phase 22 (low for the engine, already on the runtime's own list): `ThreadLocalMagazine` teardown
-  ordering** (`TODO.md` #29). A long-running simulation process is exactly the shape that hits a
-  thread-exit-ordering use-after-free, so the engine has an interest in it being closed, but it is
-  already correctly tracked as a v1.0.0 correctness blocker here.
+- **Phase 22 (low for the engine): teardown of a thread that outlives its runtime.** A long-running
+  simulation process is exactly the shape that hits a thread-exit-ordering use-after-free. Done when: a
+  thread that allocated from a runtime ends after that runtime is gone, and the process ends without a
+  fault (`Medium_Runtime.AThreadOutlivingTheRuntimeTearsDownCleanly`).
 
 ## Phases
 
