@@ -1,8 +1,9 @@
 # memory
 
 The USM allocator and its allocation owner, the guarded device memory a guarded runtime uses (`GuardedDevicePages`, `make_guarded_usm_source()`), the residency directory with its retire observer and
-coherence interval map, the horizon that retires coherence history (`CoherenceHorizon`), the memory spaces (`MemorySpace`, `DeviceMemorySpace`, `HostMemorySpace`, `FileMemorySpace`)
-and the pool sum `usable_pool_bytes`, and epoch-based reclamation.
+coherence interval map, the horizon that retires coherence history (`CoherenceHorizon`), the memory spaces (`MemorySpace`, `DeviceMemorySpace`, `HostMemorySpace`, `FileMemorySpace`),
+the port a host thread copies buffer bytes through (`HostAccess`, `USMHostAccess`), the pool sum
+`usable_pool_bytes`, and epoch-based reclamation.
 The module is internal: its headers are for the other modules of the library and are not installed.
 
 Everything is in `SushiRuntime::Internal::Memory`.
@@ -435,6 +436,34 @@ other than the one that owns its memory, since USM is only usable from the conte
 allocated in. A node whose pointers are rebound to the stated device's instance is not asked
 about. `device_count()` lets it check an index first, because `shares_context()` stops the process
 on an index past the devices.
+
+## host_access.hpp
+
+### HostAccess
+
+A host thread that has to move bytes in or out of an allocation goes through this port, and names
+the device the allocation belongs to. It is the one place that decides how such a copy is made, so a
+module that moves buffer bytes takes a `HostAccess` and dereferences no address of a buffer itself.
+
+The rule behind it: on Windows, and wherever a CUDA device reports no concurrent managed access,
+Shared memory belongs to the device while any kernel runs there, and a host access then ends the
+process with `0xC0000006`. Device memory is never host addressable. A copy the device makes is safe
+for both, and it is what `Buffer::read_range()` and `write_range()` do.
+
+The port orders nothing: a caller that copies bytes a kernel is writing gets an unspecified mix.
+
+## usm_host_access.hpp
+
+### USMHostAccess
+
+The adapter asks `USMAllocator::kind_of()` about the allocation. Shared and Device USM go through
+`USMAllocator::copy()` on the named device. Host USM, and memory the source does not know, such as a
+borrowed heap range, is copied with `std::memcpy` on the calling thread, which is valid while kernels
+run and spares a device round trip. On a guarded source the copy opens the pages itself, so the port
+reaches a Device allocation outside a run too.
+
+A copy that throws comes back as the `Error` that `Detail::translate_exceptions()` makes of it, and the
+caller logs it with what it was copying.
 
 ## coherence_intervals.hpp
 

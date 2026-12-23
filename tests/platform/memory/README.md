@@ -14,7 +14,7 @@ allocator tests derive from that fixture base and skip where SYCL reports no dev
 ## compile_memory_log_category.cpp, compile_residency_reader.cpp and compile_usm_request.cpp
 
 The files `compile_coherence_history.cpp`, `compile_device_access_gate.cpp`, `compile_handle_ports.cpp`, `compile_handle_registry.cpp`,
-`compile_host_write_log.cpp`, `compile_residency_writer.cpp` and `compile_retire_source.cpp` are the same
+`compile_host_access.cpp`, `compile_host_write_log.cpp`, `compile_residency_writer.cpp` and `compile_retire_source.cpp` are the same
 kind. `compile_handle_ports.cpp` also holds a consumer written against `HandlePorts` alone, which includes
 no execution header. `compile_residency_reader.cpp` and `compile_residency_writer.cpp` each include one
 port header alone and hold a consumer written against that port, so each port is usable without the other.
@@ -284,6 +284,21 @@ allocate() and copy() on a device past the last one stop the process with the in
 The test asks a host source for the largest byte count, with an alignment of 64, under a `LogCapture` at
 `Warn`. It asserts the allocator returns null and logs exactly one `WARN` in the `memory` module
 whose message holds the byte count and the alignment.
+
+## test_usm_host_access.cpp
+
+The cases run on a host source of two devices that records the device of each copy, wrapped by a
+`USMAllocator`. Every allocation is on device 1, so a copy that named device 0 would show.
+
+| Test | What it proves |
+| --- | --- |
+| `Small_USMHostAccessDeviceCopy.TheAllocationsDeviceMakesTheCopy` | For Shared and for Device memory, a write and a read are each one copy of the source on the allocation's device, and the bytes come back. |
+| `AnAddressInsideADeviceAllocationIsCopiedByTheDevice` | The last byte of a Device allocation takes the same way as its first. |
+| `HostMemoryIsCopiedOnTheCallingThread` | Host memory round-trips and the source makes no copy. |
+| `MemoryTheSourceDoesNotKnowIsCopiedOnTheCallingThread` | A heap range takes the bytes and the source makes no copy. |
+| `ACopyThatThrowsIsReturnedAsAnError` | A source whose copy throws gives an error that holds the exception's words. |
+| `ACopyOfNoBytesTouchesNothing` | A copy of 0 bytes with null addresses succeeds. |
+| `Small_USMHostAccessGuarded.GuardedDeviceMemoryIsReachedOutsideARun` | On a guarded source, where a host dereference faults, a write and a read outside a run round-trip. |
 
 ## compile_memory_probe.cpp and compile_memory_space.cpp
 

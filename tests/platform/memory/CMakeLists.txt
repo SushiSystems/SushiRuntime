@@ -10,6 +10,7 @@ sushiruntime_add_module_tests(
         compile_device_access_gate.cpp
         compile_handle_ports.cpp
         compile_handle_registry.cpp
+        compile_host_access.cpp
         compile_host_write_log.cpp
         compile_locked_coherence.cpp
         compile_memory_log_category.cpp
@@ -42,5 +43,6 @@ sushiruntime_add_module_tests(
         test_system_memory_probe.cpp
         test_usm_allocation_owner.cpp
         test_usm_allocator.cpp
+        test_usm_host_access.cpp
     DEVICE_SOURCES
         test_guarded_device_pages.cpp)
