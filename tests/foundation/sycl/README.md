@@ -17,6 +17,15 @@ The file tests the SYCL error translation: device codes, allocation failures and
 | `AStandardExceptionTakesTheOtherCode` | A standard exception takes the other code. |
 | `AReturningCallGivesAValue` | A call that returns gives a value. |
 
+## test_host_join.cpp
+
+The file tests submit_host_join() on two queues of the program's device, each in a SYCL context of its own.
+
+| Test | What it proves |
+| --- | --- |
+| `Medium_HostJoin.ACopyOfAnotherContextRunsAfterTheJoinedEvent` | A copy that waits for the join reads what a held copy of the other context writes. |
+| `Medium_HostJoin.AJoinOfNoEventEnds` | A join given no event completes. |
+
 ## test_sycl_compat.cpp
 
 The file tests the host task trait and enqueue_host_task() on the program's queue, which the fixture base

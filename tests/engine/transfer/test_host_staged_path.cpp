@@ -28,6 +28,7 @@
  * @author Mustafa Garip
  */
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <numeric>
@@ -103,13 +104,29 @@ namespace
                 void* to = nullptr;           /**< First byte written. */
                 std::size_t bytes = 0;        /**< Bytes copied. */
                 std::size_t dependencies = 0; /**< Events the copy was ordered after. */
+                std::vector<sycl::event> after; /**< Those events. */
+                const sycl::queue* queue = nullptr; /**< The queue the copy went to. */
+                sycl::event event;                  /**< The event returned for the copy. */
             };
 
-            [[nodiscard]] sycl::event submit(sycl::queue&, void* to, const void* from, std::size_t bytes,
+            [[nodiscard]] sycl::event submit(sycl::queue& queue, void* to, const void* from,
+                                             std::size_t bytes,
                                              const std::vector<sycl::event>& dependencies) override
             {
-                submitted.push_back(Submitted{from, to, bytes, dependencies.size()});
-                return sycl::event{};
+                submitted.push_back(Submitted{from, to, bytes, dependencies.size(), dependencies,
+                                              &queue, sycl::event{}});
+                return submitted.back().event;
+            }
+
+            /** @brief Returns how often a copy waited for the event of a copy on another queue. */
+            [[nodiscard]] std::size_t dependencies_across_queues() const
+            {
+                std::ptrdiff_t found = 0;
+                for (const Submitted& copy : submitted)
+                    for (const Submitted& other : submitted)
+                        if (other.queue != copy.queue)
+                            found += std::count(copy.after.begin(), copy.after.end(), other.event);
+                return static_cast<std::size_t>(found);
             }
 
             std::vector<Submitted> submitted; /**< Copies in the order they were submitted. */
@@ -161,6 +178,28 @@ namespace
         EXPECT_EQ(submitter.submitted[0].dependencies, 1U);
         EXPECT_EQ(submitter.submitted[1].dependencies, 1U);
         EXPECT_EQ(submitter.submitted[3].dependencies, 2U);
+        EXPECT_EQ(submitter.submitted[5].dependencies, 2U);
+    }
+
+    TEST_F(Medium_HostStagedPath, Regression_NoLegWaitsForAnEventOfTheOtherContext)
+    {
+        const TwoContextQueues queues(cpu_queues_.queue_of(K_DEVICE_0)->get_device());
+        StagingRings rings(StagingRingShape{K_SLOT_BYTES, K_SLOT_COUNT});
+        rings.add(queues.queue_of(K_DEVICE_0)->get_context(), memory_);
+        RecordingCopySubmitter submitter;
+        HostStagedPath path(queues, rings, submitter);
+        const std::vector<std::uint8_t> from = pattern(K_SLOT_BYTES * 3);
+        std::vector<std::uint8_t> to(from.size(), 0);
+
+        ASSERT_TRUE(path.copy(
+            TransferRequest{K_DEVICE_0, K_DEVICE_1, from.data(), to.data(), from.size()}, {}));
+
+        ASSERT_EQ(submitter.submitted.size(), 6U);
+        EXPECT_EQ(submitter.dependencies_across_queues(), 0U);
+        // A destination leg waits for its slot leg and the chunk before; a slot leg for its slot.
+        EXPECT_EQ(submitter.submitted[1].dependencies, 1U);
+        EXPECT_EQ(submitter.submitted[3].dependencies, 2U);
+        EXPECT_EQ(submitter.submitted[4].dependencies, 1U);
         EXPECT_EQ(submitter.submitted[5].dependencies, 2U);
     }
 

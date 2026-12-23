@@ -35,11 +35,28 @@
 
 #include <SushiRuntime/core/error.hpp>
 #include <SushiRuntime/sycl/error_translation.hpp>
+#include <SushiRuntime/sycl/host_join.hpp>
 
 namespace SushiRuntime
 {
     namespace Internal::Coherence
     {
+        namespace
+        {
+            /**
+             * @brief Returns the event that work on the copy's other queue waits for, to run
+             *        after @p event.
+             * @param queue The queue @p event was submitted to.
+             * @param two_contexts Whether the copy's two queues have different contexts.
+             * @return @p event, or, with two contexts, that of a host join after it.
+             */
+            [[nodiscard]] sycl::event for_other_queue(sycl::queue& queue, const sycl::event& event,
+                                                      bool two_contexts)
+            {
+                return two_contexts ? Internal::SYCL::submit_host_join(queue, {event}) : event;
+            }
+        } // namespace
+
         HostStagedPath::HostStagedPath(const SpaceQueues& queues, const StagingRings& rings,
                                        CopySubmitter& submitter, TransferObserver* observer) noexcept
             : queues_(&queues), rings_(&rings), observer_(observer), submitter_(&submitter)
@@ -98,6 +115,7 @@ namespace SushiRuntime
                 const std::size_t slot_bytes = ring->shape().slot_bytes;
                 const auto* const from = static_cast<const std::byte*>(request.from);
                 auto* const to = static_cast<std::byte*>(request.to);
+                const bool two_contexts = from_queue->get_context() != to_queue->get_context();
                 std::vector<sycl::event> after_previous_chunk;
                 for (std::size_t offset = 0; offset < request.bytes; offset += slot_bytes)
                 {
@@ -106,22 +124,23 @@ namespace SushiRuntime
                     if (!acquired)
                         return make_error(Error{acquired.error()});
                     const StagingSlot slot = acquired.value();
-                    // The slot is written after its last reader; the destination leg may cross contexts.
+                    // The slot is written after its last reader; no leg waits on the other context.
                     std::vector<sycl::event> into_slot = dependencies;
                     into_slot.push_back(slot.previous_use);
                     sycl::event last_use = slot.previous_use;
                     const Result<void> staged = Internal::SYCL::translate_exceptions([&]()
                     {
                         last_use = submitter_->submit(*from_queue, slot.data, from + offset, chunk, into_slot);
-                        after_previous_chunk.push_back(last_use);
-                        done = submitter_->submit(*to_queue, to + offset, slot.data, chunk, after_previous_chunk);
+                        after_previous_chunk.push_back(
+                            for_other_queue(*from_queue, last_use, two_contexts));
+                        done = submitter_->submit(*to_queue, to + offset, slot.data, chunk,
+                                                  after_previous_chunk);
+                        last_use = done;
+                        last_use = for_other_queue(*to_queue, done, two_contexts);
                     });
+                    ring->retire(slot, last_use);
                     if (!staged)
-                    {
-                        ring->retire(slot, last_use);
                         return make_error(Error{staged.error()});
-                    }
-                    ring->retire(slot, done);
                     after_previous_chunk.assign(1, done);
                 }
             }

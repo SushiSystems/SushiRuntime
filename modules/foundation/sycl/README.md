@@ -2,7 +2,8 @@
 
 The module holds what every SYCL user of the tree shares. `sycl_compat.hpp` hides the
 differences between SYCL toolchains, so the rest of the tree is written once for intel-llvm,
-oneAPI and AdaptiveCpp. `error_translation.hpp` turns what SYCL code throws into an `Error`.
+oneAPI and AdaptiveCpp. `error_translation.hpp` turns what SYCL code throws into an `Error`, and
+`host_join.hpp` orders work of one SYCL context after events of another.
 The module is internal: its headers are for the other modules of the library and are not installed.
 
 It depends on the SYCL headers of the toolchain and on `core`, for `Error` and `Result`.
@@ -16,8 +17,11 @@ site.
 `error_translation.hpp` defines `Internal::SYCL::translate_exceptions()`. Every catch ladder
 around SYCL code in the engine and the surface sources is a call of it.
 
-The module has no sources and no tests of its own; the execution and scheduler tests run the
-helpers on the toolchain the build selected.
+`host_join.hpp` defines `Internal::SYCL::submit_host_join()`. Every submission of the library that must
+wait for an event of another context waits for the event of a join instead.
+
+The module has no sources. Its tests in `tests/foundation/sycl/` run the helpers on the toolchain the
+build selected.
 
 ## sycl_compat.hpp
 
@@ -33,6 +37,24 @@ uses it. AdaptiveCpp has none, so the callable goes through AdaptiveCpp_enqueue_
 the custom operation runs on the host once its dependencies are satisfied. Its interop_handle
 argument is unused, and the lambda accepts it generically so that its type need not be named. The
 callable takes no arguments.
+
+## host_join.hpp
+
+### submit_host_join
+
+submit_host_join() submits a host task that depends on the events it is given and does nothing. The
+events may belong to any context, and work of any context may depend on the event it returns, because a
+host task belongs to none.
+
+Work that depends directly on an event of another context is legal in SYCL 2020 and unsafe on DPC++.
+The DPC++ scheduler then builds a host task of its own between the two commands
+(`sycl/source/detail/scheduler/graph_builder.cpp` of intel/llvm, read at commit `d5f649b7`). It enters
+each command in the user list of the one before it and records no dependency beside that entry. The
+cleanup of a command reads its dependencies to find the lists it has to leave, so a command deleted
+before the one it depended on stays in that one's list, and the later cleanup of that one reads freed
+memory. The process ends with `0xC0000005`; when the caller catches the violation, the scheduler's
+write lock stays taken and the next submission that needs it never returns. A host task the caller
+submits enters neither list.
 
 ## error_translation.hpp
 

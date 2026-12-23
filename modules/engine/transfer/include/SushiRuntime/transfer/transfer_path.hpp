@@ -83,6 +83,7 @@ namespace SushiRuntime
                 /**
                  * @brief Starts the copy after dependencies and returns the event that ends it.
                  * @pre connects() holds for the two spaces of request.
+                 * @param dependencies Events of a context both spaces share, or of host tasks.
                  * @return The event of the copy, or the error that stopped it; a path never throws.
                  */
                 [[nodiscard]] virtual Result<sycl::event> copy(const TransferRequest& request,

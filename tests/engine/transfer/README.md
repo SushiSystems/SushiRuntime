@@ -24,7 +24,9 @@ or from the host is one memcpy with no slot. A copy with no queue on either side
 with no ring, returns `InvalidArgument`. With a `CopySubmitter` that records and runs nothing, a
 three-chunk copy submits all six legs in one call, chunk k + 1 before chunk k has run, each slot leg
 after its slot's last use and each destination leg after its slot leg and the leg before it. Two
-devices in two SYCL contexts stage through the ring of the source's context only.
+devices in two SYCL contexts stage through the ring of the source's context only, and no leg waits for the
+event of a leg on the other queue: `Regression_NoLegWaitsForAnEventOfTheOtherContext` reads the
+dependencies the recording submitter was handed.
 
 ## test_staging_ring.cpp
 

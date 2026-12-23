@@ -6,7 +6,7 @@ queues a space copies on, the observer that hears each copy and the price of a c
 that name it and the tests, and are never installed. Its names are in
 `SushiRuntime::Internal::Coherence`.
 
-It depends on `handle`, `log` and `memory`.
+It depends on `core`, `handle`, `log`, `memory` and `report`, and in its sources on `sycl`.
 
 ## Public entry points
 
@@ -89,12 +89,17 @@ source into a slot on the source's queue, and from the slot to the destination o
 queue; the copy out of the slot for chunk k runs while chunk k + 1 is copied into the next slot, so
 the two legs overlap. `copy()` submits every leg of every chunk and waits for none: a slot leg
 depends on the copy's dependencies and on the slot's last use, which the ring hands over with the
-slot; a destination leg depends on its slot leg and on the destination leg before it. A destination
-leg therefore depends on an event of the source's context. SYCL 2020 lets a command depend on an
-event of another context and the runtime keeps that order; DPC++ and AdaptiveCpp both do. The path
+slot; a destination leg depends on its slot leg and on the destination leg before it. The path
 returns the event of the last destination leg. Each leg goes through a `CopySubmitter`, which the
 builder of the paths passes; the runtime passes a `QueueCopySubmitter`, and a test passes one that records
 the order legs are submitted in.
+
+No leg depends on an event of another SYCL context. When the two queues have different contexts, the
+path puts a host join of [`sycl`](../../foundation/sycl/README.md#submit_host_join) after each leg
+and hands the join's event on: that of the slot leg to the destination leg, and that of the
+destination leg to the ring as the slot's last use. A caller keeps the same rule: the dependencies it
+passes to `copy()` are events of a context both spaces share, or of host tasks. No planned node passes
+any.
 
 The slots come from the ring of the source's SYCL context, so the slot leg reads into memory pinned
 for the source's device. The destination leg reads memory pinned in another context, which that
@@ -109,7 +114,8 @@ queue, with no slot. A space `SpaceQueues` gives no queue is read as host memory
 through `PinnedHostMemory` on the first `acquire()`, never again, and freed with the ring. `acquire()`
 returns `Result<StagingSlot>`: `AllocationFailed` when the memory has no room for every slot, after
 it released the slots it had made. A slot
-has one holder; the holder retires it with the event of its last read, and the next holder gets
+has one holder; the holder retires it with the event of its last read, which is of the ring's context or
+of a host task, and the next holder gets
 that event as `StagingSlot::previous_use` and orders its write after it. `acquire()` never waits
 for a device; it blocks only while every slot is held, and a holder holds a slot only while it
 submits. The ring locks only to hand a slot out or take it back.

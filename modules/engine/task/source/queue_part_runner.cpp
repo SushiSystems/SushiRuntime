@@ -36,6 +36,7 @@
 #include <vector>
 
 #include <SushiRuntime/core/error.hpp>
+#include <SushiRuntime/sycl/host_join.hpp>
 
 namespace SushiRuntime
 {
@@ -112,15 +113,7 @@ namespace SushiRuntime
             if (one_context)
                 return join_queue.ext_oneapi_submit_barrier(after);
 #endif
-            return join_queue.submit([&after](sycl::handler& handler)
-            {
-                handler.depends_on(after);
-#if defined(__ACPP__) || defined(__HIPSYCL__)
-                handler.AdaptiveCpp_enqueue_custom_operation([](auto&&) {});
-#else
-                handler.host_task([]() {});
-#endif
-            });
+            return Internal::SYCL::submit_host_join(join_queue, after);
         }
     } // namespace Internal::Graph
 } // namespace SushiRuntime

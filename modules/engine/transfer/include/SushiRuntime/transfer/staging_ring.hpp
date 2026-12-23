@@ -103,7 +103,8 @@ namespace SushiRuntime
                 /**
                  * @brief Gives a slot back.
                  * @param slot A slot acquire() returned and the caller still holds.
-                 * @param last_use The event after which nothing reads the slot; an empty event for none.
+                 * @param last_use The event after which nothing reads the slot, of the ring's
+                 *        context or of a host task; an empty event for none.
                  */
                 void retire(const StagingSlot& slot, const sycl::event& last_use);
 

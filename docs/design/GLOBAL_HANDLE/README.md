@@ -201,6 +201,12 @@ path always reuses the slot. Each SYCL context stages through its own pinned rin
 submits its legs and waits for none, so a worker is not blocked. A copy to or from the host space is one `memcpy` on the
 device's queue, because the host space is itself pinned host memory.
 
+No work is submitted with an event of another SYCL context as its dependency. SYCL 2020 allows it, but
+DPC++ then keeps the address of a command it has deleted and reads it on a later cleanup, which ends
+the process with an access violation ([the sycl module](../../../modules/foundation/sycl/README.md#submit_host_join)).
+Where the order crosses contexts, `submit_host_join()` puts a host task between the two sides; both
+the staged copy and the join of a cut node's parts go through it.
+
 ### One home per byte
 
 <!-- fact:begin one-home-per-byte -->
