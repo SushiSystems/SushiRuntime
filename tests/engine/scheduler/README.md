@@ -121,7 +121,10 @@ kept, and a second `take()` returns none.
 | --- | --- |
 | `AnEmptyLatchDoesNotWait` | An empty latch's wait returns at once. |
 | `Medium_QuiescenceLatch.TheWaiterWakesAfterTheLastRetire` | A waiter wakes only after the last of three units retires. |
-| `TheDrainCallIsMadeByTheLastRetireOnly` | Of two retires, only the one that empties the latch makes the drain call. |
+| `TheDrainCallIsMadeByTheRetireThatEndsTheRun` | Of two retires of a closed latch, only the one that empties it makes the drain call. |
+| `Regression_ALatchThatEmptiesDuringTheRunMakesNoDrainCall` | A latch that empties before `close()`, as when every node left is out at a worker, makes no drain call. |
+| `AnEndedRunLeavesTheLatchEmptyAndOpen` | After a run has ended, `wait()` returns at once and an emptied latch makes no call until it is closed again. |
+| `Medium_QuiescenceLatch.Regression_TheEndOfARunMakesNoCallOfTheNextRun` | In 500 runs that end on another thread, a call named once `wait()` has returned is never made by the run before. The interleaving is up to the machine, so a pass is no proof; the thread sanitizer sees the unordered read in any interleaving. |
 
 ## test_range_task.cpp
 
@@ -222,6 +225,7 @@ host nodes, so no test submits to a queue.
 | `ADeclinedOfferIsNotCounted` | `offloaded_task_count()` stays at zero for a declined offer, and the node runs on the pool. |
 | `AnAcceptedOfferIsCounted` | An accepted offer raises the count to one and the pool does not run the node. |
 | `ACompletedRemoteNodeStaysCounted` | `complete_remote()` drops the reference the coordinator held and leaves the count at one. |
+| `Regression_ARunDoesNotEndWhileANodeIsOut` | With its only node out at a worker the run makes no drain call; it makes one after `complete_remote()` has released the node that closes the run. |
 
 The poller calls `on_local_completion()` before it drops the in-flight count, so the recorded list is final when `wait_quiescent()` returns.
 

@@ -197,9 +197,9 @@ namespace SushiRuntime
                 void wait_quiescent();
 
                 /**
-                 * @brief Names a call made on the thread that retires the last task counted into
-                 *        a run, once every node of it is finalized; null removes it.
-                 * @pre Called before start(); the call must not throw or wait on the pool.
+                 * @brief Names the call made on the thread that ends the next run, once every node
+                 *        of it is finalized; null removes it.
+                 * @pre No run is in progress; the call must not throw or wait on the pool.
                  * @see modules/engine/scheduler/README.md
                  */
                 void set_drain_call(void (*call)(void* owner) noexcept, void* owner) noexcept;
@@ -212,6 +212,14 @@ namespace SushiRuntime
                  * @return True if the current run has failed.
                  */
                 bool run_failed() const;
+
+                /**
+                 * @brief Marks the calling task as the last of its run, which ends once the pool
+                 *        has reaped it.
+                 * @pre Every other node of the run precedes the caller.
+                 * @see modules/engine/scheduler/README.md
+                 */
+                void close_run() noexcept;
 
                 /**
                  * @brief Returns the first failure recorded during the current run.

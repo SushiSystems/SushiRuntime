@@ -254,8 +254,10 @@ namespace SushiRuntime
 
         void HostExecutionEngine::retire_job()
         {
+            // Read while this job is counted, so a sequence that starts later is not stepped here.
+            const bool sequenced = sequence_running_.load();
             // A successor is counted before its parent retires, so 0 means the step is finalized.
-            if (outstanding_.fetch_sub(1) != 1 || !finished_.load() || !sequence_running_.load())
+            if (outstanding_.fetch_sub(1) != 1 || !sequenced || !finished_.load())
                 return;
             if (failed_.load() || cancelled_.is_cancelled() || !sequence_.advance())
             {

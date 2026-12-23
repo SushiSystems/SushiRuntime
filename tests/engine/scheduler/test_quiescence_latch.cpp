@@ -23,7 +23,7 @@
 
 /**
  * @file test_quiescence_latch.cpp
- * @brief Tests QuiescenceLatch: a wait and the drain call follow the last retire.
+ * @brief Tests QuiescenceLatch: a wait follows the last retire and the drain call the run's end.
  * @see tests/engine/scheduler/README.md
  * @author Mustafa Garip
  */
@@ -79,15 +79,44 @@ namespace
     {
         ++*static_cast<int*>(count);
     }
+
+    /**
+     * @brief Ends @p rounds runs on another thread and names the next run's call as each wait returns.
+     * @return How many of those calls the end of the run before made.
+     */
+    int calls_made_by_the_run_before(int rounds)
+    {
+        int calls = 0;
+        for (int round = 0; round < rounds; ++round)
+        {
+            QuiescenceLatch latch;
+            std::atomic<bool> waiting{false};
+            latch.add();
+            latch.close();
+            std::thread worker([&latch, &waiting]
+            {
+                while (!waiting.load(std::memory_order_acquire))
+                    std::this_thread::yield();
+                latch.retire();
+            });
+
+            waiting.store(true, std::memory_order_release);
+            latch.wait();
+            latch.set_drain_call(&count_drain, &calls);
+            worker.join();
+        }
+        return calls;
+    }
 } // namespace
 
-/** @brief Tests that the drain call is made once, by the retire that empties the latch. */
-TEST(Small_QuiescenceLatch, TheDrainCallIsMadeByTheLastRetireOnly)
+/** @brief Tests that the drain call is made once, by the retire that empties a closed latch. */
+TEST(Small_QuiescenceLatch, TheDrainCallIsMadeByTheRetireThatEndsTheRun)
 {
     QuiescenceLatch latch;
     int calls = 0;
     latch.set_drain_call(&count_drain, &calls);
     latch.add(2);
+    latch.close();
 
     latch.retire();
     const int after_first = calls;
@@ -95,4 +124,45 @@ TEST(Small_QuiescenceLatch, TheDrainCallIsMadeByTheLastRetireOnly)
 
     EXPECT_EQ(after_first, 0);
     EXPECT_EQ(calls, 1);
+}
+
+/** @brief Tests that a latch that empties before the run is closed makes no drain call. */
+TEST(Small_QuiescenceLatch, Regression_ALatchThatEmptiesDuringTheRunMakesNoDrainCall)
+{
+    QuiescenceLatch latch;
+    int calls = 0;
+    latch.set_drain_call(&count_drain, &calls);
+    latch.add();
+    latch.retire();
+    const int during_the_run = calls;
+
+    latch.add();
+    latch.close();
+    latch.retire();
+
+    EXPECT_EQ(during_the_run, 0);
+    EXPECT_EQ(calls, 1);
+}
+
+/** @brief Tests that the end of a run leaves the latch empty and open for the next run. */
+TEST(Small_QuiescenceLatch, AnEndedRunLeavesTheLatchEmptyAndOpen)
+{
+    QuiescenceLatch latch;
+    int calls = 0;
+    latch.set_drain_call(&count_drain, &calls);
+    latch.add();
+    latch.close();
+    latch.retire();
+
+    latch.wait();
+    latch.add();
+    latch.retire();
+
+    EXPECT_EQ(calls, 1);
+}
+
+/** @brief Tests that the end of a run never makes the call named once its wait has returned. */
+TEST(Medium_QuiescenceLatch, Regression_TheEndOfARunMakesNoCallOfTheNextRun)
+{
+    EXPECT_EQ(calls_made_by_the_run_before(500), 0);
 }

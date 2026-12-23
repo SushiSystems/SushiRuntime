@@ -367,7 +367,7 @@ namespace SushiRuntime
                             if (entry.task)
                                 entry.task->release();
 
-                            // Dropped after successors are counted; the count never dips to zero.
+                            // Dropped last, once the successors are counted.
                             drop_inflight();
 
                             // remove_at() moves the last entry into slot i, so i does not advance.

@@ -100,8 +100,8 @@ installed the step is one pointer load and a branch never taken.
 
 trigger_successors() follows, and drop_inflight() comes last. The task's scheduling life ends at
 drop_inflight(), and its successors are already counted by add_inflight inside trigger_successors().
-The in-flight count therefore never dips to zero in the middle of a graph; it reaches zero only once
-the terminal sentinel is reaped.
+The in-flight count therefore reaches zero before the terminal sentinel is reaped only while a node
+is out at a worker ([quiescence_](#quiescence_)).
 
 ### poll_events: an event that throws
 
@@ -337,9 +337,14 @@ The completion sentinel signals the caller from its host_work, which runs on a w
 that worker and its peers have finished the poll bookkeeping (trigger_successors and release) for
 the run's final nodes. Returning from execute() then destroys the CompiledGraph while those workers
 still touch its nodes: a use-after-free the TSan lane catches in Node::~Node. inflight_ is
-incremented at submit() and at successor push and decremented after each poll release, so it reaches
-zero only once every node has been fully finalized. wait_quiescent() blocks the caller on that;
-set_drain_call() runs a call on the retiring thread then, which starts the next step of a sequence.
+incremented at submit() and at successor push and decremented after each poll release, so once the
+sentinel has run it reaches zero when every node is finalized. wait_quiescent() blocks on that.
+
+The count also reaches zero while the only nodes left are out at workers, so zero alone ends no run.
+The sentinel, which every other node precedes, calls close_run(), which adds a mark to the counter;
+the one retire that leaves the mark alone ends the run. It makes the call set_drain_call() named,
+which starts the next step of a sequence. It read that call while its task was counted: once the
+count is zero, wait_quiescent() may return and the next run name its own.
 
 ### arm_for_execution
 
@@ -574,9 +579,8 @@ writes it through `install()` only while the pool runs no node.
 
 An offloaded node has left the local poll path and will not be reaped there, so its
 quiescence count is retired at once. Its remote completion re-triggers successors through
-the ordinary `submit()` and poll cycle, which counts them afresh. A transient dip to zero is
-harmless: the sentinel cannot fire, and so nobody waits on the counter, until every
-offloaded node's result has landed.
+the ordinary `submit()` and poll cycle, which counts them afresh. A dip to zero ends no run
+([quiescence_](#quiescence_)): the sentinel cannot run until every offloaded result has landed.
 
 #### execute_task
 

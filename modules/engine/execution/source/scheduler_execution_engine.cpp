@@ -215,9 +215,6 @@ namespace SushiRuntime
             /** @brief Whether the run in progress is a sequence; read and written by the caller's thread. */
             bool sequence_submitted = false;
 
-            /** @brief Whether the drain call starts the next step of the sequence. */
-            std::atomic<bool> sequence_running{false};
-
             /** @brief Signalled with the sequence's first failure once no further step starts. */
             CompletionLatch sequence_done;
 
@@ -236,8 +233,6 @@ namespace SushiRuntime
                   context(context),
                   device_gate(context.device_access_gate())
             {
-                // The drain call is named before a worker can retire a task.
-                scheduler.set_drain_call(&Impl::drained, this);
                 scheduler.start();
 
                 // The coordinator always exists and is off by default (modules/engine/execution/README.md).
@@ -277,6 +272,17 @@ namespace SushiRuntime
                 SR_LOG_INFO(K_EXECUTION_LOG_CATEGORY, "Shutting down worker pool.");
                 scheduler.stop();
                 SR_LOG_INFO(K_EXECUTION_LOG_CATEGORY, "All workers joined.");
+            }
+
+            /**
+             * @brief Records whether the run about to start is a sequence, whose steps the
+             *        scheduler's drain call starts.
+             * @pre The caller holds the scheduled-run bit and no step is open.
+             */
+            void begin_run(bool sequenced) noexcept
+            {
+                sequence_submitted = sequenced;
+                scheduler.set_drain_call(sequenced ? &Impl::drained : nullptr, this);
             }
 
             /**
@@ -357,6 +363,8 @@ namespace SushiRuntime
                         // The pool stays armed through the drain tail (modules/engine/execution/README.md).
                         sched_ptr->arm_for_execution(profiling);
 
+                        // Every other node precedes the sentinel, so the run ends at its reap.
+                        sched_ptr->close_run();
                         latch->signal(std::move(failure));
                         return {};
                     };
@@ -418,8 +426,6 @@ namespace SushiRuntime
 
         void SchedulerExecutionEngine::Impl::step_forward() noexcept
         {
-            if (!sequence_running.load(std::memory_order_acquire))
-                return;
             // Every node of the step is finalized here, so its plan may be rearmed for the next.
             std::optional<Error> failure = completion.take_error();
             // A queue's asynchronous error of this step ends the sequence, as a task's failure does.
@@ -431,7 +437,6 @@ namespace SushiRuntime
             }
             if (failure || scheduler.cancel_signal().is_cancelled() || !sequence.advance())
             {
-                sequence_running.store(false, std::memory_order_release);
                 sequence_done.signal(std::move(failure));
                 return;
             }
@@ -669,7 +674,7 @@ namespace SushiRuntime
             // The guard clears the bit only on an early exit (modules/engine/execution/README.md).
             ScheduledRunRelease submit_guard(impl_->run_marker);
             impl_->sequence.clear();
-            impl_->sequence_submitted = false;
+            impl_->begin_run(false);
 
             // The first node may run once submitted, so the gate opens first; complete() closes it.
             if (impl_->device_gate != nullptr)
@@ -705,14 +710,13 @@ namespace SushiRuntime
             impl_->sequence.begin(entries);
             impl_->sequence.prepare_step();
             impl_->sequence_done.reset();
-            impl_->sequence_submitted = true;
+            impl_->begin_run(true);
             impl_->scheduler.set_profiling_ledger(nullptr);
 
             if (impl_->device_gate != nullptr)
                 impl_->device_gate->open();
 
-            // From here the drain call of each step starts the next one.
-            impl_->sequence_running.store(true, std::memory_order_release);
+            // The drain call of each step starts the next one.
             impl_->open_round(impl_->sequence.graph(), true);
 
             submit_guard.disarm();

@@ -216,6 +216,22 @@ namespace
         return node;
     }
 
+    /** @brief Builds a host node that closes the run of @p scheduler, as an engine's sentinel does. */
+    sushi_ptr<Node> make_closing_node(TaskScheduler& scheduler)
+    {
+        sushi_ptr<Node> node = make_sushi<Node>();
+        node->mode = Node::ExecutionMode::Host;
+        node->submits_device_work_ = false;
+        node->native_work = [&scheduler] { scheduler.close_run(); };
+        return node;
+    }
+
+    /** @brief Counts the ends of runs it is told of, through the int at @p count. */
+    void count_run_end(void* count) noexcept
+    {
+        ++*static_cast<int*>(count);
+    }
+
     /** @brief Builds a host node whose work throws, which fails the run. */
     sushi_ptr<Node> make_throwing_node()
     {
@@ -624,6 +640,29 @@ TEST_F(Small_OffloadSeam, ACompletedRemoteNodeStaysCounted)
     scheduler_->complete_remote(*accepted);
 
     EXPECT_EQ(scheduler_->offloaded_task_count(), 1u);
+}
+
+/** @brief Tests that a run whose only task is out at a worker ends after that task has returned. */
+TEST_F(Small_OffloadSeam, Regression_ARunDoesNotEndWhileANodeIsOut)
+{
+    std::atomic<int> runs{0};
+    int ends = 0;
+    scheduler_->set_drain_call(&count_run_end, &ends);
+    coordinator_.set_accepting(true);
+    const sushi_ptr<Node> remote = make_offloadable_node(runs);
+    const sushi_ptr<Node> last = make_closing_node(*scheduler_);
+    remote->add_successor(last.get());
+    last->region.intra_in_degree = 1;
+    last->arm_in_degree();
+
+    run(*remote);
+    const int while_out = ends;
+    scheduler_->complete_remote(*remote);
+    stepped_.settle();
+
+    ASSERT_EQ(coordinator_.accepted().size(), 1u);
+    EXPECT_EQ(while_out, 0) << "the run ended while its node was out";
+    EXPECT_EQ(ends, 1);
 }
 
 /** @brief Tests that the scheduler runs exactly the tasks submitted. */

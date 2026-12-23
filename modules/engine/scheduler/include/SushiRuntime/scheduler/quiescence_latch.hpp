@@ -40,7 +40,8 @@ namespace SushiRuntime
     namespace Internal::Scheduler
     {
         /**
-         * @brief Counts the tasks submitted for a run and wakes a waiter when the last one leaves.
+         * @brief Counts the tasks submitted for a run, wakes a waiter when the last one leaves and
+         *        makes a call when the run has ended.
          * @see modules/engine/scheduler/README.md
          */
         class QuiescenceLatch final
@@ -63,8 +64,8 @@ namespace SushiRuntime
                 }
 
                 /**
-                 * @brief Names a call made on the thread that retires the last task, after wait()
-                 *        is woken; null removes it.
+                 * @brief Names the call the retire that ends the next run makes, after wait() is
+                 *        woken; null removes it.
                  * @pre No task is counted; the call must not throw.
                  */
                 void set_drain_call(void (*call)(void* owner) noexcept, void* owner) noexcept
@@ -73,19 +74,38 @@ namespace SushiRuntime
                     drain_owner_ = owner;
                 }
 
-                /** @brief Counts one task out of the run, wakes wait() and makes the drain call on the last one. */
+                /**
+                 * @brief Marks the calling task as the last of the run, which ends when the latch
+                 *        next empties.
+                 * @pre The caller is counted, and no task of the run is added after the call.
+                 */
+                void close() noexcept
+                {
+                    inflight_.fetch_add(K_CLOSED, std::memory_order_relaxed);
+                }
+
+                /**
+                 * @brief Counts one task out of the run, wakes wait() on the last one and makes
+                 *        the drain call when the run was closed.
+                 */
                 void retire() noexcept
                 {
-                    if (inflight_.fetch_sub(1, std::memory_order_acq_rel) == 1)
+                    // Read while the caller is counted, so the next run's call is not made here.
+                    void (*const call)(void* owner) noexcept = drain_call_;
+                    void* const owner = drain_owner_;
+                    const long long counted = inflight_.fetch_sub(1, std::memory_order_acq_rel);
+                    const bool ended = counted == K_CLOSED + 1;
+                    if (!ended && counted != 1)
+                        return;
+                    if (ended)
+                        inflight_.fetch_sub(K_CLOSED, std::memory_order_release);
+                    // The empty lock orders this wake after a waiter's predicate read.
                     {
-                        // The empty lock orders this wake after a waiter's predicate read.
-                        {
-                            std::lock_guard<std::mutex> lock(mutex_);
-                        }
-                        drained_.notify_all();
-                        if (drain_call_ != nullptr)
-                            drain_call_(drain_owner_);
+                        std::lock_guard<std::mutex> lock(mutex_);
                     }
+                    drained_.notify_all();
+                    if (ended && call != nullptr)
+                        call(owner);
                 }
 
                 /** @brief Blocks until every counted task has retired. */
@@ -99,7 +119,10 @@ namespace SushiRuntime
                 }
 
             private:
-                /// @brief Tasks submitted for the run and not yet reaped.
+                /// @brief Added to the count by close(); above any number of tasks.
+                static constexpr long long K_CLOSED = 1LL << 40;
+
+                /// @brief Tasks submitted for the run and not yet reaped, plus K_CLOSED once closed.
                 std::atomic<long long> inflight_{0};
 
                 /// @brief Guards the wait predicate against a lost wakeup.
@@ -107,7 +130,7 @@ namespace SushiRuntime
 
                 /// @brief Signalled when inflight_ reaches zero.
                 std::condition_variable drained_;
-                /// @brief Made when inflight_ reaches zero; null for none.
+                /// @brief Made when a closed run ends; null for none.
                 void (*drain_call_)(void* owner) noexcept = nullptr;
                 /// @brief Handed to drain_call_.
                 void* drain_owner_ = nullptr;

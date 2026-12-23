@@ -245,6 +245,11 @@ namespace SushiRuntime
         }
 
         std::optional<Error> TaskScheduler::run_error() const
+        void TaskScheduler::close_run() noexcept
+        {
+            parts_->run.quiescence.close();
+        }
+
         {
             return parts_->run.outcome.error();
         }

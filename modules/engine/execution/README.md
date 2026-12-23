@@ -184,16 +184,17 @@ Calling complete() without a matching submit() is a programming error.
 submit_sequence() takes an ordered list of `SequenceEntry` (a plan, its step count, an optional
 `StepPrelude`) and starts it as one pending run, so one step in flight still holds (EXECUTION ruling
 24). Before each step the engine calls the entry's prelude, or `CompiledGraph::rearm()` when it has
-none. A later step starts once every node of the one before is finalized, with no caller polling:
-the scheduler's drain call (`TaskScheduler::set_drain_call()`) starts it on the thread that retired
-the last task, and on the host engine the last job of the step does. A step on the same plan cannot
-start from the sentinel: a device node's poll release, which lowers its successors' in-degrees,
-may run after the sentinel (`modules/engine/scheduler/README.md`, "quiescence_"), so a rearm there
-would race it. After each step the drain call reads the queues' asynchronous errors without
-waiting, as complete() does; a step with one, a failed or a cancelled step ends the sequence, and no
-later step starts. A sequence is not timed or observed. The
-default returns `Unsupported`; an empty list, an entry of no step or a plan with no root is
-`InvalidGraph`. `RunSequence` (`source/run_sequence.hpp`) walks the list for both engines.
+none. A later step starts once every node of the one before is finalized, one out at a worker
+included, with no caller polling: the scheduler's drain call (`TaskScheduler::set_drain_call()`)
+starts it on the thread that retired the last task, and on the host engine the last job of the step
+does. submit() names no drain call, so the end of a run of one plan steps no sequence. A step on the
+same plan cannot start from the sentinel: a device node's poll release, which lowers its successors'
+in-degrees, may run after the sentinel (`modules/engine/scheduler/README.md`, "quiescence_"), so a
+rearm there would race it. After each step the drain call reads the queues' asynchronous errors
+without waiting, as complete() does; a step with one, a failed or a cancelled step ends the sequence,
+and no later step starts. A sequence is not timed or observed. The default returns `Unsupported`; an
+empty list, an entry of no step or a plan with no root is `InvalidGraph`. `RunSequence`
+(`source/run_sequence.hpp`) walks the list for both engines.
 
 ### run_finished
 
