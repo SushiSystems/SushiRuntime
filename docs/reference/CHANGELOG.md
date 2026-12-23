@@ -26,6 +26,7 @@
 - 2026-12-23 — memory: Added the `HostAccess` port and its USM adapter, which copies shared and device memory on the device that owns it (`host_access.hpp`, `usm_host_access.hpp`).
 - 2026-12-23 — dispatch_executor: Kept a worker's buffers per memory space under one budget and asked for all inputs of a job at once (`cache_budget.hpp`, `cache_lease.hpp`, `operand_pinner.hpp`).
 - 2026-12-23 — dispatch_executor: Counted a pull's idle timeout from the last pull opened or chunk taken, on the worker's `Clock` (`worker_buffer_cache.hpp`).
+- 2026-12-23 — benchmarks: Added `sr bench cluster_transfer`, which times a task between a master and a worker on another machine (`applications/benchmarks/cluster_transfer`, `program_bench.py`).
 - 2026-12-23 — design: Measured what sealing costs: one core seals 962 MiB/s, and 256 MiB crosses loopback and back at 550 to 590 MiB/s, against 2040 to 2360 unsealed (`LINK_SECURITY.md`).
 - 2026-12-23 — scheduler: Ended the pause of an idle worker when a task comes back from another machine; on Windows the pause lasted up to 15.6 ms (`idle_pause.hpp`, `TaskScheduler::submit()`).
 - 2026-12-23 — scheduler: Fixed a `RunBatch` on a cluster, which began its next step or returned while a node of the step was out at a worker (`quiescence_latch.hpp`, `TaskScheduler::close_run()`).

@@ -212,7 +212,8 @@ def test(
     epilog="sr bench\n"
            "sr bench --filter 'Stress_*'  # --gtest_filter for every program\n"
            "sr bench graph_runtimes -- --workload chain  # The comparison; options after --\n"
-           "sr bench graph_runtimes --contenders  # Also raw CUDA, Taskflow and Kokkos",
+           "sr bench graph_runtimes --contenders  # Also raw CUDA, Taskflow and Kokkos\n"
+           "sr bench cluster_transfer --distributed  # Transfers to one worker; see its README",
     context_settings={"allow_extra_args": True, "ignore_unknown_options": True},
 )
 def bench(

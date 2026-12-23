@@ -23,6 +23,14 @@ match_by_name = _INDEX.match
 resolve = _INDEX.resolve
 
 
+def program_in(folder: Path, name: str) -> Path | None:
+    """Return the program *name* that lies in *folder*, with or without .exe, or None."""
+    for candidate in (folder / f"{name}.exe", folder / name):
+        if candidate.is_file():
+            return candidate
+    return None
+
+
 def select_interactive(build_root: Path) -> Path | None:
     """Show a table of executables and prompt the user to pick one."""
     return _INDEX.select(build_root, console)

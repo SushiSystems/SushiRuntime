@@ -37,6 +37,7 @@ from ..rocm_route import RocmRoute
 from . import discovery, library_packages
 from .graph_runtimes_bench import GraphRuntimesBench
 from .install_hint import toolchain_install_command
+from .program_bench import K_PROGRAM_SCENARIOS, ProgramBench
 from .surroundings import Surroundings
 
 # The ASan tree is its own tree, CUDA off, Release and UBSan too; see cli/README.md.
@@ -697,6 +698,9 @@ def bench(distributed: bool = False, filter: str | None = None,
         console.info(f"Executing: {program.name}")
         if ws.runner.run([str(program), *forwarded], build_dir / "tests", env) != 0:
             failed += 1
+#: The scenario that compares SushiRuntime with other runtimes; only it has contenders.
+K_COMPARISON = "graph_runtimes"
+
     if failed:
         console.error(f"{failed} of {len(programs)} benchmark programs failed.")
         return 1
@@ -705,7 +709,7 @@ def bench(distributed: bool = False, filter: str | None = None,
 
 
 #: The scenario benchmarks of applications/benchmarks that `sr bench <scenario>` runs.
-K_SCENARIOS = ("graph_runtimes",)
+K_SCENARIOS = (*K_PROGRAM_SCENARIOS, K_COMPARISON)
 
 
 def bench_scenario(scenario: str, contenders: bool, options: list[str],
@@ -715,7 +719,11 @@ def bench_scenario(scenario: str, contenders: bool, options: list[str],
     """Run a scenario benchmark with *options*; 2 for a scenario applications/benchmarks lacks.
 
     Args:
-        contenders: Also builds and runs the comparison's raw CUDA, Taskflow and Kokkos programs.
+        contenders: Also builds and runs the comparison's raw CUDA, Taskflow and Kokkos programs;
+            2 with any other scenario.
+    if contenders and scenario != K_COMPARISON:
+        console.error(f"--contenders runs with {K_COMPARISON} only; {scenario} has none.")
+        return 2
     """
     ws = surroundings or Surroundings()
     console = ws.console
@@ -726,8 +734,10 @@ def bench_scenario(scenario: str, contenders: bool, options: list[str],
     tree = build_tree(ws.root, build_type, distributed=distributed)
     env = _run_environment(ws.cfg, tree)
     env.pop("CUDA_LAUNCH_BLOCKING", None)
-    return GraphRuntimesBench(ws, tree, env, _CMAKE_BUILD_TYPE[build_type]).run(contenders,
-                                                                                options)
+    if scenario == K_COMPARISON:
+        return GraphRuntimesBench(ws, tree, env, _CMAKE_BUILD_TYPE[build_type],
+                                  contenders).run(options)
+    return ProgramBench(ws, tree, env, scenario).run(options)
 
 
 def run(target: str | None = None, sort: bool = False,

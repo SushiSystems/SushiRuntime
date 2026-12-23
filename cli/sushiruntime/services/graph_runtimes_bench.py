@@ -19,6 +19,7 @@ from sushicore.provision import home
 
 from ..config import Config
 from ..env import load_build_env
+from .discovery import program_in
 from .surroundings import Surroundings
 
 #: The comparison's folder, below the checkout and below SushiRuntime's tree.
@@ -107,26 +108,28 @@ class GraphRuntimesBench:
         tree: SushiRuntime's built tree.
         environment: The environment its programs run under.
         cmake_build_type: The configuration the contenders build in.
+        contenders: Also builds and runs the raw CUDA, Taskflow and Kokkos programs.
     """
 
     def __init__(self, surroundings: Surroundings, tree: Path, environment: dict[str, str],
-                 cmake_build_type: str) -> None:
+                 cmake_build_type: str, contenders: bool) -> None:
         """Keep the parts; run nothing yet."""
         self._ws = surroundings
         self._tree = tree
         self._environment = environment
         self._cmake_build_type = cmake_build_type
+        self._contenders = contenders
 
-    def run(self, contenders: bool, options: list[str]) -> int:
+    def run(self, options: list[str]) -> int:
         """Run every program of the comparison with *options*; 1 when one is missing or fails."""
         console = self._ws.console
-        program = _program(self._tree / K_GRAPH_RUNTIMES, K_SUSHIRUNTIME_PROGRAM)
+        program = program_in(self._tree / K_GRAPH_RUNTIMES, K_SUSHIRUNTIME_PROGRAM)
         if program is None:
             console.error(f"{K_SUSHIRUNTIME_PROGRAM} is not in {self._tree.name}/. Run "
                           "`sr build --type release` with SR_BUILD_BENCHMARKS=ON.")
             return 1
         programs = [program]
-        if contenders:
+        if self._contenders:
             built = self._build_contenders()
             if built is None:
                 return 1
@@ -187,15 +190,7 @@ class GraphRuntimesBench:
             ws.console.error("The contenders' build failed.")
             return None
         return [found for name in K_CONTENDER_PROGRAMS
-                if (found := _program(tree, name)) is not None]
-
-
-def _program(folder: Path, name: str) -> Path | None:
-    """Return the program *name* in *folder*, with or without .exe, or None."""
-    for candidate in (folder / f"{name}.exe", folder / name):
-        if candidate.is_file():
-            return candidate
-    return None
+                if (found := program_in(tree, name)) is not None]
 
 
 def _first_present(configured: str, roots: list[Path], below: Path,

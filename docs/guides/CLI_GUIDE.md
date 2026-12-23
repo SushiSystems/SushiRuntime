@@ -210,7 +210,7 @@ sr bench --distributed           # run against a build with the distributed laye
 ```
 
 `sr bench <scenario>` runs a scenario benchmark of `applications/benchmarks/` from the same tree
-instead; what follows `--` goes to its program. The one scenario is `graph_runtimes`, which
+instead; what follows `--` goes to its program. `graph_runtimes`
 appends its rows to `graph_runtimes.csv` in the tree unless the options name a `--csv`. Its
 program lists the rows the options select, and each row runs in a process of its own.
 `--contenders` also configures and builds the scenario's contenders, raw CUDA, Taskflow and
@@ -222,7 +222,12 @@ sr bench graph_runtimes --contenders -- --workload chain
 ```
 
 [`applications/benchmarks/graph_runtimes/README.md`](../../applications/benchmarks/graph_runtimes/README.md)
-lists the workloads, the options and the result file.
+sr bench cluster_transfer --distributed                # one worker, over loopback or a network
+lists the workloads, the options and the result file of the comparison, and
+[`applications/benchmarks/cluster_transfer/README.md`](../../applications/benchmarks/cluster_transfer/README.md)
+the two commands, the options and the report of the transfers.
+
+`cluster_transfer` waits for a worker that you start yourself, on this machine or another one.
 
 ## `sr run`
 
