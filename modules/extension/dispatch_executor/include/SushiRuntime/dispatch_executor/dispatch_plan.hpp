@@ -88,7 +88,7 @@ namespace SushiRuntime
             SushiRuntime::span<const BufferHandle> inputs,
             SushiRuntime::span<const GlobalHandle> written) noexcept;
 
-        /** @brief Returns a chunk size one frame can carry; 0 takes the default of 256 KiB. */
+        /** @brief Returns the chunk size, cut to what one frame carries; 0 names no smaller one. */
         [[nodiscard]] SUSHIRUNTIME_API std::uint32_t usable_chunk_bytes(
             std::uint32_t chunk_bytes) noexcept;
 

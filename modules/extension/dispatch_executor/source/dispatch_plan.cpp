@@ -41,9 +41,6 @@ namespace SushiRuntime
     {
         namespace
         {
-            /** @brief Holds the chunk size used when a dispatch arrives with none. */
-            constexpr std::uint32_t K_DEFAULT_CHUNK_BYTES = 256u * 1024u;
-
             /** @brief Holds the most data bytes one BUFFER_CHUNK frame can carry. */
             constexpr std::uint32_t K_MAX_CHUNK_BYTES =
                 Wire::K_MAX_FRAME_PAYLOAD -
@@ -78,9 +75,7 @@ namespace SushiRuntime
 
         std::uint32_t usable_chunk_bytes(std::uint32_t chunk_bytes) noexcept
         {
-            if (chunk_bytes == 0)
-                return K_DEFAULT_CHUNK_BYTES;
-            return std::min(chunk_bytes, K_MAX_CHUNK_BYTES);
+            return chunk_bytes == 0 ? K_MAX_CHUNK_BYTES : std::min(chunk_bytes, K_MAX_CHUNK_BYTES);
         }
 
     } // namespace Distributed

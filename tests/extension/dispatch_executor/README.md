@@ -127,4 +127,4 @@ The file tests the pure decisions of the executor. It needs no thread, no device
 | `Small_DispatchPlan.AnUnknownOperationIsNamedBeforeTheDevice` | The kernel is judged before the device. |
 | `Small_DispatchPlan.ADeviceTheWorkerDoesNotHaveIsNamed` | A device index at or above the count is `DeviceMissing`. |
 | `Small_DispatchPlan.AJobReadingABufferTheBatchWritesOpensTheNextBatch`, `AJobReadingNothingTheBatchWritesJoinsIt` | The batch order rule. |
-| `Small_DispatchPlan.TheChunkSizeIsTheDefaultOrWhatOneFrameCarries` | 0 takes 256 KiB and a large size is cut to one frame. |
+| `Small_DispatchPlan.TheChunkSizeIsAtMostWhatOneFrameCarries` | A large size is cut to one frame, and 0 takes the same size. |

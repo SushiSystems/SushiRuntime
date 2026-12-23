@@ -33,8 +33,8 @@ The decisions of the executor are functions of plain values. `admit_dispatch()` 
 `QueueFull` or `Stopping` from the queue length, its bound and whether `stop()` began.
 `judge_job()` names, in this order, an unknown operation and a device the worker does not have, or lets
 the job `Run`. `reads_a_written_buffer()` tells whether a job reads a buffer the running batch
-writes, which then opens the next batch. `usable_chunk_bytes()` gives the chunk size one frame can
-carry, 256 KiB for 0. The executor asks them and acts on the answers.
+writes, which then opens the next batch. `usable_chunk_bytes()` cuts the master's chunk size to what
+one frame carries, and takes that for 0. The executor asks them and acts on the answers.
 
 ## dispatch_executor.hpp
 

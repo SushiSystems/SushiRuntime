@@ -116,14 +116,14 @@ TEST(Small_DispatchPlan, AJobReadingNothingTheBatchWritesJoinsIt)
         << "an empty batch writes nothing";
 }
 
-/** @brief Tests that a chunk size of zero takes the default and a large one is cut to one frame. */
-TEST(Small_DispatchPlan, TheChunkSizeIsTheDefaultOrWhatOneFrameCarries)
+/** @brief Tests that a chunk size is cut to what one frame carries, which zero takes too. */
+TEST(Small_DispatchPlan, TheChunkSizeIsAtMostWhatOneFrameCarries)
 {
-    EXPECT_EQ(usable_chunk_bytes(0), 256u * 1024u);
     EXPECT_EQ(usable_chunk_bytes(4096), 4096u);
 
     const std::uint32_t largest =
         Wire::K_MAX_FRAME_PAYLOAD - static_cast<std::uint32_t>(Wire::BufferChunkMessage::K_PREFIX_BYTES);
     EXPECT_EQ(usable_chunk_bytes(largest), largest);
     EXPECT_EQ(usable_chunk_bytes(largest + 1), largest);
+    EXPECT_EQ(usable_chunk_bytes(0), largest);
 }
