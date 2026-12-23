@@ -75,7 +75,7 @@ namespace SushiRuntime
                 SushiLog::LogLevel level;
             };
 
-            /** @brief Lists the names `--log-level` takes. */
+            /** @brief Lists the names `--log-level` takes; K_LOG_LEVEL_CHOICES prints the same ones. */
             constexpr std::array<LogLevelName, 7> K_LOG_LEVEL_NAMES = {{
                 {"trace", SushiLog::LogLevel::Trace},
                 {"debug", SushiLog::LogLevel::Debug},
@@ -247,8 +247,8 @@ namespace SushiRuntime
                     const std::optional<SushiLog::LogLevel> level = find_log_level(options.log_level);
                     if (!level)
                     {
-                        report("log level '" + options.log_level +
-                               "' is not one of off, error, warn, info, debug");
+                        report("log level '" + options.log_level + "' is not one of " +
+                               K_LOG_LEVEL_CHOICES);
                         return exit_value(WorkerExitCode::BadArguments);
                     }
                     SushiLog::set_log_level(K_SUSHIRUNTIME_LOG_PROJECT, *level);

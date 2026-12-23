@@ -243,6 +243,7 @@ INSTANTIATE_TEST_SUITE_P(
         "--connect-timeout-s",
         "--no-reconnect",
         "--log-level",
+        "trace, debug, info, warn, error, fatal or off",
         "--version",
         "--help",
         "--label",

@@ -387,7 +387,7 @@ TEST(Medium_WorkerMainTest, AMasterWithoutAPortExitsOne)
               static_cast<int>(WorkerExitCode::BadArguments));
 }
 
-/** @brief Tests that a log level outside the five names exits 1 and lists them. */
+/** @brief Tests that a log level outside the seven names exits 1 and lists them. */
 TEST(Medium_WorkerMainTest, UnknownLogLevelExitsOne)
 {
     WorkerOptions options = options_for(Endpoint{"127.0.0.1", 1});
@@ -399,7 +399,7 @@ TEST(Medium_WorkerMainTest, UnknownLogLevelExitsOne)
 
     EXPECT_EQ(exit_code, static_cast<int>(WorkerExitCode::BadArguments));
     EXPECT_NE(line.find("'chatty'"), std::string::npos) << line;
-    EXPECT_NE(line.find("off, error, warn, info, debug"), std::string::npos) << line;
+    EXPECT_NE(line.find("trace, debug, info, warn, error, fatal or off"), std::string::npos) << line;
 }
 
 /** @brief Tests that the command line overload prints the parser's line and exits 1. */

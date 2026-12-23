@@ -322,8 +322,7 @@ namespace SushiRuntime
                 {"--connect-timeout-s", "n", "SR_WORKER_CONNECT_TIMEOUT_S",
                  "time allowed to reach the master; default 60, 0 waits without a limit",
                  apply_connect_timeout},
-                {"--log-level", "name", nullptr, "off, error, warn, info or debug",
-                 apply_log_level},
+                {"--log-level", "name", nullptr, K_LOG_LEVEL_CHOICES, apply_log_level},
             }};
 
             /** @brief Lists the flags that take no value, in the order the usage text shows. */

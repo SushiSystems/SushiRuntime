@@ -49,6 +49,10 @@ namespace SushiRuntime
          */
         using EnvironmentReader = std::function<std::optional<std::string>(const char* name)>;
 
+        /** @brief Lists the names `--log-level` takes, as the usage text and a refusal print them. */
+        inline constexpr const char* K_LOG_LEVEL_CHOICES =
+            "trace, debug, info, warn, error, fatal or off";
+
         /**
          * @brief Names what a command line asks the worker process to do.
          */
