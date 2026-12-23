@@ -66,9 +66,9 @@ namespace SushiRuntime
          */
         struct ClusterStatistics
         {
-            std::uint64_t offloaded = 0;                   /**< Dispatches queued to a worker. */
+            std::uint64_t offloaded = 0;                   /**< Tasks and parts sent to workers. */
             std::uint64_t declined = 0;                    /**< Offloadable dispatches run here. */
-            std::uint64_t completed_remote = 0;            /**< Tasks a worker finished whole. */
+            std::uint64_t completed_remote = 0;            /**< Tasks and parts returned whole. */
             std::uint64_t redispatched = 0;                /**< Tasks taken back and resubmitted. */
             std::uint64_t stale_writebacks = 0;            /**< Output chunks the fence refused. */
             std::uint64_t handshake_rejected_auth = 0;     /**< Connections of another secret. */

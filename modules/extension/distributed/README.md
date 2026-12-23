@@ -424,15 +424,16 @@ returned. A peer this side closes is closed before that: from then on a dispatch
 
 ### Counters
 
-Each brick counts what it causes, and `statistics()` reads their atomics only. `offloaded` is the
-dispatcher's count of dispatches whose `TASK_DISPATCH` frame a worker's queue took. `redispatched` is
+Each brick counts what it causes, and `statistics()` reads their atomics only. `offloaded` adds the
+dispatcher's count of whole tasks and the part runner's count of parts whose `TASK_DISPATCH` frame a
+worker's queue took. `redispatched` is
 the count of `NodeReturn`: every task and part it handed back, whoever took it. `stale_writebacks` is
 the exchange's count of chunks that named another version than their task writes plus the chunks
 `TransferFrames` refused. `cluster_statistics()` also asks the
 transport for its byte counts, and `TCPTransport::statistics()` takes the peer table's mutex for
 that.
 
-`completed_remote` counts the tasks whose result was `Succeeded` with every output whole.
+`completed_remote` counts the tasks and parts whose result was `Succeeded` with every output whole.
 `peers_closed_malformed` counts the peers closed for a malformed header, a frame whose seal fails or a
 payload that does not decode. `handshake_rejected_auth` and `handshake_rejected_version` count
 connections that never became a peer. The engine's seam has no statistics call, and a RunReport's offloaded count comes from

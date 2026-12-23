@@ -440,9 +440,9 @@ are read one by one, not at one instant.
 
 | Field | Counts |
 | --- | --- |
-| `offloaded` | Dispatches queued to a worker. A task sent twice counts twice |
-| `declined` | Dispatches of an offloadable task that ran on the master instead: the policy picked no worker, no worker had room, the task had used its two attempts, its step had set it a window, a buffer had been released, or the send was refused |
-| `completed_remote` | Tasks a worker finished with every output byte back on the master |
+| `offloaded` | Tasks, and parts of a cut node, queued to a worker. One sent twice counts twice |
+| `declined` | Dispatches of an offloadable task that ran on the master instead. The policy picked no worker, a placement rule kept the task here, no worker had room, the task had used its two attempts, its step had set it a window, a buffer had been released, or the send was refused |
+| `completed_remote` | Tasks and parts a worker finished with every output byte back on the master |
 | `redispatched` | Tasks taken back from a worker and resubmitted: the worker was lost, it reported a failure, the task was reaped, or the master stopped |
 | `stale_writebacks` | Output chunks the master refused, because their task was not out on a worker or they named another version than it writes |
 | `handshake_rejected_auth`, `handshake_rejected_version` | Connections refused for a proof made with another secret; connections refused for another protocol version. A worker with another secret leaves before it sends a proof and moves neither |

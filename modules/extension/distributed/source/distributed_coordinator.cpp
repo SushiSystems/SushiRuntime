@@ -513,7 +513,7 @@ namespace SushiRuntime
             const OffloadDispatcherStatistics dispatched = impl.dispatcher.statistics();
 
             CoordinatorStatistics snapshot;
-            snapshot.offloaded = dispatched.offloaded;
+            snapshot.offloaded = dispatched.offloaded + impl.part_runner.sent();
             snapshot.declined = dispatched.declined;
             snapshot.redispatched = impl.returned.resubmitted();
             snapshot.stale_writebacks =

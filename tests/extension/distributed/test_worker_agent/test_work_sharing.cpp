@@ -653,6 +653,31 @@ TEST_F(Medium_WorkSharingCluster, PartsOnlyOnWorkersWriteTheBytesOfTheWholeRun)
     EXPECT_EQ(remote_runs->load(), 2);
 }
 
+/** @brief Tests that the statistics count each part sent to a worker, as they count each return. */
+TEST_F(Medium_WorkSharingCluster, Regression_ThePartsOfACutNodeCountAsOffloaded)
+{
+    share_work(K_SLOW_RATE);
+    install_kernels(master(), band_kernel(std::make_shared<std::atomic<int>>(0)));
+    PartWorker first(fabric_, part_registry(band_kernel(std::make_shared<std::atomic<int>>(0))));
+    PartWorker second(fabric_, part_registry(band_kernel(std::make_shared<std::atomic<int>>(0))));
+    ASSERT_TRUE(first.is_seeded());
+    ASSERT_TRUE(second.is_seeded());
+    Cluster cluster = Cluster::attach(master(), InProcessTransport::make_master(fabric_)).value();
+    ASSERT_TRUE(first.start());
+    ASSERT_TRUE(second.start());
+    ASSERT_TRUE(cluster.wait_for_workers(2, K_WAIT));
+    Buffer<std::uint32_t> input = shared_words(master(), cluster, input_words());
+    Buffer<std::uint32_t> output = shared_words(master(), cluster, std::vector<std::uint32_t>(K_EXTENT, K_UNWRITTEN));
+    DynamicGraph world = master().dynamic_graph();
+    add_band_node(world, input, output);
+
+    ASSERT_TRUE(world.run().has_value());
+
+    EXPECT_EQ(cluster.offloaded(), 2u);
+    EXPECT_EQ(cluster.statistics().offloaded, 2u);
+    EXPECT_EQ(cluster.statistics().completed_remote, 2u);
+}
+
 /**
  * @brief Tests that a part on a worker that updates an operand starts from the words the operand
  *        held, run after run.

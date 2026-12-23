@@ -75,7 +75,8 @@ brick that causes each count. What each field means to a user is in §9 of the g
 
 | Fields | Kept by |
 | --- | --- |
-| `offloaded`, `declined` | `OffloadDispatcher` |
+| `offloaded` | `OffloadDispatcher` for whole tasks, `WorkerPartRunner` for the parts of a cut node |
+| `declined` | `OffloadDispatcher` |
 | `send_queue_full` | `TaskSender` |
 | `redispatched` | `NodeReturn` |
 | `completed_remote` | `ResultSettler` |
