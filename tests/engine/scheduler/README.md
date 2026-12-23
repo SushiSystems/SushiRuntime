@@ -107,6 +107,7 @@ The file tests `OffloadGate` against `InMemoryOffloadCoordinator`, the adapter b
 | `TheGateOffersNothingThatIsNoNode` | A task that is no graph node is never offered. |
 | `TheGateOffersNothingThatIsNotOffloadable` | A node that is not offloadable is never offered. |
 | `TheGateOffersNothingToAnAbortingRun` | Nothing is offered while the run is aborting. |
+| `Regression_ANodeAnAbortingRunSkipsForgetsItsAttempts` | A node with two dispatches counted that an aborting run skips has none counted afterwards. |
 | `PrepareReachesTheCoordinatorWithTheRulesItWasGiven` | `prepare` reaches an installed coordinator with the rules it was given. |
 
 

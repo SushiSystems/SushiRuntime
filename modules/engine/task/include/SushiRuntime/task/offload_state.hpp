@@ -72,7 +72,12 @@ namespace SushiRuntime
              */
             bool offloadable = false;
 
-            /** @brief Counts the dispatches to a worker in this run; the coordinator resets it. */
+            /**
+             * @brief Counts the dispatches to a worker in this run.
+             *
+             * The coordinator resets it when the node ends, the scheduler when an aborting run
+             * skips the node.
+             */
             std::atomic<std::uint32_t> attempts{0};
 
             /**

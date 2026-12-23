@@ -153,6 +153,22 @@ TEST(Small_OffloadGate, TheGateOffersNothingToAnAbortingRun)
     EXPECT_TRUE(coordinator.offered().empty());
 }
 
+/** @brief Tests that a node an aborting run skips starts the next run with no dispatch counted. */
+TEST(Small_OffloadGate, Regression_ANodeAnAbortingRunSkipsForgetsItsAttempts)
+{
+    Internal::Graph::InMemoryOffloadCoordinator coordinator;
+    OffloadGate gate;
+    gate.install(&coordinator);
+    const sushi_ptr<Internal::Graph::Node> node = offloadable_node();
+    node->offload().attempts.store(2);
+    RunOutcome outcome;
+    outcome.cancel();
+
+    EXPECT_FALSE(gate.offer(*node, outcome));
+
+    EXPECT_EQ(node->offload().attempts.load(), 0u);
+}
+
 /** @brief Tests that prepare() reaches an installed coordinator with the rules it was given. */
 TEST(Small_OffloadGate, PrepareReachesTheCoordinatorWithTheRulesItWasGiven)
 {

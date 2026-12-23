@@ -9,6 +9,7 @@
 - 2026-12-23 — core: Added `steady_time()`, a `Clock` reading as a point of the steady clock (`clock.hpp`).
 - 2026-12-23 — partition_session: Stopped cutting a node that a placement rule matched, and a late-bound node, whose window a part ignored (`graph_partition_problem.cpp`).
 - 2026-12-23 — task: Placed a node on the device its anchor buffer was made on; the lowest device with a copy moved it after its first run (`handle_location.hpp`).
+- 2026-12-23 — scheduler: Cleared the dispatch attempts of a node that an aborting run skips (`offload_gate.hpp`).
 - 2026-12-23 — cli: Raised sushicore to 0.26.0 with the other repositories of the stack (`cli/pyproject.toml`).
 - 2026-12-22 — cli: Listed `backlog`, `design` and `map` under a Records panel on the help screen (`cli/sushiruntime/cli.py`).
 - 2026-12-22 — execution: Let a replay record a device-sized launch and a late-count resolver no host provider feeds, so a SushiBLAS reduce, scan or counting sort no longer keeps its graph on the chain (`chain_replay.cpp`).

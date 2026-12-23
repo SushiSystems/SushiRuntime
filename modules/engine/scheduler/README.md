@@ -557,17 +557,16 @@ registers its ring, so its first zone allocates nothing.
 The branch is `OffloadGate::offer()` of `offload_gate.hpp`, which the scheduler holds by value.
 With no coordinator installed it is one load of the gate's pointer and a branch
 never taken; the node's offload state is not read. With one installed, only nodes its
-`prepare()` marked offloadable reach `try_offload()`, one virtual call each. The marking runs
-through `OffloadGate::prepare()`, which the engine calls once per compiled plan with the rules that
-plan compiled against. The gate adds
-one to an atomic for each offer the coordinator takes; `offloaded_task_count()` returns it, and
-it is the engine's only figure about offload.
-The run's failed and cancelled flags are read inside that branch, after the offloadable test,
-so a node that is not offloadable pays nothing for them. An offloadable node of an aborting
-run is not offered; it goes to `execute_task()`, which skips it.
-On a successful offload the scheduling reference passes to the coordinator and is released
-when it returns the node through `complete_remote()` or `resubmit()`, so the loop neither
-executes nor releases the task. Those two members are defined in `source/offload_return.cpp`.
+`prepare()` marked offloadable reach `try_offload()`, one virtual call each. The engine calls
+`OffloadGate::prepare()` once per compiled plan with the rules that plan compiled against. The gate
+counts each offer the coordinator takes; `offloaded_task_count()` returns that atomic.
+
+The run's failed and cancelled flags are read inside that branch, after the offloadable test, so a
+node that is not offloadable pays nothing for them. An offloadable node of an aborting run goes to
+`execute_task()`, which skips it. The coordinator never hears of it, so the gate sets its
+`OffloadState::attempts` to 0. On a successful offload the scheduling reference passes to the
+coordinator, which returns the node through `complete_remote()` or `resubmit()`
+(`source/offload_return.cpp`), so the loop neither executes nor releases the task.
 
 The gate sits with the scheduler's read-mostly members, after the allocator reference,
 away from the counters workers write. It holds a plain pointer: `set_offload_coordinator()`

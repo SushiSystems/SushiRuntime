@@ -86,12 +86,16 @@ namespace SushiRuntime
                         return false;
 
                     Internal::Graph::Node& node = static_cast<Internal::Graph::Node&>(task);
-                    const Internal::Graph::OffloadState* state = node.offload_state();
+                    Internal::Graph::OffloadState* state = node.offload_state();
                     if (state == nullptr || !state->offloadable)
                         return false;
 
                     if (outcome.is_aborting())
+                    {
+                        // No coordinator hears of a skipped node, so its count starts over here.
+                        state->attempts.store(0, std::memory_order_relaxed);
                         return false;
+                    }
 
                     // A split node queued to run a part a worker gave back runs that part here.
                     if (node.split_progress.has_reruns())
