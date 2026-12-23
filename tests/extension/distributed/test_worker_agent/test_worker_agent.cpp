@@ -39,7 +39,6 @@
 #include <mutex>
 #include <optional>
 #include <stdexcept>
-#include <thread>
 #include <utility>
 #include <vector>
 
@@ -65,6 +64,7 @@
 #include <SushiRuntime/wire/wire_frame.hpp>
 #include <SushiRuntime/wire/wire_messages.hpp>
 
+#include "support/eventually.hpp"
 #include "support/single_frame.hpp"
 #include "support/worker_wire.hpp"
 
@@ -207,14 +207,7 @@ namespace
     template <typename Condition>
     bool eventually(Condition condition)
     {
-        const auto deadline = std::chrono::steady_clock::now() + K_WAIT;
-        while (!condition())
-        {
-            if (std::chrono::steady_clock::now() > deadline)
-                return false;
-            std::this_thread::sleep_for(std::chrono::milliseconds(1));
-        }
-        return true;
+        return TestSupport::eventually(std::move(condition), K_WAIT);
     }
 
     /**

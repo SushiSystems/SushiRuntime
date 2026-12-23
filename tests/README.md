@@ -48,7 +48,7 @@ of plain ids, so a small test calls them and the launch test passes them values 
 the heap adapter of the two ports a device's bytes go through: it gives a device's bytes an address the host
 cannot read them at, bounds each memory space and fails the copies a test tells it to, `handle_table.hpp` mints
 handles over a test's addresses, `shared_buffer_rig.hpp` holds a `SharedBuffers` over the last two,
-and `executor_fabric.hpp` joins a master and a worker endpoint of an `InProcessFabric` on `ExecutorDrive`s that a test steps: the unit under test takes one endpoint and the test reads what it sent, and the peers it closed, in the events the other endpoint records, `background_run.hpp` runs a graph on its own thread so a run that never returns fails a test instead of hanging it, `single_frame.hpp` yields one frame with any flag byte as a stream, `octet_text.hpp` views text and vectors as spans of octets and converts
+and `executor_fabric.hpp` joins a master and a worker endpoint of an `InProcessFabric` on `ExecutorDrive`s that a test steps: the unit under test takes one endpoint and the test reads what it sent, and the peers it closed, in the events the other endpoint records, `background_run.hpp` runs a graph on its own thread so a run that never returns fails a test instead of hanging it, `eventually.hpp` waits a bounded time for a condition another thread makes true, `single_frame.hpp` yields one frame with any flag byte as a stream, `octet_text.hpp` views text and vectors as spans of octets and converts
 octets from and to hexadecimal text, and `submitting_threads.hpp` collects the distinct threads a test's command groups and task bodies
 were submitted from.
 

@@ -38,7 +38,6 @@
 #include <memory>
 #include <optional>
 #include <string>
-#include <thread>
 #include <utility>
 #include <vector>
 
@@ -78,6 +77,7 @@
 #include "impostor_messages.hpp"
 #include "raw_peer.hpp"
 #include "support/borrowed_allocation.hpp"
+#include "support/eventually.hpp"
 #include "tamper_order.hpp"
 #include "tcp_fault_proxy.hpp"
 
@@ -111,9 +111,6 @@ namespace
     /** @brief Bounds every wait on a condition, so a broken layer fails a test and hangs none. */
     constexpr std::chrono::seconds K_WAIT{60};
 
-    /** @brief Holds the pause between two reads of a counter that eventually() waits on. */
-    constexpr std::chrono::milliseconds K_POLL{2};
-
     /** @brief Holds the bytes of one kibibyte. */
     constexpr std::size_t K_KIBIBYTE = 1024;
 
@@ -127,21 +124,13 @@ namespace
     constexpr std::byte K_MASK{0x5a};
 
     /**
-     * @brief Waits until a predicate holds, reading it every K_POLL.
+     * @brief Waits until a predicate holds.
      * @return False when K_WAIT passed first.
      */
     template <typename Predicate>
     [[nodiscard]] bool eventually(Predicate is_reached)
     {
-        const std::chrono::steady_clock::time_point limit =
-            std::chrono::steady_clock::now() + K_WAIT;
-        while (!is_reached())
-        {
-            if (std::chrono::steady_clock::now() >= limit)
-                return false;
-            std::this_thread::sleep_for(K_POLL);
-        }
-        return true;
+        return TestSupport::eventually(std::move(is_reached), K_WAIT);
     }
 
     /** @brief Returns the byte the tests write at an offset of an input buffer. */

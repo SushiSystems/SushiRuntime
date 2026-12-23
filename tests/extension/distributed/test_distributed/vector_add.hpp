@@ -34,7 +34,7 @@
 #include <chrono>
 #include <cstddef>
 #include <memory>
-#include <thread>
+#include <utility>
 #include <vector>
 
 #include <sycl/sycl.hpp>
@@ -52,6 +52,7 @@
 #include <SushiRuntime/distributed/cluster.hpp>
 #include <SushiRuntime/distributed/kernel_registry.hpp>
 
+#include "support/eventually.hpp"
 #include "usm_floats.hpp"
 
 namespace DistributedTests
@@ -66,18 +67,11 @@ namespace DistributedTests
     /** @brief Holds how long a test waits for a condition before it fails. */
     inline constexpr std::chrono::seconds K_WAIT{10};
 
-    /** @brief Returns whether a condition became true within K_WAIT, yielding between checks. */
+    /** @brief Returns whether a condition became true within K_WAIT. */
     template <typename Predicate>
     [[nodiscard]] bool eventually(Predicate is_met)
     {
-        const auto deadline = std::chrono::steady_clock::now() + K_WAIT;
-        while (!is_met())
-        {
-            if (std::chrono::steady_clock::now() >= deadline)
-                return false;
-            std::this_thread::yield();
-        }
-        return true;
+        return TestSupport::eventually(std::move(is_met), K_WAIT);
     }
 
     /** @brief Returns the vector-add host kernel; it counts each run in @p runs. */
