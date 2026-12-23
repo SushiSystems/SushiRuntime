@@ -40,7 +40,6 @@
 #include <SushiRuntime/core/export.hpp>
 #include <SushiRuntime/core/sushi_ptr.hpp>
 #include <SushiRuntime/distributed/kernel_registry.hpp>
-#include <SushiRuntime/distributed/shared_secret.hpp>
 #include <SushiRuntime/distributed/worker_statistics.hpp>
 #include <SushiRuntime/transport/transport.hpp>
 
@@ -55,16 +54,13 @@ namespace SushiRuntime
          */
         struct WorkerAgentOptions
         {
-            /** @brief Holds the cluster's key; empty joins only a master without one. */
-            SharedSecret secret;
-
             /** @brief Holds the name shown in the master's log, at most 255 bytes. */
             std::string name;
 
-            /** @brief Caps the tasks waiting to run; the master is told in PROOF. */
+            /** @brief Caps the tasks waiting to run; the master is told in REGISTER. */
             std::size_t max_jobs = 1024;
 
-            /** @brief Caps the bytes of cached buffers; 0 takes half of the device's memory. */
+            /** @brief Caps the bytes of cached buffers; 0 takes half of each device's memory. */
             std::uint64_t cache_bytes = 0;
 
             /** @brief Holds the interval between two HEARTBEAT frames. */
@@ -81,7 +77,7 @@ namespace SushiRuntime
             bool own_threads = true;
 
             /**
-             * @brief Holds the clock the link and the executor read; null reads the steady clock.
+             * @brief Holds the clock the link and the cache read; null reads the steady clock.
              *
              * A test that drives step() passes a ManualClock and advances it.
              */
@@ -96,7 +92,7 @@ namespace SushiRuntime
             Running,                /**< The agent serves, or is between two connections. */
             Stopped,                /**< stop() was called. */
             MasterUnreachable,      /**< The transport never reached the master and gave up. */
-            RejectedAuthentication, /**< One side's proof failed: the secrets differ. */
+            RejectedAuthentication, /**< The master holds another secret. */
             ProtocolMismatch,       /**< The peer is another protocol version, or no master. */
             MasterLost,             /**< The master went away and the transport does not retry. */
         };
@@ -104,8 +100,8 @@ namespace SushiRuntime
         /**
          * @brief Registers with a master over a transport and runs the kernels it dispatches.
          *
-         * The agent is the transport's only event receiver. It runs one exec thread, which
-         * calls the kernels one at a time, and one heartbeat thread.
+         * The agent is the transport's only event receiver. It has one exec thread, which runs the
+         * queued jobs batch by batch on the runtime's scheduler, and one heartbeat thread.
          * @see modules/extension/distributed/README.md
          */
         class SUSHIRUNTIME_API WorkerAgent final

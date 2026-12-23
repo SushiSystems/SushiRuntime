@@ -44,6 +44,21 @@ namespace SushiRuntime
 {
     namespace Internal::Scheduler
     {
+        namespace
+        {
+            /**
+             * @brief Logs an error and records it as the run's failure, so each task that has not
+             *        started is skipped.
+             */
+            void abort_run(RunOutcome& outcome, Error error)
+            {
+                SR_LOG_ERROR(K_SCHEDULER_LOG_CATEGORY,
+                             "{}; the run is aborted and its remaining tasks are skipped.",
+                             error.message);
+                outcome.record(std::move(error));
+            }
+        } // namespace
+
         /**
          * @brief Queues a node no worker finished and drops the coordinator's reference.
          * @param node Accepted by the coordinator's try_offload().
@@ -93,14 +108,16 @@ namespace SushiRuntime
             node.release();
         }
 
+        void TaskScheduler::fail_part(Internal::Graph::Node& node, Error error)
+        {
+            abort_run(parts_->run.outcome, std::move(error));
+            complete_part(node);
+        }
+
         void TaskScheduler::fail(Internal::Graph::Node& node, Error error)
         {
-            SR_LOG_ERROR(K_SCHEDULER_LOG_CATEGORY,
-                         "{}; the run is aborted and its remaining tasks are skipped.",
-                         error.message);
-
             // The failure is recorded before a successor can run, so each one is skipped.
-            parts_->run.outcome.record(std::move(error));
+            abort_run(parts_->run.outcome, std::move(error));
             complete_remote(node);
         }
 

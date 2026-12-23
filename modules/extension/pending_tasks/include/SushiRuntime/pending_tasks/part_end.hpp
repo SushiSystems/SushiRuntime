@@ -32,6 +32,8 @@
 
 #include <cstddef>
 
+#include <SushiRuntime/core/error.hpp>
+
 namespace SushiRuntime
 {
     namespace Internal::Graph
@@ -44,8 +46,8 @@ namespace SushiRuntime
         /**
          * @brief Takes the end of a task that ran, or failed to run, one part of a split node on a worker.
          *
-         * Whoever receives a PendingTask with a part calls exactly one of the two, once; the call consumes the
-         * node reference the task held. Any thread may call.
+         * Whoever receives a PendingTask with a part calls exactly one of the three, once; the call
+         * consumes the node reference the task held. Any thread may call.
          */
         class PartEnd
         {
@@ -55,6 +57,9 @@ namespace SushiRuntime
 
                 /** @brief Runs part @p part of the node on this machine instead. */
                 virtual void rerun(Internal::Graph::Node& node, std::size_t part) = 0;
+
+                /** @brief Ends the node's run with @p error; the part does not run again. */
+                virtual void fail(Internal::Graph::Node& node, Error error) = 0;
 
             protected:
                 /** @brief Keeps an end from being destroyed through this interface. */

@@ -75,7 +75,7 @@ than a trailing `.*`, a target with no machine and no device, two machine or two
         set_rule(master_runtime, std::move(rule));
 ```
 
-Source: `tests/extension/distributed/test_distributed.cpp`
+Source: `tests/extension/distributed/test_distributed/test_placement.cpp`
 
 `Runtime::set_placement_rules()` takes a rule set between two runs and is refused with
 `ErrorCode::InvalidState` while a run is in flight; `clear_placement_rules()` removes it. The next
@@ -103,15 +103,14 @@ runtime plans the copies a node's reads need on its device; a program records no
 With a cluster attached, a node whose winning rule names a worker, by its name or by one of its
 labels, is dispatched to that worker, on the device the rule's device part picks from the facts
 the worker reported. A worker reports its name, its operating system, its devices and its labels
-when it connects, and keeps them across a reconnect under the same name; a person adds labels with
-`--label key=value` or `SR_WORKER_LABELS`.
+each time it connects; a person adds labels with `--label key=value` or `SR_WORKER_LABELS`.
 
 | The target worker is | What happens |
 | --- | --- |
 | Alive, with a free slot | The node is dispatched to it, on the chosen device |
 | Alive, at its job limit | The node is held and offered again when the worker frees a slot, whatever the rule's absent policy says |
 | Absent | `Local` runs the node on the master; `Wait` holds it until the worker returns or the bound passes, then runs it on the master; `Fail` ends the run with an error naming the rule and the target |
-| Out of the node's reach: the node names no operation, a buffer it touches is not shared, or two of its writes name one buffer | `Local` and `Wait` run the node on the master at once, since waiting cannot change the node, and log one warning per rule and reason naming the rule, the node and the reason; `Fail` ends the run with `ErrorCode::InvalidArgument` naming the rule and the reason |
+| Out of the node's reach: the node names no operation, a buffer it touches is not shared, two of its writes name one buffer, it writes only a region of a buffer, or the step set its late-bound window | `Local` and `Wait` run the node on the master at once, since waiting cannot change the node, and log one warning per rule and reason naming the rule, the node and the reason; `Fail` ends the run with `ErrorCode::InvalidArgument` naming the rule and the reason |
 | Out of attempts: the node was sent to a worker and taken back as many times as one run allows | The same as the row above, with `ErrorCode::InvalidState` for `Fail`; a node no rule places runs on the master |
 | This machine | The node runs on the master |
 

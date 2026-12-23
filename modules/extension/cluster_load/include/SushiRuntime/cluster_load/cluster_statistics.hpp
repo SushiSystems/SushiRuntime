@@ -47,9 +47,9 @@ namespace SushiRuntime
         struct WorkerSnapshot
         {
             std::uint32_t id = 0;                  /**< The id WELCOME gave the worker. */
-            std::string name;                      /**< The name the worker sent in HELLO. */
+            std::string name;                      /**< The name the worker registered with. */
             std::string endpoint;                  /**< The worker's numeric `address:port`. */
-            NodeFacts facts;                       /**< What its HELLO sent: name, system, labels, devices. */
+            NodeFacts facts;                       /**< Its name, system, labels and devices. */
             std::uint32_t inflight = 0;            /**< Tasks dispatched to it and not settled. */
             std::uint32_t rtt_micros = 0;          /**< Microseconds its last PING took. */
             std::uint64_t free_mem = 0;            /**< Free device memory from its last PONG. */
@@ -71,8 +71,8 @@ namespace SushiRuntime
             std::uint64_t completed_remote = 0;            /**< Tasks a worker finished whole. */
             std::uint64_t redispatched = 0;                /**< Tasks taken back and resubmitted. */
             std::uint64_t stale_writebacks = 0;            /**< Output chunks the fence refused. */
-            std::uint64_t handshake_rejected_auth = 0;     /**< Peers whose proof failed. */
-            std::uint64_t handshake_rejected_version = 0;  /**< Peers of another protocol. */
+            std::uint64_t handshake_rejected_auth = 0;     /**< Connections of another secret. */
+            std::uint64_t handshake_rejected_version = 0;  /**< Connections of another protocol. */
             std::uint64_t peers_lost = 0;                  /**< Registered workers that left. */
             std::uint64_t peers_closed_malformed = 0;      /**< Peers closed for a bad frame. */
             std::uint64_t tasks_reaped_deadline = 0;       /**< Tasks past the task deadline. */

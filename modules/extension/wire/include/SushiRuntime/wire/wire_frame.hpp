@@ -33,6 +33,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <string>
 #include <vector>
 
 #include <SushiRuntime/core/export.hpp>
@@ -50,7 +51,7 @@ namespace SushiRuntime::Distributed::Wire
         std::byte{0x53}, std::byte{0x52}, std::byte{0x44}, std::byte{0x50}};
 
     /** @brief Holds the protocol version this build writes and the only one it reads. */
-    inline constexpr std::uint16_t K_PROTOCOL_VERSION = 6;
+    inline constexpr std::uint16_t K_PROTOCOL_VERSION = 7;
 
     /** @brief Holds the size of the frame header in bytes. */
     inline constexpr std::size_t K_FRAME_HEADER_BYTES = 12;
@@ -66,7 +67,7 @@ namespace SushiRuntime::Distributed::Wire
      */
     enum class FrameStatus : std::uint8_t
     {
-        Ok,              /**< The header is a version 5 header this build accepts. */
+        Ok,              /**< The header is of this build's version and is accepted. */
         Truncated,       /**< Fewer than 12 bytes were given. */
         BadMagic,        /**< The first four bytes are not the magic. */
         VersionMismatch, /**< The magic is right and the version is not this build's. */
@@ -105,6 +106,14 @@ namespace SushiRuntime::Distributed::Wire
      */
     [[nodiscard]] SUSHIRUNTIME_API FrameStatus
     decode_frame_header(SushiRuntime::span<const std::byte> bytes, FrameHeader& out) noexcept;
+
+    /**
+     * @brief Describes a header that decode_frame_header() refused, with the bytes at fault.
+     * @param status What decode_frame_header() returned; not Ok.
+     * @param bytes The 12 bytes of the header.
+     */
+    [[nodiscard]] SUSHIRUNTIME_API std::string
+    describe_refused_header(FrameStatus status, SushiRuntime::span<const std::byte> bytes);
 
     /**
      * @brief Refuses a peer that announced another protocol version than this build's.

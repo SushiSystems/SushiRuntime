@@ -32,6 +32,8 @@
 
 #include <cstddef>
 
+#include <SushiRuntime/core/error.hpp>
+
 namespace SushiRuntime
 {
     namespace Internal::Graph
@@ -55,10 +57,16 @@ namespace SushiRuntime
                 virtual void complete_part(Node& node) = 0;
 
                 /**
-                 * @brief Runs part @p part of the node on this machine instead, on the device its split joins on;
-                 *        the part's share ends when that run does.
+                 * @brief Runs part @p part of the node on this machine instead, on the device its
+                 *        split joins on; the part's share ends when that run does.
                  */
                 virtual void rerun_part(Node& node, std::size_t part) = 0;
+
+                /**
+                 * @brief Records @p error as the failure of the node's run, then ends the part's
+                 *        share as complete_part() does; the aborting run skips the successors.
+                 */
+                virtual void fail_part(Node& node, Error error) = 0;
 
             protected:
                 /** @brief Keeps a sink from being destroyed through this interface. */

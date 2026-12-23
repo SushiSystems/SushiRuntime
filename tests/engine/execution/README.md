@@ -288,11 +288,14 @@ the seam in `tests/engine/scheduler/test_task_scheduler.cpp`.
 In its first `stop()` the fake hands a probe node to the sink's `resubmit()` and returns. The probe was never accepted by `try_offload()`; the fake adds the
 one reference `resubmit()` consumes. A later `stop()` only counts the call.
 
+### `AHostContextRunsNoOffload`
+
+Small: a host context answers false to `runs_offload()`, which `Cluster::attach()` reads.
+
 ### `ShutdownStopsCoordinatorBeforeEngine`
 
-Small, on a host context whose scheduler rounds run on a `SeededExecutor`; stopping the engine runs
-the rounds left on the caller. The stop count is 1 after `shutdown()` and the probe has run, which
-only a pool that had not stopped can do. The
+Medium, on a context over the program's devices. The stop count is 1 after `shutdown()` and the
+probe has run, which only a pool that had not stopped can do. The
 count is 2 after the context is destroyed: the destructor stops the coordinator again, which
 `OffloadCoordinator::stop()` allows.
 

@@ -27,33 +27,40 @@ and the result stays correct.
 
 The layer is off by default. Build it with `sr build --distributed`, which sets the CMake option
 `SR_ENABLE_DISTRIBUTED`; without it nothing under `modules/extension/distributed/` is compiled.
-The layer adds no third-party dependency: the TCP transport uses the platform's sockets, and
-SHA-256 and HMAC are written in the module. `sr test --distributed` runs its tests.
+The layer adds no third-party dependency: the TCP transport uses the platform's sockets, and the key
+exchange, the hashes and the cipher of §2 are written in the `link_security` module.
+`sr test --distributed` runs its tests.
 
 ## 2. Trust model
 
-The layer is built for a LAN whose machines you trust. It authenticates and does not encrypt.
+The layer trusts the machines of the cluster and does not trust the network between them.
 
 With a shared secret, the master and a worker prove to each other at the handshake that they
-hold the same key. Each side sends a fresh 32-byte nonce, and each proof is an HMAC-SHA256 over
-both nonces under the secret. The worker checks the master's proof before it sends its own. The
-secret never travels.
+hold the same key. Each side also draws a key pair for this connection and sends its public half
+(X25519). HKDF-SHA256 makes two proofs and two keys from the secret and the value both pairs share. The
+worker checks the master's proof before it sends its own. The secret never travels.
 
-After the handshake, frames carry no signature and nothing is encrypted:
+Every frame after the handshake is sealed with ChaCha20-Poly1305 under the key of its direction. The
+payload is encrypted, and a tag covers the header and the payload:
 
 | Someone who | Can | Cannot |
 | --- | --- | --- |
-| reaches the port without the secret | open connections, each of which the master closes after `handshake_timeout`; hold all `max_peers` slots and keep workers out (§12) | register as a worker, receive a task, read or write a buffer |
-| listens on the wire | read every buffer byte, every task and every kernel id that crosses | learn the secret from a handshake, short of guessing it offline, which is why the key is 32 random bytes |
-| sits on the path and can change packets | alter or inject frames after the handshake: corrupt an input on its way to a worker or an output on its way back | pass the handshake as either side; replay a recorded handshake, since both nonces are fresh |
-| holds the secret | register as a worker, request the bytes of any shared buffer, return any bytes as a task's output | |
+| reaches the port without the secret | open connections, each of which the master closes after `handshake_timeout` at the latest | register as a worker, receive a task, read or write a buffer, or take a place from a registered worker (§12) |
+| listens on the wire | see which machines talk, and the type, the length and the time of every frame | read a buffer, a task or the name of a worker, also when they recorded the traffic and get hold of the secret file later; learn the secret |
+| sits on the path and can change packets | end a connection, keep it from coming back while they stay there, and end a worker that has never registered with a forged refusal | change, drop, repeat or reorder a frame unnoticed, since the first such frame ends the connection; pass the handshake as either side, or replay a recorded one |
+| holds the secret | register as a worker, pose as the master, request the bytes of any shared buffer, return any bytes as a task's output | |
 
 A worker is trusted to run the kernel it registered. The layer defends against a worker that
 crashes, stalls or answers late. It does not defend against one that lies.
 
-Without a secret the same handshake runs under an empty key, which authenticates nobody: any
-process that reaches the port can register. `Cluster::attach` allows that only on a transport no
-other machine can reach, which is the default bind of `127.0.0.1`.
+The key exchange, the cipher and the hashes compute the vectors published in RFC 7748, RFC 8439,
+RFC 5869 and FIPS 180-4. Nobody outside the project has reviewed them.
+
+Without a secret the same handshake runs under an empty key, which authenticates nobody, and the
+frames travel as they are. The TCP transport starts that way only on a loopback address, on a master
+and on a worker alike; the default bind of `127.0.0.1` is one.
+[Security of the link](../design/LAYERED_EXECUTION/LINK_SECURITY.md) has the form of a sealed frame and
+the reasons.
 
 ## 3. Run the demo
 
@@ -63,8 +70,8 @@ both. On one machine no secret is needed, because the master listens on loopback
 in either order, each in its own terminal:
 
 ```
-sr run sr_distributed_demo
-sr run sr_distributed_worker -- --master 127.0.0.1:5555
+sr run sr_distributed_demo --distributed
+sr run sr_distributed_worker --distributed -- --master 127.0.0.1:5555
 ```
 
 [The examples README](../../applications/examples/README.md) has the demo's flags, its output
@@ -75,10 +82,6 @@ and the two commands for two machines.
 ```cpp
         auto runtime = Runtime::create().value();
 
-        Distributed::TCPMasterOptions listener;
-        listener.bind = options.listen;
-        auto transport = Distributed::TCPTransport::make_master(listener);
-
         auto secret = read_secret(options.secret_file);
         if (!secret)
         {
@@ -86,11 +89,12 @@ and the two commands for two machines.
             return 1;
         }
 
-        Distributed::ClusterOptions cluster_options;
-        cluster_options.secret = std::move(*secret);
-        const bool is_authenticated = !cluster_options.secret.empty();
-        auto attached =
-            Distributed::Cluster::attach(runtime, transport, std::move(cluster_options));
+        const bool is_authenticated = !secret->empty();
+        Distributed::TCPMasterOptions listener;
+        listener.bind = options.listen;
+        listener.secret = std::move(*secret);
+        auto transport = Distributed::TCPTransport::make_master(std::move(listener));
+        auto attached = Distributed::Cluster::attach(runtime, transport);
         if (!attached)
         {
             std::fprintf(stderr, "distributed_demo: %s\n", attached.error().message.c_str());
@@ -106,13 +110,14 @@ The demo includes `<SushiRuntime/distributed/distributed.hpp>` beside the umbrel
 calls `SharedSecret::from_file` when a file was named.
 
 `Cluster::attach` builds the master, binds the port, starts it and installs it on the runtime.
-It returns a `Result<Cluster>` and logs one line when it listens, which starts
-`distributed master listening on` and names the address, the protocol version and whether
-authentication is on.
+It returns a `Result<Cluster>`. When it listens, the transport logs a line that names the address and
+says whether authentication is on, and the master one that starts `distributed master listening on` and
+names the protocol version.
 
 The handle it returns is a view: copies name the same master, and destroying one changes
 nothing. The runtime stops the master when the runtime is destroyed; `cluster.detach()` does it
-sooner. `attach` returns `InvalidState` while a run is in flight.
+sooner. `attach` returns `InvalidState` while a run is in flight and `Unsupported` for a runtime that
+`Runtime::create_host()` made, which sends no node to a worker.
 
 Wait for your workers before the first run, with `cluster.wait_for_workers(count, timeout)`. A
 graph decides at compile time which of its tasks
@@ -127,15 +132,23 @@ other machines, write the address out: `0.0.0.0`, `::` or the address of one int
 | `TCPMasterOptions` field | Default | Meaning |
 | --- | --- | --- |
 | `bind` | `127.0.0.1`, port 0 | Address and port to listen on |
+| `secret` | empty | The key workers must prove they hold |
+| `handshake_timeout` | 5000 ms | Time a new connection has to prove the secret |
 | `backlog` | 16 | Pending connections the OS may queue |
-| `max_peers` | 64 | Open connections, registered or not (§12) |
+| `max_peers` | 64 | Workers that have proved the secret (§12) |
+| `max_unproved_peers` | 32 | Connections that have proved nothing yet (§12) |
 | `control_queue_frames` | 4096 | Control frames queued per peer before a send is refused |
 | `write_idle_timeout` | 5000 ms | Closes a peer whose socket takes no byte for this long |
 
+The secret cannot be copied, so the options are moved into `make_master`.
+
 ### When a secret is required
 
-`attach` refuses an empty secret on a transport other machines can reach. For TCP that is every
-bind address other than `127.0.0.0/8`, `::1` and `localhost`. The error's message says so; §13 quotes it.
+A transport other machines can reach does not start with an empty secret, and `attach` returns the
+refusal. For TCP that is every bind address other than `127.0.0.0/8`, `::1` and `localhost`. §13 quotes
+the message.
+A worker without a secret refuses the same way to join a master at any other address, and exits with
+code 1.
 
 ### Make a secret file
 
@@ -159,12 +172,11 @@ secret itself as text, because a process list would show it.
 
 | `ClusterOptions` field | Default | Meaning |
 | --- | --- | --- |
-| `secret` | empty | The key workers must prove they hold |
 | `policy` | null, which selects `LeastLoadedOffloadPolicy` | Chooses the worker of each task (§8) |
 | `kernels` | null | A registry the master keeps alive; the master reads no kernel from it |
 | `liveness_timeout` | 5000 ms | Silence after which a worker is closed; workers are told in `WELCOME` |
 | `task_deadline` | 30000 ms | Bound on a kernel's run on a worker; 0 sets no bound |
-| `handshake_timeout` | 5000 ms | Time a new connection has to finish the handshake |
+| `registration_timeout` | 5000 ms | Time a connection that proved the secret has to register |
 | `chunk_bytes` | 262144 | Data bytes per buffer chunk, from 4096 to 1048512 |
 
 `cluster.liveness_timeout(...)` and `cluster.task_deadline(...)` change the two timings on a
@@ -172,8 +184,8 @@ running master; `liveness_timeout` returns `InvalidState` for a value below 1 ms
 carried.
 
 `attach` returns `InvalidState` when a run is in flight, `liveness_timeout` or
-`handshake_timeout` is below 1 ms, the secret is missing on a reachable transport, `chunk_bytes`
-is out of range or the master does not start. A null transport stops the process. `attach`
+`registration_timeout` is below 1 ms, `chunk_bytes` is out of range or the transport does not start,
+as when its port is taken or its secret is missing. A null transport stops the process. `attach`
 starts the new master before it touches one that is already attached, so a failed `attach`
 leaves that one installed and working.
 
@@ -211,10 +223,10 @@ until a signal and returns the exit code.
 `--master host:port` is the one required flag; `--secret-file path` names the key file. `--help`
 prints every flag, and each flag that takes a value has an environment variable. The tables of
 flags, defaults and exit codes are in [the module README](../../modules/extension/distributed/README.md),
-section "worker_main.hpp". The codes a deployment meets: 2 when the master was not reached within
-the connect timeout (60 s by default), 3 when the secrets of the two machines differ, 4 when the
-master speaks another protocol version, 5 when the master was lost and `--no-reconnect` was
-given.
+section "worker_main.hpp". The codes a deployment meets: 1 when a flag, a value or the secret is
+wrong or missing, 2 when the master was not reached within the connect timeout (60 s by default), 3
+when the secrets of the two machines differ, 4 when the other end speaks another protocol version or is
+no master, 5 when the master was lost and `--no-reconnect` was given.
 
 `run_worker(argc, argv, kernels)` refuses a flag it does not know. If your worker has flags of
 its own, parse the command line yourself, fill a `WorkerOptions` and call
@@ -230,7 +242,8 @@ with code 130 and runs no destructor.
 The worker tries the master again after every failure, waiting 100 ms and doubling up to 5 s. It
 resolves the host name on every attempt. `--connect-timeout-s` bounds only the first connection;
 once a worker has registered, it reconnects for as long as it runs, unless `--no-reconnect` was
-given.
+given. A master that answers with another secret or another protocol version ends it all the same: at
+the first answer for a worker that never registered, after 60 s of nothing else for one that did.
 
 A worker that reconnects is a new worker to the master, with a new id. When it finds a master
 process other than the one it knew, its `registered` line ends in `new session` and it empties
@@ -285,6 +298,17 @@ A `BufferView` is an address and a size in bytes. The views arrive in the order 
 its buffers and stay valid until the returned event completes. `as<T>()` casts the address and
 checks nothing, so take element counts from `size_bytes`. The last argument is the node's
 `NodeOptions`: its name, its operation and its `parameters`, at most eight 64-bit values.
+
+Touch the views only in the work you submit. On a worker they are device memory, which the function
+itself cannot read or write by address on a GPU. A kernel that computes on the CPU, or hands the
+bytes to a library that takes host pointers, is registered with
+`KernelRegistry::register_host_kernel(id, kernel)`: it takes the views and the options, no queue, and
+works on them in the call. A worker gives it pinned host memory. On the master the local fallback
+works on your own buffers, so allocate the ones such a kernel touches with `Residency::Host`; a host
+access to `Residency::Shared` memory ends the process on Windows with CUDA while any kernel runs.
+
+Write every byte of every output, unless the task also reads that buffer. The memory of an output
+that is only written holds whatever was there before, and the worker sends all of it back.
 
 Register a kernel with `KernelRegistry::register_kernel(id, kernel)` before you hand the
 registry to `run_worker`, which seals it; registering on a sealed registry breaks a
@@ -341,34 +365,47 @@ The demo keeps the two equal by calling `add_element()` from both.
 `record_registered_task()` (`registered_task.hpp`) removes the second statement of the work: it
 takes a `KernelRegistry` and records a task that runs the registered kernel on this machine, or
 on a worker once a cluster is attached. It records through a `Recorder&`, so a graph calls it
-inside `extend()`; `tests/extension/distributed/test_distributed.cpp` shows the call.
+inside `extend()`; `tests/extension/distributed/test_distributed/test_offload.cpp` shows the call.
 
 ## 7. Share buffers
 
 A buffer can cross only after you share it. `Cluster::share(buffer)` shares one buffer and
 `Cluster::share(state)` shares both allocations of a stepped field; `share(handle, bytes)`
 shares the bytes of a handle you own. `share` is a member of the handle `attach` returned, so a buffer cannot be
-shared before a cluster exists. The handle must be `Residency::Shared` or `Residency::Host`: the
-master reads the allocation on the host, and a device-resident handle stops the process. The
-first block of §6 shares three buffers.
+shared before a cluster exists. The buffer may be `Residency::Shared`, `Residency::Device` or
+`Residency::Host`; the master copies the first two on the device that owns them. A
+`Residency::Planned` buffer stops the process, because the runtime may move its memory while a
+worker's bytes are copied. The first block of §6 shares three buffers.
 
 A task may leave only when all of these hold at compile time: it names an operation, a
 registered worker has a kernel for that operation, every buffer it reads or writes is shared,
-and it does not list one buffer twice among its writes. When a graph has tasks that name an
-operation and fail one of the other three, the master logs one line per compile:
+it does not list one buffer twice among its writes, and it writes each of them whole. When a graph has
+tasks that name an operation and fail one of the other four, the master logs one line per compile:
 
 ```
-2 of 3 op-tagged nodes will run locally: 1 no live worker for the op, 1 buffer not shared, 0 buffer written twice (first: op <id>)
+2 of 3 op-tagged nodes will run locally: 1 no live worker for the op, 1 buffer not shared, 0 buffer written twice, 0 buffer written in part (first: op <id>)
 ```
+
+A worker sends every output back whole, so a task that writes `buffer.region(...)` stays on the
+master, where its neighbour may be writing the rest. To spread such work over workers, record one node
+over the whole buffer and give it a split (`NodeOptions::split`): each part then sends only the bytes
+it writes. A late-bound task (`dynamic_kernel()`) stays as well in every step that sets it a window
+smaller than its width, because a worker is told the parameters of a task and not its window.
 
 The master owns every shared buffer and gives each a version. A worker caches the bytes it
 pulled and asks again only when the version has moved. The master raises the version whenever a
 task writes the buffer, locally or on a worker. If you write a shared buffer through a path the
-runtime does not see, call `cluster.bump_buffer(buffer.handle())` so workers pull the new bytes. When a
-shared buffer is released, the master tells the workers to drop it.
+runtime does not see, do it between two runs, since a task that is out may be reading it, and call
+`cluster.bump_buffer(buffer.handle())` so workers pull the new bytes. When a shared buffer is released,
+the master tells the workers to drop it.
 
-A worker's cache holds at most `--cache-bytes` and evicts the least recently used buffer that no
-running task holds.
+A task that reads and writes one buffer leaves the old bytes in it until its output is back whole, so
+a task that is taken back runs again on what it read the first time. While such a task is out, the
+master holds what comes back in host memory, up to the size of the buffer.
+
+A worker keeps a buffer in the memory of each device that uses it, and in host memory for a host
+kernel. Its cache holds at most `--cache-bytes` in all; without the flag each device gives half of its
+memory. When there is no room it evicts the least recently used buffer that no running task holds.
 
 ## 8. What the default policy does
 
@@ -386,7 +423,7 @@ To send every task whatever its size, pass a policy with a threshold of 0:
         options.policy = std::make_shared<LeastLoadedOffloadPolicy>(0);
 ```
 
-Source: `tests/extension/distributed/test_distributed.cpp`
+Source: `tests/extension/distributed/test_distributed/vector_add.hpp`
 
 To write your own, implement `OffloadPolicy::pick_worker` and return the `worker_id` of one of
 the workers you were offered, or nothing to run the task locally. The call runs on a pool thread
@@ -404,27 +441,27 @@ are read one by one, not at one instant.
 | Field | Counts |
 | --- | --- |
 | `offloaded` | Dispatches queued to a worker. A task sent twice counts twice |
-| `declined` | Dispatches of an offloadable task that ran on the master instead: the policy picked no worker, no worker had room, the task had used its two attempts, a buffer had been released, or the send was refused |
+| `declined` | Dispatches of an offloadable task that ran on the master instead: the policy picked no worker, no worker had room, the task had used its two attempts, its step had set it a window, a buffer had been released, or the send was refused |
 | `completed_remote` | Tasks a worker finished with every output byte back on the master |
 | `redispatched` | Tasks taken back from a worker and resubmitted: the worker was lost, it reported a failure, the task was reaped, or the master stopped |
-| `stale_writebacks` | Output chunks the master refused, because their task was not out on a worker or their version was old |
-| `handshake_rejected_auth`, `handshake_rejected_version` | Peers that sent a proof made with another secret; peers closed for speaking another protocol version |
+| `stale_writebacks` | Output chunks the master refused, because their task was not out on a worker or they named another version than it writes |
+| `handshake_rejected_auth`, `handshake_rejected_version` | Connections refused for a proof made with another secret; connections refused for another protocol version. A worker with another secret leaves before it sends a proof and moves neither |
 | `peers_lost` | Registered workers that left, for any reason |
-| `peers_closed_malformed` | Peers closed for bytes that are not a frame, a bad header or a payload that does not decode |
+| `peers_closed_malformed` | Peers closed for a header that is wrong, a frame whose seal does not open or a payload that does not decode |
 | `tasks_reaped_deadline` | Tasks with no result within `task_deadline`, or within the deadline of the placement rule that placed them |
 | `tasks_reaped_unacknowledged` | Dispatches no worker confirmed within the liveness timeout |
 | `tasks_reaped_lost_result` | Tasks a worker confirmed and then stopped listing in two heartbeats in a row |
 | `bytes_sent`, `bytes_received` | Bytes the transport wrote and read, headers included |
 | `chunks_sent` | Buffer chunks served to workers that pulled an input |
-| `chunks_received` | Output chunks written into the master's buffers |
-| `transfers_aborted` | Pulls the master ended early, because the buffer moved to a newer version or was released |
+| `chunks_received` | Output chunks the master accepted |
+| `transfers_aborted` | Pulls the master ended early, because no task of that worker reads the buffer any more, the buffer was released, or the device refused the copy |
 | `send_queue_full` | Dispatches refused because the worker's control queue was full |
 | `alive_workers` | Workers registered and answering now |
 | `pending_tasks` | Tasks out on a worker now |
 | `held_nodes` | Nodes a placement rule holds now, waiting for their worker to come back or to free a slot |
 | `workers` | One `WorkerSnapshot` per alive worker |
 
-A `WorkerSnapshot` holds the worker's `id`, `name` and `endpoint`, the `facts` of its `HELLO`
+A `WorkerSnapshot` holds the worker's `id`, `name` and `endpoint`, the `facts` of its `REGISTER`
 (name, operating system, labels and devices), its `inflight` count, the
 `rtt_micros` of its last ping, the `free_mem` of its last pong, the `queue_depth` and
 `cache_bytes` of its last heartbeat, and `ms_since_last_frame`.
@@ -440,15 +477,22 @@ between the two machines.
 
 A worker logs its own counters once, when it stops, in a line that starts `worker stopped:`.
 
+### Measure a link
+
+`sr bench cluster_transfer` times one task between a master and one worker: what a task costs beside
+its bytes, and the time and rate of 4, 64 and 256 MiB both ways and one way. Run it between two of
+your machines before you decide how large a task has to be to leave the master.
+[Its README](../../applications/benchmarks/cluster_transfer/README.md) has the command for each machine.
+
 ## 10. What happens when something fails
 
 [Distributed failures](DISTRIBUTED_FAILURES.md) walks through each case: a lost, silent or
-stalled worker, a missing task, a lost master, a secret or a version that differs, and a kernel
-that fails on the worker.
+stalled worker, a frame that arrives changed, a missing task, a lost master, a secret or a version that
+differs, and a kernel that fails on the worker.
 
 ## 11. Protocol versions
 
-The wire protocol is version 6, and a peer of another version is refused. Build the master and
+The wire protocol is version 7, and a peer of another version is refused. Build the master and
 every worker from one commit; `--version` on a worker prints the version it speaks.
 [The module README](../../modules/extension/distributed/README.md) has the frame layout.
 
@@ -456,13 +500,17 @@ every worker from one commit; `--version` on a worker prints the version it spea
 
 | Limit | What it means for you |
 | --- | --- |
-| A trusted LAN only | Nothing is encrypted and frames are not signed (§2) |
-| No flood protection | `max_peers` (64) counts every open connection, whether or not it has registered, and a connection above the cap is refused with `REJECT(busy)`. A host that can reach the port and keeps 64 connections open, opening new ones as the handshake timeout closes the old, keeps workers out. Keep the port behind a firewall |
+| One secret for all | Every machine holds the same secret, so a worker that is taken over can pose as the master (§2) |
+| Workers at once | `max_peers` (64) of them. One more is refused with `REJECT(busy)` and tries again after its backoff |
+| Strangers at the port | A connection that has proved nothing costs the master a socket and no thread, and `max_unproved_peers` (32) may be open. One above that takes the place of the oldest connection of the address that holds the most. A flood still keeps workers out when 32 connections arrive within a worker's round trip, each from an address of its own or all from the worker's. Keep the port behind a firewall |
 | Frame size | A frame's payload is at most 1 MiB. A buffer of any size crosses, because it travels in chunks; a task's dispatch, with its list of buffer handles, must fit in one frame |
 | Chunk size | `chunk_bytes` is 256 KiB by default and must lie between 4096 and 1048512 (1 MiB less 64). The master chooses it and tells each worker in `WELCOME` |
+| Short tasks | A task costs its way to the worker and back beside its kernel. With no bytes to move that measured 0.39 to 0.42 ms over loopback on a Ryzen 5 7600X under Windows; a network adds its own delay. Give a worker tasks that run longer than that |
+| Sealed links | Sealing passes 550 to 590 MiB/s, measured on a Ryzen 5 7600X. A network of 2.5 Gbit/s is slower than that and one of 10 Gbit/s faster ([figures](../design/LAYERED_EXECUTION/LINK_SECURITY.md#limits)) |
 | Queues | A peer's control queue holds 4096 frames; a dispatch that finds it full runs on the master and counts in `send_queue_full`. A worker holds at most `--max-jobs` waiting tasks |
 | Tasks of a batch run together | Tasks where one writes a buffer the other reads or writes run in recording order; the others run at the same time |
 | Two attempts | A task is offered to workers at most twice per run |
+| Inputs travel whole | A task, and a part of a split node, pulls every byte of each buffer it reads, whatever ranges its kernel touches |
 | One master | The master does not fail over, and nothing about a cluster survives its process |
 | Workers present at compile | A graph compiled before a worker registered does not use that worker for an operation no earlier worker had |
 | Same layout on both ends | Frame fields are little-endian on every machine, but buffer bytes cross as they lie in memory, so master and worker must agree on the byte order and layout of your element types |
@@ -476,17 +524,23 @@ Find the line you see. The second column says which side shows it.
 
 | Line | Shown by | Cause and what to do |
 | --- | --- | --- |
-| `Cluster::attach: the transport can be reached from other machines and ClusterOptions::secret is empty` | master, as the message of the error `attach` returns | Load a secret with `SharedSecret::from_file()`, or bind to `127.0.0.1` |
+| `Cluster::attach: the master did not start: the secret is empty and '<address>' is no loopback address` | master, as the message of the error `attach` returns | Load a secret with `SharedSecret::from_file()` into `TCPMasterOptions::secret`, or bind to `127.0.0.1` |
 | `Cluster::attach: the master did not start: cannot listen on <address>:<port>: ...` | master, as the message of the error `attach` returns | Another process holds the port, or the address is not one of this machine's. Choose another port or stop the other process |
 | `cannot reach master <host>:<port> ...; attempt N, next in M ms` | worker | The master is not running yet, the address or port is wrong, or a firewall drops the connection. A master bound to `127.0.0.1` cannot be reached from another machine: bind it to `0.0.0.0` and give it a secret |
-| `<address> (peer N) closed before it registered: closed by the peer` | master | Most often a worker with another secret, or with none; read the worker's log ([Distributed failures](DISTRIBUTED_FAILURES.md)). A port probe looks the same |
-| `master (peer N) did not prove the cluster secret` | worker, which exits 3 | The two key files differ. Copy the master's file to the worker again and compare checksums |
-| `<address> (peer N) speaks protocol vX, this master vY` | master | The two programs were built from different commits. Rebuild both from one |
-| `<address> refused: 64 peers are open, the limit` | master | Every slot is taken. Raise `TCPMasterOptions::max_peers`, or find what holds the connections. The worker logs `master (peer N) takes no more workers` and tries again |
-| `peer N sent no valid handshake in 5000 ms; closed` | master | Something connected and said nothing the master understands: a probe, or a worker too slow to answer. For the second, raise `handshake_timeout` |
-| `N of M op-tagged nodes will run locally: ...` | master | The counts say why. `no live worker for the op`: no registered worker has that kernel, so check the name on both sides and wait for the worker before the first run. `buffer not shared`: pass every buffer the task touches to `cluster.share()`. `buffer written twice`: the task lists one buffer twice among its writes |
+| `worker did not start: the secret is empty and '<address>' is no loopback address` | worker, which exits 1 | Give the worker the master's key file with `--secret-file` |
+| `refused a connection from <address>: the connection ended during the handshake` | master | Most often a worker with another secret, or with none; read the worker's log ([Distributed failures](DISTRIBUTED_FAILURES.md)). A port probe looks the same |
+| `no session with the master at <address>: it holds another secret` | worker, which exits 3 | The two key files differ. Copy the master's file to the worker again and compare checksums |
+| `it speaks another protocol version: the peer speaks protocol vX and this build vY` | both; the worker exits 4 | The two programs were built from different commits. Rebuild both from one |
+| `it sent no handshake (HELLO of 32 bytes was due; ...)` | master | A program that is no part of the cluster reached the port. When a worker says the same of a `CHALLENGE`, its `--master` names another server |
+| `it did not prove the secret in time` | master | Something connected and did not finish the handshake: a probe, or a worker too slow to answer. For the second, raise `TCPMasterOptions::handshake_timeout` |
+| `a newer connection took its place` | master | More than `max_unproved_peers` connections were open before one of them had proved the secret (§12). Find what opens them |
+| `as many peers are open as may be (64 peers are open, ...)` | master | Every place is taken. Raise `TCPMasterOptions::max_peers`. The worker tries again |
+| `a frame was changed, lost or repeated on its way` | both | Something between the two machines rewrites the traffic, or one of them has bad memory. The worker registers again ([Distributed failures](DISTRIBUTED_FAILURES.md)) |
+| `N of M op-tagged nodes will run locally: ...` | master | The counts say why. `no live worker for the op`: no registered worker has that kernel, so check the name on both sides and wait for the worker before the first run. `buffer not shared`: pass every buffer the task touches to `cluster.share()`. `buffer written twice`: the task lists one buffer twice among its writes. `buffer written in part`: it writes only a region of a buffer (§7) |
 | No line: `declined` rises and `offloaded` stays 0 with a worker connected | master's statistics | The task's inputs total under 64 KiB, which the default policy keeps local (§8) |
 | `worker N sent no frame for more than 5000 ms` | master | The worker hung, or the link dropped packets without closing. If the workers are slow and healthy, raise `liveness_timeout` |
 | `task T taken back from worker N: no result within the task deadline` | master | The kernel runs longer than `task_deadline`. Raise it, or set it to 0 for no bound |
 | `task T: input buffer B version V did not arrive` | worker | The pull went quiet for the pull idle timeout. Check the link; on a slow one raise `--pull-idle-timeout-ms` |
-| `task T: cannot allocate N bytes for buffer B (budget X, in use Y)` | worker | The buffers of one task do not fit the cache. Raise `--cache-bytes` |
+| `task T: cannot allocate N bytes for buffer B in memory space S (budget X, in use Y)` | worker | The buffers of one task do not fit the cache, or other programs hold the memory. Space 0 is the host's, which gives at most half of the machine's memory; space 1 is device 0. Raise `--cache-bytes`, or free the device |
+| `reading bytes [A, B) of buffer N on device D failed: ...` | master | The device refused a copy: it was lost, or is out of resources. The task runs again; when the line repeats, look at the driver's own message at its end |
+| `the result of node "X" from worker N went only partly into a buffer the node also reads ...` | master, as the message of the error `run()` returns | The device refused a copy while the result was written back, so the buffer holds old and new bytes. Write the buffer again before the next run ([Distributed failures](DISTRIBUTED_FAILURES.md)) |

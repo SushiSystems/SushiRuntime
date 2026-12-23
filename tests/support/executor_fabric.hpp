@@ -64,12 +64,14 @@ namespace TestSupport
             /** @brief Seed of the executor, so a failing order replays. */
             static constexpr std::uint64_t K_SEED = 0x5EED;
 
-            /** @brief Builds the two endpoints; neither is started. */
-            ExecutorFabric()
+            /** @brief Builds the two endpoints, the worker with @p options; neither is started. */
+            explicit ExecutorFabric(
+                const SushiRuntime::Distributed::InProcessWorkerOptions& options =
+                    SushiRuntime::Distributed::InProcessWorkerOptions())
                 : master_(SushiRuntime::Distributed::InProcessTransport::make_master(
                       fabric_, SushiRuntime::Distributed::InProcessMasterOptions(), make_drive())),
                   worker_(SushiRuntime::Distributed::InProcessTransport::make_worker(
-                      fabric_, SushiRuntime::Distributed::InProcessWorkerOptions(), make_drive()))
+                      fabric_, options, make_drive()))
             {
 
             }
@@ -182,6 +184,12 @@ namespace TestSupport
                 const std::vector<SushiRuntime::Distributed::PeerID> peers =
                     master_events_.connected();
                 return peers.empty() ? SushiRuntime::Distributed::PeerID{} : peers.back();
+            }
+
+            /** @brief Returns the fabric, whose fault policy and cut links a test sets. */
+            [[nodiscard]] SushiRuntime::Distributed::InProcessFabric& fabric() noexcept
+            {
+                return fabric_;
             }
 
             /** @brief Returns the clock the endpoints read; the test advances it. */

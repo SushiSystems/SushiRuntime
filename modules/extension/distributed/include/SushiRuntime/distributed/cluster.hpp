@@ -44,7 +44,6 @@
 #include <SushiRuntime/api/data/state.hpp>
 #include <SushiRuntime/core/operation_id.hpp>
 #include <SushiRuntime/distributed/kernel_registry.hpp>
-#include <SushiRuntime/distributed/shared_secret.hpp>
 #include <SushiRuntime/cluster_load/cluster_statistics.hpp>
 #include <SushiRuntime/cluster_load/offload_policy.hpp>
 #include <SushiRuntime/handle/global_handle.hpp>
@@ -66,7 +65,7 @@ namespace SushiRuntime
         /** @brief Holds the data bytes one buffer chunk carries unless told otherwise: 256 KiB. */
         inline constexpr std::uint32_t K_DEFAULT_CHUNK_BYTES = 256u * 1024u;
 
-        /** @brief Holds the shortest liveness or handshake timeout a master takes: 1 ms. */
+        /** @brief Holds the shortest liveness or registration timeout a master takes: 1 ms. */
         inline constexpr std::chrono::milliseconds K_MINIMUM_TIMEOUT{1};
 
         /**
@@ -74,13 +73,6 @@ namespace SushiRuntime
          */
         struct ClusterOptions
         {
-            /**
-             * @brief Holds the key workers must prove they know; empty authenticates nobody.
-             *
-             * attach() refuses an empty secret on a transport whose exposure() is Network.
-             */
-            SharedSecret secret;
-
             /**
              * @brief Chooses the worker of each task; null selects LeastLoadedOffloadPolicy.
              *
@@ -102,11 +94,11 @@ namespace SushiRuntime
             std::chrono::milliseconds task_deadline{30000};
 
             /**
-             * @brief Bounds the time a new connection has to finish the handshake.
+             * @brief Bounds the time a new peer has to register before it is closed.
              *
              * attach() refuses a value below K_MINIMUM_TIMEOUT.
              */
-            std::chrono::milliseconds handshake_timeout{5000};
+            std::chrono::milliseconds registration_timeout{5000};
 
             /** @brief Holds the data bytes per buffer chunk, within the two limits above. */
             std::uint32_t chunk_bytes = K_DEFAULT_CHUNK_BYTES;
@@ -127,9 +119,9 @@ namespace SushiRuntime
                  * @brief Builds a master, installs it as the runtime's offload coordinator and
                  *        starts it and the transport.
                  * @pre @p transport is not null and was never started.
-                 * @return The handle, or InvalidState when a run is in flight on @p runtime, an option
-                 *         is refused or the transport does not start, and Unsupported when the platform
-                 *         has no random source; a cluster attached before stays installed and keeps running.
+                 * @return The handle, or InvalidState when a run is in flight on @p runtime, an
+                 *         option is refused or the transport does not start, and Unsupported for a
+                 *         host runtime or without a random source; an earlier cluster then stays.
                  */
                 [[nodiscard]] static Result<Cluster>
                 attach(Runtime& runtime, std::shared_ptr<Transport> transport,
@@ -203,23 +195,22 @@ namespace SushiRuntime
                  * @brief Makes a buffer known to the workers, so a node that names an operation and
                  *        touches it may run on one; does nothing for an empty buffer.
                  * @return buffer.
-                 * @pre A buffer that owns memory is shared or host USM, and is shared before
-                 *      the graph that touches it first runs.
+                 * @pre The buffer's residency is not Planned, and it is shared before the graph
+                 *      that touches it first runs.
                  * @see modules/extension/distributed/README.md
                  */
                 template <typename T>
                 Buffer<T>& share(Buffer<T>& buffer)
                 {
                     share_handle("Cluster::share(buffer)", buffer.handle(),
-                                 buffer.size() * sizeof(T), buffer.residency(),
-                                 buffer.is_host_accessible());
+                                 buffer.size() * sizeof(T), buffer.residency());
                     return buffer;
                 }
 
                 /**
                  * @brief Shares a buffer as share(Buffer&) does, then returns it by value.
                  * @return The buffer, moved out of the argument.
-                 * @pre A buffer that owns memory is shared or host USM.
+                 * @pre The buffer's residency is not Planned.
                  */
                 template <typename T>
                 [[nodiscard]] Buffer<T> share(Buffer<T>&& buffer)
@@ -232,8 +223,8 @@ namespace SushiRuntime
                  * @brief Makes both fields of a state known to the workers; does nothing for
                  *        an empty state.
                  * @return state.
-                 * @pre A state that owns memory is shared or host USM, and is shared before
-                 *      the graph that touches it first runs.
+                 * @pre The state's residency is not Planned, and it is shared before the graph
+                 *      that touches it first runs.
                  * @see modules/extension/distributed/README.md
                  */
                 template <typename T>
@@ -241,16 +232,16 @@ namespace SushiRuntime
                 {
                     const std::size_t bytes = state.size() * sizeof(T);
                     share_handle("Cluster::share(state)", state.current_handle(), bytes,
-                                 state.residency(), state.is_host_accessible());
+                                 state.residency());
                     share_handle("Cluster::share(state)", state.next_handle(), bytes,
-                                 state.residency(), state.is_host_accessible());
+                                 state.residency());
                     return state;
                 }
 
                 /**
                  * @brief Shares a state as share(State&) does, then returns it by value.
                  * @return The state, moved out of the argument.
-                 * @pre A state that owns memory is shared or host USM.
+                 * @pre The state's residency is not Planned.
                  */
                 template <typename T>
                 [[nodiscard]] State<T> share(State<T>&& state)
@@ -262,8 +253,8 @@ namespace SushiRuntime
                 /**
                  * @brief Makes a buffer known to the workers by its handle; a handle shared
                  *        again stays one buffer to them.
-                 * @param handle A live handle whose instance is at least @p bytes long and
-                 *        which the host can address.
+                 * @param handle A live handle of memory made on a device or borrowed, at least
+                 *        @p bytes long.
                  */
                 void share(GlobalHandle handle, std::size_t bytes);
 
@@ -280,12 +271,12 @@ namespace SushiRuntime
                 struct State;
 
                 /**
-                 * @brief Shares the allocation of a handle after checking the host can
-                 *        address it; does nothing for a null handle.
+                 * @brief Shares the allocation of a handle after checking the runtime does not
+                 *        place it itself; does nothing for a null handle.
                  * @param call Names the public call in the message of a failed check.
                  */
                 void share_handle(const char* call, GlobalHandle handle, std::size_t bytes,
-                                  Residency residency, bool is_host_accessible);
+                                  Residency residency);
 
                 /** @brief Wraps the state attach() built. */
                 explicit Cluster(std::shared_ptr<State> state) noexcept;

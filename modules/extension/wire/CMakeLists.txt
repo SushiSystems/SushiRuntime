@@ -6,6 +6,8 @@
 sushiruntime_add_module(
     NAME wire TIER extension INTERNAL
     SOURCES
+        handshake_messages.cpp
         wire_frame.cpp
         wire_messages.cpp
+        worker_registration.cpp
     DEPENDS core handle machine transport)

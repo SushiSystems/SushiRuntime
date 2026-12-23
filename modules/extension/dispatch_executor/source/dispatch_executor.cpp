@@ -23,16 +23,14 @@
 
 /**
  * @file dispatch_executor.cpp
- * @brief Implements DispatchExecutor: the job queue, the exec thread and the pins of a batch.
+ * @brief Implements DispatchExecutor: the job queue, the exec thread and the batches.
  * @author Mustafa Garip
  * @see modules/extension/dispatch_executor/README.md
  */
 
 #include <SushiRuntime/dispatch_executor/dispatch_executor.hpp>
 
-#include <algorithm>
 #include <cstddef>
-#include <deque>
 #include <exception>
 #include <memory>
 #include <optional>
@@ -40,143 +38,66 @@
 #include <utility>
 #include <vector>
 
-#include <SushiRuntime/log/logger.hpp>
+#include <SushiRuntime/core/result.hpp>
+#include <SushiRuntime/core/span.hpp>
 #include <SushiRuntime/dispatch_executor/dispatch_executor_log_category.hpp>
 #include <SushiRuntime/dispatch_executor/dispatch_run.hpp>
 #include <SushiRuntime/frame_transport/frame_sending.hpp>
-#include <SushiRuntime/wire/wire_frame.hpp>
+#include <SushiRuntime/handle/memory_space_id.hpp>
+#include <SushiRuntime/log/logger.hpp>
+#include <SushiRuntime/task/handle_location.hpp>
 
 namespace SushiRuntime
 {
     namespace Distributed
     {
-        namespace
-        {
-            /** @brief Returns the words a log line uses for a cache answer. */
-            const char* cache_status_name(CacheStatus status) noexcept
-            {
-                switch (status)
-                {
-                    case CacheStatus::Ready:
-                        return "ready";
-                    case CacheStatus::NeedsPull:
-                        return "needs a pull";
-                    case CacheStatus::AllocationFailed:
-                        return "no room in the cache";
-                    case CacheStatus::TimedOut:
-                        return "no chunk within the pull idle timeout";
-                    case CacheStatus::Aborted:
-                        return "transfer aborted";
-                    case CacheStatus::Cancelled:
-                        return "cache cleared for a new master session";
-                }
-                return "unknown";
-            }
-
-            /**
-             * @brief Unpins the buffers it was given unless they are handed on.
-             */
-            class PinGuard final
-            {
-                public:
-                    /** @brief Builds a guard with no pins. */
-                    explicit PinGuard(WorkerBufferCache& cache) noexcept : cache_(cache)
-                    {
-
-                    }
-
-                    /** @brief Drops every pin still guarded. */
-                    ~PinGuard()
-                    {
-                        for (const GlobalHandle id : ids_)
-                            cache_.unpin(id);
-                    }
-
-                    PinGuard(const PinGuard&) = delete;
-                    PinGuard& operator=(const PinGuard&) = delete;
-                    PinGuard(PinGuard&&) = delete;
-                    PinGuard& operator=(PinGuard&&) = delete;
-
-                    /** @brief Makes room for a number of pins, so add() cannot fail. */
-                    void reserve(std::size_t count)
-                    {
-                        ids_.reserve(count);
-                    }
-
-                    /** @brief Guards one pin; reserve() covered it. */
-                    void add(GlobalHandle id) noexcept
-                    {
-                        ids_.push_back(id);
-                    }
-
-                    /**
-                     * @brief Stops guarding: another owner unpins from here on.
-                     * @return The ids of the pins handed on.
-                     */
-                    [[nodiscard]] std::vector<GlobalHandle> hand_on() noexcept
-                    {
-                        return std::move(ids_);
-                    }
-
-                private:
-                    /// @brief The cache the pins belong to.
-                    WorkerBufferCache& cache_;
-
-                    /// @brief One id per pin.
-                    std::vector<GlobalHandle> ids_;
-            };
-        } // namespace
-
         /**
-         * @brief Holds the jobs of one run and drops their pins when it goes.
+         * @brief Holds the jobs of one run.
          *
          * Its entries never move, because the recorded tasks refer to them.
          */
         class DispatchExecutor::Batch final
         {
             public:
-                /** @brief Builds an empty batch over the cache that holds its pins. */
-                explicit Batch(WorkerBufferCache& cache) noexcept : cache_(cache)
-                {
-
-                }
-
-                /** @brief Drops every pin still held. */
-                ~Batch()
-                {
-                    for (DispatchEntry& entry : entries_)
-                        for (const GlobalHandle id : entry.pins)
-                            cache_.unpin(id);
-                }
-
-                Batch(const Batch&) = delete;
-                Batch& operator=(const Batch&) = delete;
-                Batch(Batch&&) = delete;
-                Batch& operator=(Batch&&) = delete;
-
-                /** @brief Adds a job whose buffers are pinned; the caller hands its pins on. */
+                /** @brief Adds a job whose buffers are pinned. */
                 [[nodiscard]] DispatchEntry& add(DispatchJob job,
                                                  std::unique_ptr<const DispatchRun> run,
-                                                 std::vector<BufferView> inputs,
-                                                 std::vector<BufferView> outputs)
+                                                 PinnedOperands operands)
                 {
-                    for (const BufferHandle& output : job.dispatch.outputs)
-                        written_.push_back(output.id);
-                    return entries_.emplace_back(std::move(job), std::move(run), std::move(inputs),
-                                                 std::move(outputs));
+                    // A part leaves no version in the cache, so no later job reads what it writes.
+                    if (job.dispatch.runs_whole())
+                        for (const BufferHandle& output : job.dispatch.outputs)
+                            written_.push_back(output.id);
+                    return entries_.emplace_back(std::move(job), std::move(run),
+                                                 std::move(operands));
                 }
 
-                /** @brief Returns the ids the jobs of the batch write. */
+                /** @brief Takes no job from here on. */
+                void close() noexcept
+                {
+                    closed_ = true;
+                }
+
+                /** @brief Returns whether the batch takes no more jobs. */
+                [[nodiscard]] bool is_closed() const noexcept
+                {
+                    return closed_;
+                }
+
+                /** @brief Returns whether the batch holds no job. */
+                [[nodiscard]] bool empty() const noexcept
+                {
+                    return entries_.empty();
+                }
+
+                /**
+                 * @brief Returns the ids the whole tasks of the batch write, whose new versions the
+                 *        cache keeps.
+                 */
                 [[nodiscard]] SushiRuntime::span<const GlobalHandle> written() const noexcept
                 {
                     return SushiRuntime::span<const GlobalHandle>(written_.data(),
                                                                     written_.size());
-                }
-
-                /** @brief Tells whether the batch holds no job. */
-                [[nodiscard]] bool empty() const noexcept
-                {
-                    return entries_.empty();
                 }
 
                 /** @brief Returns the jobs, in the order they were added. */
@@ -186,25 +107,24 @@ namespace SushiRuntime
                 }
 
             private:
-                /// @brief The cache the pins belong to.
-                WorkerBufferCache& cache_;
-
                 /// @brief One entry per job; a deque, so an entry stays where it was built.
                 std::deque<DispatchEntry> entries_;
 
-                /// @brief The ids the jobs of the batch write.
+                /// @brief The ids the whole tasks of the batch write.
                 std::vector<GlobalHandle> written_;
+
+                /// @brief Whether close() was called.
+                bool closed_ = false;
         };
 
         DispatchExecutor::DispatchExecutor(sushi_ptr<KernelRegistry> kernels,
                                            WorkerBufferCache& cache, Transport& transport,
-                                           Internal::Device::DeviceQueueSet& devices,
-                                           Graph graph, Interop interop,
+                                           std::size_t device_count, Graph graph, Interop interop,
                                            const DispatchExecutorOptions& options)
-            : kernels_(std::move(kernels)), cache_(cache), transport_(transport), devices_(devices),
+            : kernels_(std::move(kernels)), transport_(transport), device_count_(device_count),
               options_(options), held_(std::make_shared<HeldTasks>()),
-              recorder_(std::move(graph), std::move(interop)),
-              settler_(cache, transport, held_)
+              pinner_(cache, transport, options.pull_idle_timeout),
+              recorder_(std::move(graph), std::move(interop)), settler_(transport, held_)
         {
 
         }
@@ -264,18 +184,16 @@ namespace SushiRuntime
 
         void DispatchExecutor::discard_queued() noexcept
         {
-            std::optional<BufferHandle> pulling;
             {
                 const std::lock_guard<std::mutex> lock(mutex_);
                 jobs_.clear();
                 queue_depth_.store(0, std::memory_order_relaxed);
-                pulling = pulling_;
+                // Under the lock, so put_back() never queues a job of the connection that ended.
+                held_->reset();
             }
-            held_->reset();
 
             // No chunk can arrive any more; the abort ends the exec thread's wait at once.
-            if (pulling.has_value())
-                cache_.abort_transfer(pulling->id, pulling->version);
+            pinner_.abandon_pulls();
         }
 
         void DispatchExecutor::stop() noexcept
@@ -362,7 +280,7 @@ namespace SushiRuntime
 
         void DispatchExecutor::run_one_batch()
         {
-            Batch batch(cache_);
+            Batch batch;
             // The last batch's tasks hold &entry of a destroyed deque; this drops them unrun.
             recorder_.clear();
             while (std::optional<DispatchJob> job = next_job(batch))
@@ -388,7 +306,7 @@ namespace SushiRuntime
         std::optional<DispatchJob> DispatchExecutor::next_job(const Batch& batch)
         {
             const std::lock_guard<std::mutex> lock(mutex_);
-            if (stopping_ || jobs_.empty())
+            if (stopping_ || jobs_.empty() || batch.is_closed())
                 return std::nullopt;
 
             // An input a job of this batch writes is in no cache yet; the next batch reads it.
@@ -404,87 +322,104 @@ namespace SushiRuntime
             return job;
         }
 
-        CacheStatus DispatchExecutor::acquire_input(const DispatchJob& job,
-                                                    const BufferHandle& handle, BufferView& view)
-        {
-            const CacheStatus status = cache_.begin_input(handle, view);
-            if (status != CacheStatus::NeedsPull)
-                return status;
-
-            {
-                const std::lock_guard<std::mutex> lock(mutex_);
-                pulling_ = handle;
-            }
-
-            // A peer lost before this send refuses it; one lost after it reaches pulling_.
-            Wire::BufferRequestMessage request;
-            request.id = handle.id;
-            request.version = handle.version;
-            if (send_message(transport_, job.from, request) != SendStatus::Queued)
-                cache_.abort_transfer(handle.id, handle.version);
-            const CacheStatus pulled =
-                cache_.wait_input(handle, options_.pull_idle_timeout, view);
-
-            const std::lock_guard<std::mutex> lock(mutex_);
-            pulling_.reset();
-            return pulled;
-        }
-
-        void DispatchExecutor::log_no_room(std::uint64_t task_id, const BufferHandle& handle,
-                                           const char* consequence) const
-        {
-            SR_LOG_ERROR(K_DISPATCH_EXECUTOR_LOG_CATEGORY, "task {}: cannot allocate {} bytes for buffer {} (budget {}, in use "
-                         "{}); reported as {}",
-                         task_id, handle.size_bytes, handle.id.to_low_word(), cache_.budget(),
-                         cache_.bytes(), consequence);
-        }
-
-        JobVerdict DispatchExecutor::verdict_of(const DispatchJob& job, bool kernel_known)
-        {
-            const std::uint32_t device = job.dispatch.device_index;
-            const bool shares_context =
-                device < devices_.count() && devices_.shares_context(device, options_.cache_device);
-            return judge_job(kernel_known, device, devices_.count(), shares_context);
-        }
-
         void DispatchExecutor::prepare(DispatchJob& job, Batch& batch)
         {
             const Wire::TaskDispatchMessage& dispatch = job.dispatch;
-            const std::uint64_t task_id = dispatch.task_id;
+            if (const std::optional<Wire::TaskResultStatus> refusal = refusal_of(dispatch))
+            {
+                settler_.fail(job.from, dispatch.task_id, job.generation, *refusal);
+                return;
+            }
 
             // A part runs through the registry's part kernels, a whole task through its Kernel.
             const bool runs_whole = dispatch.runs_whole();
-            const KernelRegistry::Kernel* kernel = runs_whole ? kernels_->find(dispatch.operation) : nullptr;
-            const bool kernel_known = runs_whole ? kernel != nullptr : kernels_->has_part_kernel(dispatch.operation);
-            const JobVerdict verdict = verdict_of(job, kernel_known);
-            if (verdict == JobVerdict::UnknownOperation && !runs_whole)
+            const KernelRegistry::HostKernel* const host_kernel =
+                runs_whole ? kernels_->find_host(dispatch.operation) : nullptr;
+            const MemorySpaceID space =
+                host_kernel != nullptr
+                    ? Internal::Graph::host_memory_space()
+                    : Internal::Graph::device_memory_space(dispatch.device_index);
+
+            Result<PinnedOperands, PinFailure> pinned = pinner_.pin(job, space);
+            if (!pinned)
             {
-                SR_LOG_WARN(K_DISPATCH_EXECUTOR_LOG_CATEGORY, "task {}: this worker has no part kernel for operation {}; "
-                            "reported as part unsupported",
-                            task_id, dispatch.operation.value);
-                settler_.fail(job.from, task_id, job.generation,
-                              Wire::TaskResultStatus::PartUnsupported);
+                const PinFailure& failure = pinned.error();
+                // The batch gives its memory back once it ran, and the job is then tried alone.
+                if (failure.cause == CacheStatus::AllocationFailed && !batch.empty())
+                {
+                    batch.close();
+                    put_back(job);
+                    return;
+                }
+                pinner_.log_failure(job, space, failure);
+                settler_.fail(job.from, dispatch.task_id, job.generation, failure.report);
                 return;
             }
+
+            std::unique_ptr<const DispatchRun> run =
+                runs_whole ? make_whole_task_run(kernels_->find(dispatch.operation))
+                           : make_part_run(kernels_.get());
+            DispatchEntry& entry =
+                batch.add(std::move(job), std::move(run), std::move(pinned).value());
+            entry.host_kernel = host_kernel;
+            recorder_.record(entry);
+        }
+
+        void DispatchExecutor::put_back(DispatchJob& job)
+        {
+            {
+                const std::lock_guard<std::mutex> lock(mutex_);
+                if (!held_->is_held(job.dispatch.task_id, job.generation))
+                    return;
+                if (!stopping_)
+                {
+                    jobs_.push_front(std::move(job));
+                    queue_depth_.fetch_add(1, std::memory_order_relaxed);
+                    return;
+                }
+            }
+            settler_.fail(job.from, job.dispatch.task_id, job.generation,
+                          Wire::TaskResultStatus::ShuttingDown);
+        }
+
+        std::optional<Wire::TaskResultStatus>
+        DispatchExecutor::refusal_of(const Wire::TaskDispatchMessage& dispatch) const
+        {
+            const std::uint64_t task_id = dispatch.task_id;
+            const bool runs_whole = dispatch.runs_whole();
+            const bool kernel_known = runs_whole ? kernels_->find(dispatch.operation) != nullptr
+                                                 : kernels_->has_part_kernel(dispatch.operation);
+            const JobVerdict verdict =
+                judge_job(kernel_known, dispatch.device_index, device_count_);
+
+            if (verdict == JobVerdict::UnknownOperation && !runs_whole)
+            {
+                SR_LOG_WARN(
+                    K_DISPATCH_EXECUTOR_LOG_CATEGORY,
+                    "task {}: this worker has no part kernel for operation {}; reported as part "
+                    "unsupported",
+                    task_id, dispatch.operation.value);
+                return Wire::TaskResultStatus::PartUnsupported;
+            }
+
             if (verdict == JobVerdict::UnknownOperation)
             {
-                SR_LOG_WARN(K_DISPATCH_EXECUTOR_LOG_CATEGORY, "task {}: this worker has no kernel for operation {}; reported as "
-                            "unknown operation",
-                            task_id, dispatch.operation.value);
-                settler_.fail(job.from, task_id, job.generation,
-                              Wire::TaskResultStatus::UnknownOperation);
-                return;
+                SR_LOG_WARN(
+                    K_DISPATCH_EXECUTOR_LOG_CATEGORY,
+                    "task {}: this worker has no kernel for operation {}; reported as unknown "
+                    "operation",
+                    task_id, dispatch.operation.value);
+                return Wire::TaskResultStatus::UnknownOperation;
             }
 
             if (!runs_whole && !options_.has_device_queues)
             {
-                SR_LOG_WARN(K_DISPATCH_EXECUTOR_LOG_CATEGORY,
-                            "task {}: a part runs only on a queue, and this worker's runtime has none; reported as "
-                            "part unsupported",
-                            task_id);
-                settler_.fail(job.from, task_id, job.generation,
-                              Wire::TaskResultStatus::PartUnsupported);
-                return;
+                SR_LOG_WARN(
+                    K_DISPATCH_EXECUTOR_LOG_CATEGORY,
+                    "task {}: a part runs only on a queue, and this worker's runtime has none; "
+                    "reported as part unsupported",
+                    task_id);
+                return Wire::TaskResultStatus::PartUnsupported;
             }
 
             if (!runs_whole && dispatch.part_first >= dispatch.part_last)
@@ -492,84 +427,19 @@ namespace SushiRuntime
                 SR_LOG_WARN(K_DISPATCH_EXECUTOR_LOG_CATEGORY,
                             "task {}: the part [{}, {}) is empty or reversed; reported as kernel failed",
                             task_id, dispatch.part_first, dispatch.part_last);
-                settler_.fail(job.from, task_id, job.generation,
-                              Wire::TaskResultStatus::KernelFailed);
-                return;
+                return Wire::TaskResultStatus::KernelFailed;
             }
 
             if (verdict == JobVerdict::DeviceMissing)
             {
-                SR_LOG_WARN(K_DISPATCH_EXECUTOR_LOG_CATEGORY,
-                            "task {}: the dispatch names device {}, and this worker has {}; "
-                            "reported as kernel failed",
-                            task_id, dispatch.device_index, devices_.count());
-                settler_.fail(job.from, task_id, job.generation,
-                              Wire::TaskResultStatus::KernelFailed);
-                return;
+                SR_LOG_WARN(
+                    K_DISPATCH_EXECUTOR_LOG_CATEGORY,
+                    "task {}: the dispatch names device {}, and this worker has {}; reported as "
+                    "kernel failed",
+                    task_id, dispatch.device_index, device_count_);
+                return Wire::TaskResultStatus::KernelFailed;
             }
-
-            if (verdict == JobVerdict::DeviceOutsideCacheContext)
-            {
-                SR_LOG_WARN(K_DISPATCH_EXECUTOR_LOG_CATEGORY,
-                            "task {}: device {} does not share the context of device {}, where the "
-                            "worker's buffers live; reported as kernel failed",
-                            task_id, dispatch.device_index, options_.cache_device);
-                settler_.fail(job.from, task_id, job.generation,
-                              Wire::TaskResultStatus::KernelFailed);
-                return;
-            }
-
-            PinGuard pins(cache_);
-            std::vector<BufferView> outputs;
-            std::vector<BufferView> inputs;
-            pins.reserve(dispatch.outputs.size() + dispatch.inputs.size());
-            outputs.reserve(dispatch.outputs.size());
-            inputs.reserve(dispatch.inputs.size());
-
-            for (const BufferHandle& handle : dispatch.outputs)
-            {
-                BufferView view;
-                if (cache_.pin_output(handle, view) != CacheStatus::Ready)
-                {
-                    log_no_room(task_id, handle, "output allocation failed");
-                    settler_.fail(job.from, task_id, job.generation,
-                                  Wire::TaskResultStatus::OutputAllocationFailed);
-                    return;
-                }
-                pins.add(handle.id);
-                outputs.push_back(view);
-            }
-
-            for (const BufferHandle& handle : dispatch.inputs)
-            {
-                BufferView view;
-                const CacheStatus status = acquire_input(job, handle, view);
-                if (status != CacheStatus::Ready)
-                {
-                    if (status == CacheStatus::AllocationFailed)
-                        log_no_room(task_id, handle, "input unavailable");
-                    else
-                        SR_LOG_WARN(K_DISPATCH_EXECUTOR_LOG_CATEGORY, "task {}: input buffer {} version {} did not arrive from "
-                                    "peer {}: {}; reported as input unavailable",
-                                    task_id, handle.id.to_low_word(), handle.version, job.from.value,
-                                    cache_status_name(status));
-                    settler_.fail(job.from, task_id, job.generation,
-                                  Wire::TaskResultStatus::InputUnavailable);
-                    return;
-                }
-                pins.add(handle.id);
-                inputs.push_back(view);
-            }
-
-            const KernelRegistry::HostKernel* host_kernel =
-                runs_whole ? kernels_->find_host(dispatch.operation) : nullptr;
-            std::unique_ptr<const DispatchRun> run =
-                runs_whole ? make_whole_task_run(kernel) : make_part_run(kernels_.get());
-            DispatchEntry& entry = batch.add(std::move(job), std::move(run), std::move(inputs),
-                                        std::move(outputs));
-            entry.host_kernel = host_kernel;
-            entry.pins = pins.hand_on();
-            recorder_.record(entry);
+            return std::nullopt;
         }
 
         void DispatchExecutor::run_batch(Batch& batch)

@@ -52,7 +52,7 @@ namespace SushiRuntime::Distributed
     };
 
     /**
-     * @brief Holds the private codec of protocol version 5; these names reach it unqualified.
+     * @brief Holds the private codec of the wire protocol; these names reach it unqualified.
      */
     namespace Wire
     {

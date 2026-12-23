@@ -683,7 +683,7 @@ namespace SushiRuntime
         {
             SR_VERIFY(impl_->engine != nullptr,
                       "ExecutionEngine is not initialized: the context is still being built.");
-            SR_VERIFY(impl_->offload_host != nullptr || offload == nullptr,
+            SR_VERIFY(runs_offload() || offload == nullptr,
                       "RuntimeContext::install_offload(): this context's engine runs no offload; "
                       "install a coordinator on a runtime that has a device.");
             if (impl_->offload_host != nullptr)
@@ -727,6 +727,11 @@ namespace SushiRuntime
         Internal::Graph::OffloadCoordinator* RuntimeContext::offload() const noexcept
         {
             return impl_->offload.get();
+        }
+
+        bool RuntimeContext::runs_offload() const noexcept
+        {
+            return impl_->offload_host != nullptr;
         }
 
         Internal::Graph::OffloadSink& RuntimeContext::offload_sink()

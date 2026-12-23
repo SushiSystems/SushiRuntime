@@ -43,27 +43,7 @@ namespace SushiRuntime
     namespace Distributed
     {
         /**
-         * @brief Encodes a message into a buffer the caller reuses and queues it for a peer.
-         * @tparam Message A wire message: it names its type as K_TYPE and has encode().
-         * @param scratch Cleared first; its capacity is kept, so a warm buffer allocates nothing.
-         * @return TooLong when the message does not encode, else what Transport::send() said.
-         */
-        template <typename Message>
-        [[nodiscard]] SendStatus send_message(Transport& transport, PeerID peer,
-                                              const Message& message,
-                                              std::vector<std::byte>& scratch)
-        {
-            scratch.clear();
-            if (message.encode(scratch) != Wire::CodecStatus::Ok)
-                return SendStatus::TooLong;
-
-            return transport.send(
-                peer, Message::K_TYPE,
-                SushiRuntime::span<const std::byte>(scratch.data(), scratch.size()));
-        }
-
-        /**
-         * @brief Encodes a message into a buffer of its own and queues it for a peer.
+         * @brief Encodes a message and queues it for a peer.
          * @tparam Message A wire message: it names its type as K_TYPE and has encode().
          * @return TooLong when the message does not encode, else what Transport::send() said.
          */
@@ -72,8 +52,12 @@ namespace SushiRuntime
                                               const Message& message)
         {
             std::vector<std::byte> payload;
-            return send_message(transport, peer, message, payload);
-        }
+            if (message.encode(payload) != Wire::CodecStatus::Ok)
+                return SendStatus::TooLong;
 
+            return transport.send(
+                peer, Message::K_TYPE,
+                SushiRuntime::span<const std::byte>(payload.data(), payload.size()));
+        }
     } // namespace Distributed
 } // namespace SushiRuntime

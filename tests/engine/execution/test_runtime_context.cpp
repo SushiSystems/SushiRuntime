@@ -727,6 +727,12 @@ namespace OffloadSeamShutdownTests
         };
     } // namespace
 
+    /** @brief Tests that a host context says it takes no coordinator. */
+    TEST(Small_RuntimeContextOffloadSeam, AHostContextRunsNoOffload)
+    {
+        EXPECT_FALSE(TestSupport::make_host_context()->runs_offload());
+    }
+
     /**
      * @brief shutdown() stops the installed coordinator while the worker pool still runs, so a node
      *        the coordinator hands back during its stop() runs.

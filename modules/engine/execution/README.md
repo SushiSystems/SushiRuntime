@@ -326,9 +326,10 @@ thread ([their page](source/host_step_plan.md)), and `HostStepRun` runs them the
 What an engine that runs offload gives the context: `install_offload()`, `offload_sink()` and the
 idle hold of `begin_idle_change()` and `end_idle_change()`. Only `SchedulerExecutionEngine`
 implements it, and `RuntimeContext` keeps it beside the engine, set when `create()` builds the
-engine. A host context holds none: its `offload_sink()` is a `RefusingOffloadSink`, installing a
-coordinator stops the process, and a change of placement rules holds only while no run is in
-progress. `ExecutionEngine` declares no offload member and no default that stops the process.
+engine. A host context holds none: `runs_offload()` is false, its `offload_sink()` is a
+`RefusingOffloadSink`, installing a coordinator stops the process, and a change of placement rules
+holds only while no run is in progress. `ExecutionEngine` declares no offload member and no default
+that stops the process.
 
 ## run_observer_registry.hpp
 
@@ -375,7 +376,8 @@ the check belongs before that stop, in the distributed module.
 
 offload() returns the installed pointer, or nullptr. A TaskGraph offloads only when it is
 constructed with that pointer. With no coordinator installed the context is a single machine;
-Distributed::Cluster::attach() is what installs one.
+Distributed::Cluster::attach() is what installs one, after runs_offload() has told it that the
+context takes one.
 offload_sink() returns the sink a coordinator hands its nodes back to. A coordinator may be bound
 to it and started before install_offload() runs, so one that fails to start is never installed and
 the coordinator installed before it keeps working.

@@ -23,7 +23,7 @@
 
 /**
  * @file hmac_sha256.hpp
- * @brief Declares HmacSha256 (RFC 2104) and the helpers that compare and wipe secret bytes.
+ * @brief Declares HmacSha256, the HMAC of RFC 2104 over SHA-256.
  * @author Mustafa Garip
  */
 
@@ -81,20 +81,6 @@ namespace SushiRuntime
         /** @brief Returns the HMAC-SHA256 code of one whole message. */
         [[nodiscard]] SUSHIRUNTIME_API Sha256Digest hmac_sha256(
             span<const std::uint8_t> key, span<const std::uint8_t> message) noexcept;
-
-        /**
-         * @brief Reports whether two digests are equal, in a time that does not depend on
-         *        where they differ.
-         */
-        [[nodiscard]] SUSHIRUNTIME_API bool equal_in_constant_time(
-            const Sha256Digest& left, const Sha256Digest& right) noexcept;
-
-        /**
-         * @brief Overwrites bytes with zeros through a volatile pointer, so the stores survive
-         *        optimisation.
-         * @param bytes May be null when @p size is zero.
-         */
-        SUSHIRUNTIME_API void wipe_bytes(std::uint8_t* bytes, std::size_t size) noexcept;
 
     } // namespace Distributed
 } // namespace SushiRuntime

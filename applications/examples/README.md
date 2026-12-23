@@ -498,8 +498,8 @@ The master listens on loopback, so no secret is needed. Start the two in either 
 its own terminal: the worker keeps trying for 60 seconds and the master waits 30.
 
 ```
-sr run sr_distributed_demo
-sr run sr_distributed_worker -- --master 127.0.0.1:5555
+sr run sr_distributed_demo --distributed
+sr run sr_distributed_worker --distributed -- --master 127.0.0.1:5555
 ```
 
 ### Two machines
@@ -523,19 +523,19 @@ $key = New-Object byte[] 32
 On the master, whose address is 192.168.1.10 in this example:
 
 ```
-sr run sr_distributed_demo -- --bind 0.0.0.0 --port 5555 --secret-file cluster.key
+sr run sr_distributed_demo --distributed -- --bind 0.0.0.0 --port 5555 --secret-file cluster.key
 ```
 
 On the worker:
 
 ```
-sr run sr_distributed_worker -- --master 192.168.1.10:5555 --secret-file cluster.key
+sr run sr_distributed_worker --distributed -- --master 192.168.1.10:5555 --secret-file cluster.key
 ```
 
-`sr run` passes what follows `--` to the program. A worker with the wrong key exits 3, and one
-that cannot reach the master within 60 seconds exits 2. The two machines prove the key to each
-other at the handshake; the frames after it are neither encrypted nor signed, so this is for a LAN
-both machines trust.
+`--distributed` runs the program from the tree `sr build --distributed` makes, and `sr run` passes
+what follows `--` to the program. A worker with the wrong key exits 3, one without a key exits 1, and
+one that cannot reach the master within 60 seconds exits 2. The two machines prove the key to each
+other at the handshake, and every frame after it is encrypted under keys made from it.
 
 ## distributed_kernels.hpp
 

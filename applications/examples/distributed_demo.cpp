@@ -290,10 +290,6 @@ namespace
     {
         auto runtime = Runtime::create().value();
 
-        Distributed::TCPMasterOptions listener;
-        listener.bind = options.listen;
-        auto transport = Distributed::TCPTransport::make_master(listener);
-
         auto secret = read_secret(options.secret_file);
         if (!secret)
         {
@@ -301,11 +297,12 @@ namespace
             return 1;
         }
 
-        Distributed::ClusterOptions cluster_options;
-        cluster_options.secret = std::move(*secret);
-        const bool is_authenticated = !cluster_options.secret.empty();
-        auto attached =
-            Distributed::Cluster::attach(runtime, transport, std::move(cluster_options));
+        const bool is_authenticated = !secret->empty();
+        Distributed::TCPMasterOptions listener;
+        listener.bind = options.listen;
+        listener.secret = std::move(*secret);
+        auto transport = Distributed::TCPTransport::make_master(std::move(listener));
+        auto attached = Distributed::Cluster::attach(runtime, transport);
         if (!attached)
         {
             std::fprintf(stderr, "distributed_demo: %s\n", attached.error().message.c_str());

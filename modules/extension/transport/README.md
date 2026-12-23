@@ -16,23 +16,32 @@ It depends on `core`. The in-memory adapter of `Transport`, `InProcessTransport`
 | `endpoint.hpp` | `Endpoint`, `EndpointParseResult`, `EndpointParseStatus` |
 | `message_type.hpp` | `MessageType`, `message_type_name()` |
 | `buffer_handle.hpp` | `BufferHandle` |
-| `transport.hpp` | `Transport`, `TransportEvents`, `FrameSource`, `PeerID`, `PeerLoss`, `SendStatus`, `TransportResult` |
+| `transport.hpp` | `Transport`, `TransportEvents`, `FrameSource`, `PeerID`, `PeerRefusal`, `PeerLoss`, `SendStatus`, `TransportResult` |
+| `transport_lifecycle.hpp` | `TransportLifecycle` |
 | `recording_transport_events.hpp` | `RecordingTransportEvents`, `RecordedFrame`, `RecordedLoss` |
 
 ## transport.hpp
 
 ### The transport contract
 
-A transport moves frames of protocol version 6. It checks each frame's 12-byte header and knows
-nothing about what a payload means; the handshake runs above it, so both transports exercise the
-same session code.
+A transport moves frames of protocol version 7. It proves the secret on each new connection, checks
+each frame's 12-byte header and its seal, and knows nothing about what a payload means. What a
+worker says of itself crosses above it, in `REGISTER`, so both transports exercise the same session
+code.
 
-**Peers.** A transport numbers its connections from 1 and never reuses a number. A worker that
+**Security.** The interface names no secret: an adapter that needs one takes it with its own options,
+as `TCPTransport` does, and the units above the transport neither hold nor pass it. A connection is a
+peer once both ends have proved the secret, so nobody above the transport meets a connection that has
+proved nothing. An adapter other machines can reach refuses an empty secret with `SecretMissing`. With
+an empty secret on a loopback address the same handshake runs and the frames after it stay unsealed.
+The in-process fabric has both ends in one process, so it proves and seals nothing.
+
+**Peers.** A transport numbers its peers from 1 and never reuses a number. A worker that
 reconnects is a new `PeerID` on the master, and each connection to the master is a new `PeerID` on
 the worker. There is no fixed id for the master and no peer count on the interface.
 
-**Start and stop.** `start(events)` is called once. A master binds and listens inside it, so a
-port that is taken comes back as `BindFailed` with the endpoint and the OS reason in the message.
+**Start and stop.** `start(events)` is called once. A master binds and listens inside it, so a port
+that is taken comes back as `BindFailed` with the endpoint and the OS reason in the message.
 On `Ok` a master's message is the endpoint it listens on. A worker returns `Ok` with an empty
 message and connects on its own thread. A second `start()` returns `AlreadyStarted`.
 `stop()` is `noexcept`, blocks until every transport thread has ended and makes no event once it
@@ -45,6 +54,11 @@ payload span is valid during `on_frame()` only. An event may call `send()`, `sen
 leaves `on_frame()` is caught by the transport, which closes that peer with `HandlerFailed` and
 keeps the process alive. The transport does not log a loss; the receiver does, because only the
 receiver knows whether the peer was a registered worker.
+
+**Refusals.** `on_peer_refused()` reports a connection that ended before its other end was a peer, with
+a `PeerRefusal`: the cause, the address, the other end's version after `VersionMismatch`, and the
+reason in words. It has no `PeerID` and may overlap the events of a peer. The receiver logs it, and
+spaces its lines, since anyone who reaches a port can cause refusals.
 
 **Sending.** `send()` copies a control frame into the peer's queue and returns; it never waits for
 a socket. `send_stream()` hands over a `FrameSource`, which the peer's writer asks for one frame at
@@ -67,20 +81,28 @@ in-process transport has no such wait: its pump never blocks in a send, `Outbox:
 the streams, and the next round of the pump reports the loss.
 
 **A worker that cannot connect.** `on_connect_abandoned()` is called once when a worker-side
-transport stops trying: the time allowed for the first connection ran out, or the master was lost
-and reconnecting is off.
+transport stops trying: the time allowed for the first connection ran out, the master was lost
+and reconnecting is off, or the other end answered as no master with this secret would. A wrong
+answer is the end at once for a worker that has never had a master in this run, and after 60 s of
+wrong answers alone for one that has
+([why](../../../docs/design/LAYERED_EXECUTION/LINK_SECURITY.md#refusals-nobody-signed)).
+
+### Writing an adapter
+
+An adapter holds a `TransportLifecycle` and gives it what its own start and stop do, so the part of the
+contract about starting once and stopping once is written in one place. `start(opening)` runs the
+opening on the first call only and returns what it returned; an opening that fails gives back what it
+took. `stop(closing)` runs the closing only for a transport that runs. `is_running()` holds from before
+the opening until before the closing, and takes no lock, so every `send()` may ask it.
+
+The name given to the constructor begins the refusals: "the TCP transport was started before; a
+transport starts once".
 
 ### Recording the events
 
 `RecordingTransportEvents` is the in-memory adapter of `TransportEvents`. It keeps the connections that
-opened, the frames with a copy of each payload, the losses and the abandoned connects, in the order the
-transport reported them, and it answers nothing. `wait_for_connections()`, `wait_for_frames()` and
-`wait_for_losses()` return when their count is reached or after the time given, so a test that runs a
-transport needs no sleep. Control frames to one peer keep their order, so a frame sent after the ones
+opened, the frames with a copy of each payload, the losses, the refusals and the abandoned connects, in
+the order the transport reported them, and it answers nothing. `wait_for_connections()`,
+`wait_for_frames()`, `wait_for_losses()`, `wait_for_refusals()` and `wait_for_abandoned()` return when
+their count is reached or after the time given, so a test that runs a transport needs no sleep. Control frames to one peer keep their order, so a frame sent after the ones
 under test and seen to arrive shows that they arrived too.
-
-### Exposure
-
-`exposure()` is `Loopback` for an in-process fabric and for a TCP endpoint whose bind address or
-master host is a loopback address, and `Network` otherwise. `TCPMasterOptions::bind` defaults to
-`127.0.0.1`.

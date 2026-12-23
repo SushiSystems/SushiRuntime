@@ -135,9 +135,7 @@ namespace
 /** @brief Tests that a PING leaves as one frame of its type whose payload carries its token. */
 TEST_F(Small_FrameSending, AMessageLeavesAsOneFrameOfItsType)
 {
-    std::vector<std::byte> scratch;
-
-    EXPECT_EQ(send_message(*master_, master_events_.connected().front(), ping(), scratch),
+    EXPECT_EQ(send_message(*master_, master_events_.connected().front(), ping()),
               SendStatus::Queued);
 
     settle();
@@ -147,17 +145,6 @@ TEST_F(Small_FrameSending, AMessageLeavesAsOneFrameOfItsType)
     EXPECT_EQ(frames.front().type, MessageType::Ping);
     EXPECT_EQ(frames.front().peer, worker_events_.connected().front());
     EXPECT_EQ(token_of(frames.front()), K_TOKEN);
-}
-
-/** @brief Tests that the form that owns its buffer queues the same frame. */
-TEST_F(Small_FrameSending, TheFormWithoutABufferQueuesTheSameFrame)
-{
-    EXPECT_EQ(send_message(*master_, master_events_.connected().front(), ping()),
-              SendStatus::Queued);
-
-    settle();
-    ASSERT_TRUE(worker_events_.wait_for_frames(MessageType::Ping, 1, K_NO_WAIT));
-    EXPECT_EQ(token_of(worker_events_.frames_of(MessageType::Ping).front()), K_TOKEN);
 }
 
 /** @brief Tests that a peer the transport does not know is reported, not queued. */

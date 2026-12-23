@@ -154,6 +154,26 @@ namespace
         return words;
     }
 
+    /** @brief Returns the words the updated output holds before the node runs: 5 * index + 11. */
+    std::vector<std::uint32_t> old_words()
+    {
+        std::vector<std::uint32_t> words(K_EXTENT);
+        for (std::uint64_t index = 0; index < K_EXTENT; ++index)
+            words[index] = static_cast<std::uint32_t>(5 * index + 11);
+        return words;
+    }
+
+    /**
+     * @brief Returns the words the updating node leaves, by hand: old + input = 12 * index + 14.
+     */
+    std::vector<std::uint32_t> updated_reference()
+    {
+        std::vector<std::uint32_t> words(K_EXTENT);
+        for (std::uint64_t index = 0; index < K_EXTENT; ++index)
+            words[index] = static_cast<std::uint32_t>(12 * index + 14);
+        return words;
+    }
+
     /** @brief Holds the sum of the input over [0, 512): 7 * 130816 + 3 * 512. */
     constexpr std::uint32_t K_LOW_PARTIAL = 917248;
 
@@ -262,67 +282,114 @@ namespace
         return Internal::ContextAccess::context(runtime).partitioning().profiles().seed(costs_of(devices, rate));
     }
 
-    /** @brief Waits for each of dependencies. */
-    void wait_for(span<const sycl::event> dependencies)
+    /** @brief Returns dependencies as the list a command group takes. */
+    std::vector<sycl::event> events_of(span<const sycl::event> dependencies)
     {
-        for (sycl::event event : dependencies)
-            event.wait();
+        return std::vector<sycl::event>(dependencies.begin(), dependencies.end());
     }
 
-    /** @brief Returns a part kernel that writes output[i] = input[i] + i over the part, on the host, counting runs. */
+    /**
+     * @brief Returns a part kernel that writes output[i] = input[i] + i over the part, counting its
+     *        calls.
+     */
     LocalPartKernels::Kernel band_kernel(std::shared_ptr<std::atomic<int>> runs)
     {
-        return [runs](const SplitPart& part, span<const std::uint64_t>, sycl::queue&, span<const sycl::event> dependencies,
-                      BoundOperands operands)
+        return [runs](const SplitPart& part, span<const std::uint64_t>, sycl::queue& queue,
+                      span<const sycl::event> dependencies, BoundOperands operands)
         {
-            wait_for(dependencies);
             const auto* input = static_cast<const std::uint32_t*>(operands.untyped(0));
             auto* output = static_cast<std::uint32_t*>(operands.untyped(1));
-            for (std::uint64_t index = part.begin; index < part.end; ++index)
-                output[index] = input[index] + static_cast<std::uint32_t>(index);
+            const std::uint64_t first = part.begin;
             runs->fetch_add(1);
-            return sycl::event();
+            return queue.submit([&](sycl::handler& handler)
+            {
+                handler.depends_on(events_of(dependencies));
+                handler.parallel_for(sycl::range<1>(part.end - part.begin), [=](sycl::id<1> unit)
+                {
+                    const std::uint64_t index = first + unit[0];
+                    output[index] = input[index] + static_cast<std::uint32_t>(index);
+                });
+            });
+        };
+    }
+
+    /**
+     * @brief Returns a part kernel that adds input[i] to output[i] over the part, counting its
+     *        calls.
+     */
+    LocalPartKernels::Kernel updating_kernel(std::shared_ptr<std::atomic<int>> runs)
+    {
+        return [runs](const SplitPart& part, span<const std::uint64_t>, sycl::queue& queue,
+                      span<const sycl::event> dependencies, BoundOperands operands)
+        {
+            const auto* input = static_cast<const std::uint32_t*>(operands.untyped(0));
+            auto* output = static_cast<std::uint32_t*>(operands.untyped(1));
+            const std::uint64_t first = part.begin;
+            runs->fetch_add(1);
+            return queue.submit([&](sycl::handler& handler)
+            {
+                handler.depends_on(events_of(dependencies));
+                handler.parallel_for(sycl::range<1>(part.end - part.begin), [=](sycl::id<1> unit)
+                {
+                    const std::uint64_t index = first + unit[0];
+                    output[index] += input[index];
+                });
+            });
         };
     }
 
     /** @brief Returns a part kernel that writes the sum of the input over the part at its first word and zeros after. */
     LocalPartKernels::Kernel partial_kernel(std::shared_ptr<std::atomic<int>> runs)
     {
-        return [runs](const SplitPart& part, span<const std::uint64_t>, sycl::queue&, span<const sycl::event> dependencies,
-                      BoundOperands operands)
+        return [runs](const SplitPart& part, span<const std::uint64_t>, sycl::queue& queue,
+                      span<const sycl::event> dependencies, BoundOperands operands)
         {
-            wait_for(dependencies);
             const auto* input = static_cast<const std::uint32_t*>(operands.untyped(0));
             auto* partials = static_cast<std::uint32_t*>(operands.untyped(1));
-            std::uint32_t sum = 0;
-            for (std::uint64_t index = part.begin; index < part.end; ++index)
-            {
-                sum += input[index];
-                partials[index] = 0;
-            }
-            partials[part.begin] = sum;
+            const std::uint64_t first = part.begin;
+            const std::uint64_t end = part.end;
             runs->fetch_add(1);
-            return sycl::event();
+            return queue.submit([&](sycl::handler& handler)
+            {
+                handler.depends_on(events_of(dependencies));
+                handler.single_task([=]
+                {
+                    std::uint32_t sum = 0;
+                    for (std::uint64_t index = first; index < end; ++index)
+                    {
+                        sum += input[index];
+                        partials[index] = 0;
+                    }
+                    partials[first] = sum;
+                });
+            });
         };
     }
 
     /** @brief Returns a fold kernel that keeps the partials it read in seen, then leaves their sum in word 0 and zeros after. */
     LocalPartKernels::Kernel fold_kernel(std::shared_ptr<std::vector<std::uint32_t>> seen)
     {
-        return [seen](const SplitPart&, span<const std::uint64_t>, sycl::queue&, span<const sycl::event> dependencies,
-                      BoundOperands operands)
+        return [seen](const SplitPart&, span<const std::uint64_t>, sycl::queue& queue,
+                      span<const sycl::event> dependencies, BoundOperands operands)
         {
-            wait_for(dependencies);
             auto* partials = static_cast<std::uint32_t*>(operands.untyped(1));
-            seen->assign(partials, partials + K_EXTENT);
-            std::uint32_t sum = 0;
-            for (std::uint64_t index = 0; index < K_EXTENT; ++index)
+            seen->resize(K_EXTENT);
+            const sycl::event kept =
+                queue.copy(partials, seen->data(), K_EXTENT, events_of(dependencies));
+            return queue.submit([&](sycl::handler& handler)
             {
-                sum += partials[index];
-                partials[index] = 0;
-            }
-            partials[0] = sum;
-            return sycl::event();
+                handler.depends_on(kept);
+                handler.single_task([=]
+                {
+                    std::uint32_t sum = 0;
+                    for (std::uint64_t index = 0; index < K_EXTENT; ++index)
+                    {
+                        sum += partials[index];
+                        partials[index] = 0;
+                    }
+                    partials[0] = sum;
+                });
+            });
         };
     }
 
@@ -361,6 +428,30 @@ namespace
                             [](std::size_t index, const std::uint32_t* source, std::uint32_t* target)
                             { target[index] = source[index] + static_cast<std::uint32_t>(index); },
                             split_options(SplitJoin{}));
+    }
+
+    /**
+     * @brief Returns the options of a node that splits on K_PART and whose parts read and write
+     *        their words of operand 1.
+     */
+    NodeOptions updating_options()
+    {
+        NodeOptions options = split_options(SplitJoin{});
+        auto split = std::make_shared<NodeSplit>(*options.split);
+        split->reads.push_back(OperandMap{1, RangeMap{BandMap{0, sizeof(std::uint32_t)}}});
+        options.split = split;
+        return options;
+    }
+
+    /** @brief Records the updating node, output[i] += input[i], split on K_PART with no join. */
+    void add_updating_node(DynamicGraph& world, Buffer<std::uint32_t>& input,
+                           Buffer<std::uint32_t>& output)
+    {
+        world.region(0).add(K_EXTENT, In(input), InOut(output),
+                            [](std::size_t index, const std::uint32_t* source,
+                               std::uint32_t* target)
+                            { target[index] += source[index]; },
+                            updating_options());
     }
 
     /** @brief Returns a buffer of words shared with the workers of cluster and filled with words. */
@@ -402,7 +493,7 @@ namespace
             PartWorker(PartWorker&&) = delete;
             PartWorker& operator=(PartWorker&&) = delete;
 
-            /** @brief Returns whether the runtime's store took the seeded profiles, which HELLO reports. */
+            /** @brief Returns whether the store took the seeded profiles a REGISTER reports. */
             [[nodiscard]] bool is_seeded() const noexcept
             {
                 return seeded_;
@@ -559,6 +650,37 @@ TEST_F(Medium_WorkSharingCluster, PartsOnlyOnWorkersWriteTheBytesOfTheWholeRun)
 
     EXPECT_EQ(output.read_range({0, K_EXTENT}).value(), band_reference());
     EXPECT_EQ(local_runs->load(), 0);
+    EXPECT_EQ(remote_runs->load(), 2);
+}
+
+/**
+ * @brief Tests that a part on a worker that updates an operand starts from the words the operand
+ *        held, run after run.
+ */
+TEST_F(Medium_WorkSharingCluster, Regression_ARemotePartThatUpdatesAnOperandStartsFromItsOldWords)
+{
+    share_work(K_RATE);
+    auto local_runs = std::make_shared<std::atomic<int>>(0);
+    auto remote_runs = std::make_shared<std::atomic<int>>(0);
+    install_kernels(master(), updating_kernel(local_runs));
+    PartWorker worker(fabric_, part_registry(updating_kernel(remote_runs)));
+    ASSERT_TRUE(worker.is_seeded());
+    Cluster cluster = Cluster::attach(master(), InProcessTransport::make_master(fabric_)).value();
+    ASSERT_TRUE(worker.start());
+    ASSERT_TRUE(cluster.wait_for_workers(1, K_WAIT));
+    Buffer<std::uint32_t> input = shared_words(master(), cluster, input_words());
+    Buffer<std::uint32_t> output = shared_words(master(), cluster, old_words());
+    DynamicGraph world = master().dynamic_graph();
+    add_updating_node(world, input, output);
+
+    ASSERT_TRUE(world.run().has_value());
+    EXPECT_EQ(output.read_range({0, K_EXTENT}).value(), updated_reference());
+
+    ASSERT_TRUE(output.write_range({0, K_EXTENT}, old_words()).has_value());
+    cluster.bump_buffer(output.handle());
+    ASSERT_TRUE(world.run().has_value());
+    EXPECT_EQ(output.read_range({0, K_EXTENT}).value(), updated_reference());
+    EXPECT_EQ(local_runs->load(), 2);
     EXPECT_EQ(remote_runs->load(), 2);
 }
 

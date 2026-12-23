@@ -41,7 +41,7 @@
 
 #include <SushiRuntime/link_security/sha256.hpp>
 
-#include "support/digest_bytes.hpp"
+#include "support/octet_text.hpp"
 
 using namespace SushiRuntime;
 using namespace SushiRuntime::Distributed;

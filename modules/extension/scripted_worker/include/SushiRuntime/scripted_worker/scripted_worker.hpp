@@ -30,8 +30,6 @@
 
 #pragma once
 
-#include <algorithm>
-#include <array>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -48,35 +46,16 @@
 #include <SushiRuntime/frame_transport/frame_sending.hpp>
 #include <SushiRuntime/in_process_transport/in_process_transport.hpp>
 #include <SushiRuntime/scripted_worker/scripted_frames.hpp>
-#include <SushiRuntime/link_security/handshake.hpp>
 #include <SushiRuntime/machine/node_facts.hpp>
 #include <SushiRuntime/transport/message_type.hpp>
 #include <SushiRuntime/transport/transport.hpp>
 #include <SushiRuntime/wire/wire_messages.hpp>
+#include <SushiRuntime/wire/worker_registration.hpp>
 
 namespace SushiRuntime
 {
     namespace Distributed
     {
-        /** @brief Returns handshake octets as the bytes a wire message carries. */
-        inline std::array<std::byte, Wire::K_NONCE_BYTES> to_wire(
-            const std::array<std::uint8_t, Wire::K_NONCE_BYTES>& octets)
-        {
-            std::array<std::byte, Wire::K_NONCE_BYTES> bytes{};
-            std::transform(octets.begin(), octets.end(), bytes.begin(),
-                           [](std::uint8_t octet) { return std::byte{octet}; });
-            return bytes;
-        }
-
-        /** @brief Returns the bytes of a wire nonce as handshake octets. */
-        inline HandshakeNonce to_nonce(const std::array<std::byte, Wire::K_NONCE_BYTES>& bytes)
-        {
-            HandshakeNonce nonce{};
-            std::transform(bytes.begin(), bytes.end(), nonce.bytes.begin(),
-                           [](std::byte value) { return static_cast<std::uint8_t>(value); });
-            return nonce;
-        }
-
         /** @brief Names what a scripted worker does with a dispatch. */
         enum class DispatchAnswer : std::uint8_t
         {
@@ -98,7 +77,7 @@ namespace SushiRuntime
                     : transport_(InProcessTransport::make_worker(fabric, single_connection())),
                       operation_(operation), answer_(answer)
                 {
-                    worker_nonce_.bytes.fill(0x11);
+
                 }
 
                 /** @brief Stops the transport, after which no event reaches this object. */
@@ -112,13 +91,13 @@ namespace SushiRuntime
                 ScriptedWorker(ScriptedWorker&&) = delete;
                 ScriptedWorker& operator=(ScriptedWorker&&) = delete;
 
-                /** @brief Sets the facts HELLO reports; call before start(). */
+                /** @brief Sets the facts REGISTER reports; call before start(). */
                 void report(NodeFacts facts)
                 {
                     facts_ = std::move(facts);
                 }
 
-                /** @brief Sets the task limit PROOF reports; call before start(). */
+                /** @brief Sets the task limit REGISTER reports; call before start(). */
                 void limit_jobs(std::uint32_t max_jobs) noexcept
                 {
                     max_jobs_ = max_jobs;
@@ -189,7 +168,7 @@ namespace SushiRuntime
                         master, std::make_unique<ScriptedFrames>(std::move(frames)));
                 }
 
-                /** @brief Opens the handshake on a new connection. */
+                /** @brief Registers the facts, the operation and the task limit. */
                 void on_peer_connected(PeerID peer, const PeerDescription& /*info*/) override
                 {
                     {
@@ -197,29 +176,22 @@ namespace SushiRuntime
                         master_ = peer;
                     }
 
-                    Wire::HelloMessage hello;
-                    hello.worker_nonce = to_wire(worker_nonce_.bytes);
-                    hello.build_id = "scripted";
-                    hello.node_name = facts_.name;
-                    hello.operating_system = facts_.operating_system;
-                    for (const NodeLabel& label : facts_.labels)
-                        hello.labels.push_back(Wire::HelloLabel{label.key, label.value});
-                    for (const DeviceFacts& device : facts_.devices)
-                        hello.devices.push_back(
-                            Wire::HelloDevice{device.kind, device.name, device.memory_bytes, device.key, {}});
-                    send(peer, hello);
+                    Wire::WorkerRegistration registration;
+                    registration.build_id = "scripted";
+                    registration.facts = facts_;
+                    registration.operations = {operation_};
+                    registration.max_jobs = max_jobs_;
+                    send(peer, registration);
                 }
 
-                /** @brief Answers CHALLENGE, PING and TASK_DISPATCH until the worker falls silent. */
+                /** @brief Answers PING and TASK_DISPATCH until the worker falls silent. */
                 void on_frame(PeerID peer, MessageType type, std::uint8_t /*flags*/,
                               span<const std::byte> payload) override
                 {
                     if (is_silent())
                         return;
 
-                    if (type == MessageType::Challenge)
-                        answer_challenge(peer, payload);
-                    else if (type == MessageType::Ping)
+                    if (type == MessageType::Ping)
                         answer_ping(peer, payload);
                     else if (type == MessageType::TaskDispatch)
                         take_dispatch(peer, payload);
@@ -227,6 +199,12 @@ namespace SushiRuntime
 
                 /** @brief Ignores a loss; the transport does not reconnect. */
                 void on_peer_lost(PeerID /*peer*/, const PeerLoss& /*loss*/) override
+                {
+
+                }
+
+                /** @brief Ignores a refusal, which a fabric does not make. */
+                void on_peer_refused(const PeerRefusal& /*refusal*/) override
                 {
 
                 }
@@ -270,22 +248,6 @@ namespace SushiRuntime
 
                     undecodable_frames_.fetch_add(1, std::memory_order_relaxed);
                     return false;
-                }
-
-                /** @brief Proves the empty secret and names the operation the worker claims. */
-                void answer_challenge(PeerID peer, span<const std::byte> payload)
-                {
-                    Wire::ChallengeMessage challenge;
-                    if (!decode(payload, challenge))
-                        return;
-
-                    Wire::ProofMessage proof;
-                    proof.worker_proof = to_wire(
-                        compute_proof(HandshakeRole::Worker, span<const std::uint8_t>(),
-                                      worker_nonce_, to_nonce(challenge.master_nonce)));
-                    proof.ops = {operation_};
-                    proof.max_jobs = max_jobs_;
-                    send(peer, proof);
                 }
 
                 /** @brief Echoes the token of a PING. */
@@ -340,13 +302,10 @@ namespace SushiRuntime
                 /// @brief What the worker does with a dispatch.
                 DispatchAnswer answer_;
 
-                /// @brief The nonce the worker sends in HELLO.
-                HandshakeNonce worker_nonce_{};
-
-                /// @brief The task limit PROOF reports.
+                /// @brief The task limit REGISTER reports.
                 std::uint32_t max_jobs_ = 16;
 
-                /// @brief The facts HELLO reports; HELLO's views point into them.
+                /// @brief The facts REGISTER reports.
                 NodeFacts facts_{"scripted-worker", OperatingSystem::Unknown, {}, {}};
 
                 /// @brief Guards master_, silent_ and dispatches_.

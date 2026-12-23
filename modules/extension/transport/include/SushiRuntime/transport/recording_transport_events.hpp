@@ -133,6 +133,16 @@ namespace SushiRuntime
                     changed_.notify_all();
                 }
 
+                /** @brief Records the connection that never became a peer. */
+                void on_peer_refused(const PeerRefusal& refusal) override
+                {
+                    {
+                        const std::lock_guard<std::mutex> lock(mutex_);
+                        refusals_.push_back(refusal);
+                    }
+                    changed_.notify_all();
+                }
+
                 /** @brief Records the cause the transport gave up connecting with. */
                 void on_connect_abandoned(const std::string& cause) override
                 {
@@ -184,6 +194,13 @@ namespace SushiRuntime
                     return losses_;
                 }
 
+                /** @brief Returns the refused connections, in the order they were heard. */
+                [[nodiscard]] std::vector<PeerRefusal> refusals() const
+                {
+                    const std::lock_guard<std::mutex> lock(mutex_);
+                    return refusals_;
+                }
+
                 /** @brief Returns the causes of every abandoned connect, in the order heard. */
                 [[nodiscard]] std::vector<std::string> abandoned() const
                 {
@@ -233,6 +250,34 @@ namespace SushiRuntime
                                              });
                 }
 
+                /**
+                 * @brief Waits until @p count connections were refused.
+                 * @return False when @p limit passed first.
+                 */
+                [[nodiscard]] bool wait_for_refusals(std::size_t count,
+                                                     std::chrono::milliseconds limit) const
+                {
+                    std::unique_lock<std::mutex> lock(mutex_);
+                    return changed_.wait_for(lock, limit, [this, count]
+                                             {
+                                                 return refusals_.size() >= count;
+                                             });
+                }
+
+                /**
+                 * @brief Waits until connecting was given up @p count times.
+                 * @return False when @p limit passed first.
+                 */
+                [[nodiscard]] bool wait_for_abandoned(std::size_t count,
+                                                      std::chrono::milliseconds limit) const
+                {
+                    std::unique_lock<std::mutex> lock(mutex_);
+                    return changed_.wait_for(lock, limit, [this, count]
+                                             {
+                                                 return abandoned_.size() >= count;
+                                             });
+                }
+
             private:
                 /** @brief Returns the number of frames of a type; the mutex is held. */
                 [[nodiscard]] std::size_t count_locked(MessageType type) const
@@ -256,6 +301,9 @@ namespace SushiRuntime
 
                 /// @brief The frames received.
                 std::vector<RecordedFrame> frames_;
+
+                /// @brief The connections that never became a peer.
+                std::vector<PeerRefusal> refusals_;
 
                 /// @brief The connections that ended.
                 std::vector<RecordedLoss> losses_;

@@ -5,8 +5,11 @@ disagrees with the master on the secret or the protocol version, and how each ca
 the statistics. [The distributed guide](DISTRIBUTED_GUIDE.md) says how to start the layer.
 
 A run that completes leaves the same bytes in the master's buffers as a run with no cluster. The
-master takes a task back whenever it cannot be sure of the result, raises the version of the
-task's outputs so late bytes from the old attempt are refused, and resubmits the task.
+master takes a task back whenever it cannot be sure of the result: it ends the task's transfers, so
+late bytes from the old attempt are refused, raises the version of the task's outputs and resubmits
+the task. A buffer the task both reads and writes keeps its old bytes until every new one has
+arrived, so the second attempt starts from what the first one started from. One failure leaves no
+bytes to start from, and there the run ends with an error: the last section describes it.
 
 ## A worker is lost
 
@@ -16,11 +19,22 @@ The worker's process dies or its connection breaks. The master logs:
 worker 1 "node-b" 192.168.1.11:50312 lost: closed by the peer; 1 tasks returned to the scheduler
 ```
 
-The cause is one of `closed by the peer`, `closed by this master`, `read or write failed`,
-`write stalled`, `not a SushiRuntime frame`, `protocol version mismatch`, `malformed frame` or
-`a frame handler failed`, followed by the OS reason in
-brackets when there is one. The returned tasks go to another worker or run on the master.
-`peers_lost` rises by one and `redispatched` by the number of tasks.
+The cause is one of `closed by the peer`, `closed by this side`, `read or write failed`,
+`write stalled`, `malformed frame`, `a frame was changed, lost or repeated on its way` or
+`a frame handler failed`, followed by the reason in brackets when there is one. The returned tasks go
+to another worker or run on the master. `peers_lost` rises by one and `redispatched` by the number of
+tasks.
+
+## A frame arrives changed
+
+With a secret every frame carries a seal that names its place in the connection. The first frame that
+was changed, left out, repeated or put out of its turn does not open. The side that reads it ends the
+connection with `a frame was changed, lost or repeated on its way`, and no byte of the frame reaches a
+buffer or a task. On the master it is a lost worker like any other, and `peers_closed_malformed` rises
+too. The worker connects and registers again.
+
+TCP itself drops nothing and repeats nothing. When this line comes back, look for a device or a program
+on the path that rewrites the traffic, or for bad memory in one of the machines.
 
 ## A worker goes silent
 
@@ -29,7 +43,7 @@ chunks of a long transfer, so a slow link is not a silent one. The master logs t
 
 ```
 worker 1 sent no frame for more than 5000 ms; its connection is closed and its tasks return to the scheduler
-worker 1 "node-b" 192.168.1.11:50312 lost: closed by this master; 1 tasks returned to the scheduler
+worker 1 "node-b" 192.168.1.11:50312 lost: closed by this side; 1 tasks returned to the scheduler
 ```
 
 The worker, if it is still alive, sees the close, reconnects and registers again.
@@ -61,7 +75,7 @@ The master is the one process a run cannot lose: if it dies, the run dies with i
 survives. It logs the loss, drops the tasks it had queued and reconnects:
 
 ```
-master (peer 1) lost: closed by the master ; queued jobs are dropped and the transport decides whether to reconnect
+master (peer 1) lost: closed by the peer; queued jobs are dropped and the transport decides whether to reconnect
 cannot reach master 192.168.1.10:5555 (192.168.1.10): <OS reason>; attempt 1, next in 100 ms
 ```
 
@@ -81,40 +95,57 @@ task that is still out and runs it locally. It logs
 ## The secrets differ
 
 The worker checks the master's proof first, finds it wrong and closes the connection without
-sending a proof of its own. It logs this and exits with code 3:
+sending a proof of its own. It logs two lines and exits with code 3:
 
 ```
-master (peer 1) did not prove the cluster secret; the secret files of the two machines differ; closed, not reconnecting
+no session with the master at 192.168.1.10:5555: it holds another secret; failure 1
+the handshake with master 192.168.1.10:5555 failed, attempt 1; give both machines the same secret file; this worker serves no one from here on
 ```
 
 The master never sees a wrong proof, so it counts nothing and cannot name the reason. All it
 logs is:
 
 ```
-192.168.1.11:50312 (peer 3) closed before it registered: closed by the peer
+refused a connection from 192.168.1.11:50312: the connection ended during the handshake (the peer closed the connection); 0 more of this cause since its last line
 ```
 
-When you see that line on the master, read the worker's log. `handshake_rejected_auth` and the
-master line `closed before it registered: failed authentication` appear only for a peer that
-does send a wrong proof, which a worker built from this code does not.
+When you see that line on the master, read the worker's log. On the master, `handshake_rejected_auth`
+and the cause `it holds another secret` appear only for a peer that does send a wrong proof, which a
+worker built from this code does not.
+
+The master writes at most one such line in 10 s for each cause, however many connections it refuses.
+The number at its end says how many it left out.
 
 ## The versions differ
 
 Master and worker must speak the same protocol version; there is no negotiation. The master
-logs this, counts `handshake_rejected_version` and closes:
+logs this, counts `handshake_rejected_version`, tells the other side and closes:
 
 ```
-192.168.1.11:50312 (peer 3) speaks protocol v2, this master v3; build both from one commit; closed, 0 tasks returned to the scheduler
+refused a connection from 192.168.1.11:50312: it speaks another protocol version (the peer speaks protocol v6 and this build v7; build both ends from one commit); 0 more of this cause since its last line
 ```
 
-The worker logs this and exits with code 4:
+The worker logs two lines and exits with code 4:
 
 ```
-master (peer 1) speaks protocol v4, this worker v3; build both from one commit; not reconnecting
+no session with the master at 192.168.1.10:5555: it speaks another protocol version: the peer speaks protocol v6 and this build v7; build both ends from one commit; failure 1
+the handshake with master 192.168.1.10:5555 failed, attempt 1; build both from one commit and check the master's address; this worker serves no one from here on
 ```
 
-Something that is not a SushiRuntime program at all, such as a port scanner, is closed with
-`closed before it registered: not a SushiRuntime frame (first four 0x47455420)`.
+A program that is no part of the cluster, such as a port scanner or a browser, is refused with
+`it sent no handshake (HELLO of 32 bytes was due; the first four bytes 0x47455420 open no frame)`. One
+that connects and says nothing is closed after `TCPMasterOptions::handshake_timeout` with
+`it did not prove the secret in time`.
+
+## A worker is refused after it had a session
+
+The two cases above end a worker at once only while it has never registered. Its secret file or its
+build is then wrong, and the person who has just started it is waiting for the exit code.
+
+A worker that has registered before knows that its own secret and version were right. The master may
+have been restarted with a new key, or an upgrade may have reached it first. The worker logs the
+refusal, the first and every tenth, and goes on connecting. When it has met nothing but refusals for
+60 s it exits with code 3 or 4, and a supervisor can start it again with the new file or the new build.
 
 ## The kernel fails on the worker
 
@@ -128,3 +159,19 @@ The master resubmits the task and `redispatched` rises. The same happens when an
 fit the worker's cache (`cannot allocate ... bytes for buffer ...`), when an input does not
 arrive within the pull idle timeout (`input buffer ... did not arrive`), and when the worker has
 no kernel for the operation.
+
+## A device of the master refuses a copy
+
+The master copies a worker's bytes into device and shared memory with its own device. When that
+copy fails, because the device was lost or has no resources left, the task runs again.
+
+There is one exception. A task that reads and writes one buffer has its output collected on the host
+and written into the buffer at its end. If the device refuses a copy in the middle of that write, the
+buffer holds old bytes in some places and new ones in others, and no attempt could start from it.
+`run()` returns `ErrorCode::DeviceLost`:
+
+```
+the result of node "gemm" from worker 1 went only partly into a buffer the node also reads, because a device refused a copy; that buffer holds old and new bytes, so write it again before the next run
+```
+
+A part of a split node that updates one of its operands ends the run in the same way.

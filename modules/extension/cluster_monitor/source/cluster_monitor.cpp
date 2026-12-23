@@ -30,32 +30,31 @@
 
 #include <SushiRuntime/cluster_monitor/cluster_monitor.hpp>
 
-#include <algorithm>
 #include <exception>
-#include <utility>
 
-#include <SushiRuntime/log/logger.hpp>
-#include <SushiRuntime/cluster_monitor/cluster_monitor_log_category.hpp>
-#include <SushiRuntime/cluster_monitor/unsent_frame_log.hpp>
+#include <SushiRuntime/core/clock.hpp>
 #include <SushiRuntime/core/span.hpp>
-#include <SushiRuntime/task/offload_sink.hpp>
-#include <SushiRuntime/frame_transport/frame_sending.hpp>
+#include <SushiRuntime/log/logger.hpp>
 #include <SushiRuntime/wire/wire_messages.hpp>
-#include <SushiRuntime/offload_coordination/task_resubmission.hpp>
+#include <SushiRuntime/frame_transport/control_frame.hpp>
+#include <SushiRuntime/offload_coordination/held_nodes.hpp>
+#include <SushiRuntime/offload_coordination/node_return.hpp>
+#include <SushiRuntime/offload_coordination/worker_directory.hpp>
+
+#include <SushiRuntime/cluster_monitor/cluster_monitor_log_category.hpp>
+#include <SushiRuntime/cluster_monitor/ping_clock.hpp>
 
 namespace SushiRuntime
 {
     namespace Distributed
     {
         ClusterMonitor::ClusterMonitor(WorkerDirectory& directory, PendingTasks& pending,
-                                       HeldNodes& held, SharedBuffers& buffers,
-                                       BufferExchange& exchange, Transport& transport,
+                                       HeldNodes& held, NodeReturn& returned, Transport& transport,
                                        const ClusterMonitorOptions& options, const Clock& clock)
             : directory_(directory),
               pending_(pending),
               held_(held),
-              buffers_(buffers),
-              exchange_(exchange),
+              returned_(returned),
               transport_(transport),
               clock_(clock),
               options_(options),
@@ -70,9 +69,8 @@ namespace SushiRuntime
             stop();
         }
 
-        void ClusterMonitor::start(Internal::Graph::OffloadSink& sink)
+        void ClusterMonitor::start()
         {
-            sink_ = &sink;
             thread_ = std::thread([this] { run(); });
         }
 
@@ -132,15 +130,7 @@ namespace SushiRuntime
                 reaped_unacknowledged_.load(std::memory_order_relaxed);
             snapshot.tasks_reaped_lost_result =
                 reaped_lost_result_.load(std::memory_order_relaxed);
-            snapshot.redispatched = redispatched_.load(std::memory_order_relaxed);
             return snapshot;
-        }
-
-        std::chrono::steady_clock::time_point ClusterMonitor::now() const noexcept
-        {
-            return std::chrono::steady_clock::time_point(
-                std::chrono::duration_cast<std::chrono::steady_clock::duration>(
-                    std::chrono::nanoseconds(clock_.now_ns())));
         }
 
         void ClusterMonitor::run() noexcept
@@ -151,16 +141,18 @@ namespace SushiRuntime
                 lock.unlock();
                 try
                 {
-                    run_pass(*sink_);
+                    run_pass();
                 }
                 catch (const std::exception& error)
                 {
-                    SR_LOG_ERROR(K_CLUSTER_MONITOR_LOG_CATEGORY, "cluster monitor pass failed: {}; the next pass runs in {} ms",
+                    SR_LOG_ERROR(K_CLUSTER_MONITOR_LOG_CATEGORY,
+                                 "cluster monitor pass failed: {}; the next pass runs in {} ms",
                                  error.what(), period().count());
                 }
                 catch (...)
                 {
-                    SR_LOG_ERROR(K_CLUSTER_MONITOR_LOG_CATEGORY, "cluster monitor pass failed: unknown exception; the next pass "
+                    SR_LOG_ERROR(K_CLUSTER_MONITOR_LOG_CATEGORY,
+                                 "cluster monitor pass failed: unknown exception; the next pass "
                                  "runs in {} ms",
                                  period().count());
                 }
@@ -169,7 +161,7 @@ namespace SushiRuntime
                 // A setter's notify ends the wait early, so the next pass reads the new period.
                 if (!stopping_)
                 {
-                    const std::chrono::steady_clock::time_point at = now();
+                    const std::chrono::steady_clock::time_point at = steady_time(clock_);
                     const std::chrono::steady_clock::time_point next =
                         next_pass_at(at, period(), held_.earliest(), pending_.earliest_deadline());
                     next_pass_.store(next.time_since_epoch().count(), std::memory_order_release);
@@ -179,17 +171,17 @@ namespace SushiRuntime
             }
         }
 
-        void ClusterMonitor::run_pass(Internal::Graph::OffloadSink& sink)
+        void ClusterMonitor::run_pass()
         {
             ping_workers();
 
-            const std::chrono::steady_clock::time_point at = now();
+            const std::chrono::steady_clock::time_point at = steady_time(clock_);
             const MonitorActions actions = plan_pass(state_, gather(at), at);
 
             close_peers(actions);
-            resubmit_reaped(actions, sink);
+            resubmit_reaped(actions);
             log_reaped_tasks(actions);
-            release_expired_holds(at, sink);
+            release_expired_holds(at);
         }
 
         MonitorFindings ClusterMonitor::gather(std::chrono::steady_clock::time_point at)
@@ -201,8 +193,8 @@ namespace SushiRuntime
             findings.silent = peers_;
 
             peers_.clear();
-            directory_.take_handshake_overdue(at, options_.handshake_timeout, peers_);
-            findings.handshake_overdue = peers_;
+            directory_.take_unregistered(at, options_.registration_timeout, peers_);
+            findings.unregistered = peers_;
 
             OverdueLimits limits;
             limits.task_deadline =
@@ -221,14 +213,11 @@ namespace SushiRuntime
             peers_.clear();
             directory_.list_workers(peers_);
 
+            // A PING that is not queued costs one sample; liveness counts every frame.
             Wire::PingMessage ping;
-            ping.token = clock_.now_ns() / 1000;
+            ping.token = make_ping_token(clock_);
             for (const PeerID peer : peers_)
-            {
-                // A PING that is not queued costs one sample; liveness counts every frame.
-                Detail::log_unsent_frame("PING", peer,
-                                         send_message(transport_, peer, ping, payload_));
-            }
+                send_control(transport_, peer, ping);
         }
 
         void ClusterMonitor::close_peers(const MonitorActions& actions)
@@ -239,13 +228,13 @@ namespace SushiRuntime
             for (const PeerID peer : actions.goodbye_and_close)
             {
                 // close_peer() gives a queued control frame time to leave, so the worker reads why.
-                Detail::log_unsent_frame("GOODBYE", peer,
-                                         send_message(transport_, peer, goodbye, payload_));
+                send_control(transport_, peer, goodbye);
                 transport_.close_peer(peer);
             }
 
             for (const PeerID peer : actions.goodbye_and_close)
-                SR_LOG_WARN(K_CLUSTER_MONITOR_LOG_CATEGORY, "worker {} sent no frame for more than {} ms; its connection is "
+                SR_LOG_WARN(K_CLUSTER_MONITOR_LOG_CATEGORY,
+                            "worker {} sent no frame for more than {} ms; its connection is "
                             "closed and its tasks return to the scheduler",
                             peer.value, liveness_timeout().count());
 
@@ -253,12 +242,12 @@ namespace SushiRuntime
                 transport_.close_peer(peer);
 
             for (const PeerID peer : actions.close)
-                SR_LOG_WARN(K_CLUSTER_MONITOR_LOG_CATEGORY, "peer {} sent no valid handshake in {} ms; closed", peer.value,
-                            options_.handshake_timeout.count());
+                SR_LOG_WARN(K_CLUSTER_MONITOR_LOG_CATEGORY,
+                            "peer {} did not register in {} ms; closed", peer.value,
+                            options_.registration_timeout.count());
         }
 
-        void ClusterMonitor::resubmit_reaped(const MonitorActions& actions,
-                                             Internal::Graph::OffloadSink& sink)
+        void ClusterMonitor::resubmit_reaped(const MonitorActions& actions)
         {
             if (tasks_.empty())
                 return;
@@ -269,33 +258,18 @@ namespace SushiRuntime
                                              std::memory_order_relaxed);
             reaped_lost_result_.fetch_add(actions.reaped.lost_result, std::memory_order_relaxed);
 
-            const std::size_t taken = tasks_.size();
-            redispatched_.fetch_add(taken, std::memory_order_relaxed);
-            const std::size_t resubmitted = resubmit_tasks(
-                SushiRuntime::span<PendingTask>(tasks_.data(), tasks_.size()), buffers_,
-                exchange_, directory_, sink);
-            redispatched_.fetch_sub(taken - resubmitted, std::memory_order_relaxed);
+            returned_.resubmit(SushiRuntime::span<PendingTask>(tasks_.data(), tasks_.size()));
             tasks_.clear();
-
-            if (!actions.reoffer_held)
-                return;
-
-            // The reaped tasks freed slots, which a node held for a busy worker may take.
-            nodes_.clear();
-            held_.take_all(nodes_);
-            reoffer_nodes(nodes_, held_, sink);
-            nodes_.clear();
         }
 
-        void ClusterMonitor::release_expired_holds(std::chrono::steady_clock::time_point at,
-                                                   Internal::Graph::OffloadSink& sink)
+        void ClusterMonitor::release_expired_holds(std::chrono::steady_clock::time_point at)
         {
             nodes_.clear();
             held_.take_expired(at, nodes_);
             if (nodes_.empty())
                 return;
 
-            const std::size_t reoffered = reoffer_nodes(nodes_, held_, sink);
+            const std::size_t reoffered = returned_.offer(nodes_);
             nodes_.clear();
             SR_LOG_DEBUG(K_CLUSTER_MONITOR_LOG_CATEGORY,
                          "{} held nodes waited out their rule's bound and are offered again",
@@ -305,11 +279,11 @@ namespace SushiRuntime
         void ClusterMonitor::log_reaped_tasks(const MonitorActions& actions) const
         {
             for (const ReapWarning& warning : actions.warnings)
-                SR_LOG_WARN(K_CLUSTER_MONITOR_LOG_CATEGORY, "task {} taken back from worker {}: {}; it is resubmitted to the "
+                SR_LOG_WARN(K_CLUSTER_MONITOR_LOG_CATEGORY,
+                            "task {} taken back from worker {}: {}; it is resubmitted to the "
                             "scheduler",
                             warning.task_id, warning.worker.value,
                             reap_cause_words(warning.cause));
         }
-
     } // namespace Distributed
 } // namespace SushiRuntime

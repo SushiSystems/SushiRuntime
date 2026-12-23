@@ -6,7 +6,12 @@
 sushiruntime_add_module_tests(
     MODULE wire
     SOURCES
+        test_departure_words.cpp
+        test_frame_router.cpp
+        test_handshake_messages.cpp
         test_message_router.cpp
         test_wire_codec.cpp
         test_wire_frame.cpp
-        test_wire_messages.cpp)
+        test_wire_messages.cpp
+        test_worker_device_profile.cpp
+        test_worker_registration.cpp)

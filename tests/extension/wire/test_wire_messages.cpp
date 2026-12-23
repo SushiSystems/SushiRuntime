@@ -28,7 +28,6 @@
  * @author Mustafa Garip
  */
 
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -38,8 +37,6 @@
 
 #include <gtest/gtest.h>
 
-#include <SushiRuntime/machine/device_kind.hpp>
-#include <SushiRuntime/machine/operating_system.hpp>
 #include <SushiRuntime/wire/wire_codec.hpp>
 #include <SushiRuntime/wire/wire_frame.hpp>
 #include <SushiRuntime/wire/wire_messages.hpp>
@@ -80,15 +77,6 @@ namespace
         return Bytes(bytes.begin(), bytes.begin() + static_cast<std::ptrdiff_t>(count));
     }
 
-    /** @brief Returns 32 bytes that count up from first. */
-    std::array<std::byte, 32> counting_from(unsigned first)
-    {
-        std::array<std::byte, 32> bytes{};
-        for (std::size_t index = 0; index < bytes.size(); ++index)
-            bytes[index] = static_cast<std::byte>(first + index);
-        return bytes;
-    }
-
     /** @brief Decodes a payload as Message and returns only the outcome. */
     template <typename Message>
     DecodeResult decode_as(SushiRuntime::span<const std::byte> payload)
@@ -114,97 +102,12 @@ namespace
         return decoded;
     }
 
-    /** @brief Returns the key of the HELLO's device: CUDA, a UUID of bytes A0..AF, ordinal 3. */
-    DeviceKey golden_device_key()
-    {
-        DeviceKey key;
-        key.backend = DeviceBackend::CUDA;
-        key.id_kind = HardwareIDKind::UUID;
-        for (std::size_t index = 0; index < key.hardware_id.size(); ++index)
-            key.hardware_id[index] = static_cast<std::uint8_t>(0xA0 + index);
-        key.ordinal = 3;
-        return key;
-    }
-
-    /** @brief Returns the profile of the HELLO's device: 256 bytes, 16 reserved, 2 B/s, 1 op/s, one kind, 4 W. */
-    HelloDeviceProfile golden_device_profile()
-    {
-        HelloDeviceProfile profile;
-        profile.capacity_bytes = 0x100;
-        profile.reserve_bytes = 0x10;
-        profile.memory_bandwidth = 2.0;
-        profile.base_throughput = 1.0;
-        profile.throughputs = {HelloThroughput{0x11223344u, 0.5}};
-        profile.power_watts = 4.0;
-        return profile;
-    }
-
-    /**
-     * @brief Returns the HELLO payload: nonce 00..1F, "b1", "node", Linux, one GPU "gpu0" of
-     *        8 GiB with golden_device_key() and golden_device_profile(), one label rack=r4.
-     */
-    Bytes golden_hello()
-    {
-        return bytes_of({
-            0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D,
-            0x0E, 0x0F, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1A, 0x1B,
-            0x1C, 0x1D, 0x1E, 0x1F,
-            0x02, 0x00, 0x62, 0x31,
-            0x04, 0x00, 0x6E, 0x6F, 0x64, 0x65,
-            0x01,
-            0x01, 0x00, 0x00, 0x00,
-            0x01, 0x04, 0x00, 0x67, 0x70, 0x75, 0x30,
-            0x00, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00,
-            0x02, 0x01,
-            0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5, 0xA6, 0xA7, 0xA8, 0xA9, 0xAA, 0xAB, 0xAC, 0xAD, 0xAE, 0xAF,
-            0x03, 0x00, 0x00, 0x00,
-            0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-            0x10, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x40,
-            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xF0, 0x3F,
-            0x01, 0x00, 0x00, 0x00,
-            0x44, 0x33, 0x22, 0x11, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xE0, 0x3F,
-            0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x10, 0x40,
-            0x01, 0x00, 0x00, 0x00,
-            0x04, 0x00, 0x72, 0x61, 0x63, 0x6B,
-            0x02, 0x00, 0x72, 0x34,
-        });
-    }
-
-    /** @brief Returns the CHALLENGE payload: nonce 20..3F, proof 40..5F, a session id. */
-    Bytes golden_challenge()
-    {
-        return bytes_of({
-            0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x29, 0x2A, 0x2B, 0x2C, 0x2D,
-            0x2E, 0x2F, 0x30, 0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37, 0x38, 0x39, 0x3A, 0x3B,
-            0x3C, 0x3D, 0x3E, 0x3F,
-            0x40, 0x41, 0x42, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48, 0x49, 0x4A, 0x4B, 0x4C, 0x4D,
-            0x4E, 0x4F, 0x50, 0x51, 0x52, 0x53, 0x54, 0x55, 0x56, 0x57, 0x58, 0x59, 0x5A, 0x5B,
-            0x5C, 0x5D, 0x5E, 0x5F,
-            0x08, 0x07, 0x06, 0x05, 0x04, 0x03, 0x02, 0x01,
-        });
-    }
-
-    /** @brief Returns the PROOF payload: proof 60..7F, two operations, 1024 jobs, 4 GiB. */
-    Bytes golden_proof()
-    {
-        return bytes_of({
-            0x60, 0x61, 0x62, 0x63, 0x64, 0x65, 0x66, 0x67, 0x68, 0x69, 0x6A, 0x6B, 0x6C, 0x6D,
-            0x6E, 0x6F, 0x70, 0x71, 0x72, 0x73, 0x74, 0x75, 0x76, 0x77, 0x78, 0x79, 0x7A, 0x7B,
-            0x7C, 0x7D, 0x7E, 0x7F,
-            0x02, 0x00, 0x00, 0x00,
-            0x44, 0x33, 0x22, 0x11,
-            0xDD, 0xCC, 0xBB, 0xAA,
-            0x00, 0x04, 0x00, 0x00,
-            0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00,
-        });
-    }
-
-    /** @brief Returns the WELCOME payload: worker 7, 5000 ms, 1000 ms, 256 KiB. */
+    /** @brief Returns the WELCOME payload: worker 7, a session id, 5000 ms, 1000 ms, 256 KiB. */
     Bytes golden_welcome()
     {
         return bytes_of({
             0x07, 0x00, 0x00, 0x00,
+            0x08, 0x07, 0x06, 0x05, 0x04, 0x03, 0x02, 0x01,
             0x88, 0x13, 0x00, 0x00,
             0xE8, 0x03, 0x00, 0x00,
             0x00, 0x00, 0x04, 0x00,
@@ -385,13 +288,10 @@ namespace
         DecodeFunction decode;
     };
 
-    /** @brief Returns the golden payload of every message type. */
+    /** @brief Returns the golden payload of every message of wire_messages.hpp. */
     std::vector<GoldenCase> golden_cases()
     {
         return {
-            { MessageType::Hello, golden_hello(), &decode_as<HelloMessage> },
-            { MessageType::Challenge, golden_challenge(), &decode_as<ChallengeMessage> },
-            { MessageType::Proof, golden_proof(), &decode_as<ProofMessage> },
             { MessageType::Welcome, golden_welcome(), &decode_as<WelcomeMessage> },
             { MessageType::Reject, golden_reject(), &decode_as<RejectMessage> },
             { MessageType::Goodbye, golden_goodbye(), &decode_as<GoodbyeMessage> },
@@ -415,7 +315,7 @@ namespace
     /** @brief Decodes a frame header after one of its bytes is replaced. */
     FrameStatus header_status_with_byte(std::size_t offset, unsigned value, FrameHeader& out)
     {
-        Bytes header = bytes_of({ 0x53, 0x52, 0x44, 0x50, 0x06, 0x00, 0x0E, 0x00, 0x08, 0x00,
+        Bytes header = bytes_of({ 0x53, 0x52, 0x44, 0x50, 0x07, 0x00, 0x0E, 0x00, 0x08, 0x00,
                                   0x00, 0x00 });
         header[offset] = static_cast<std::byte>(value);
         return decode_frame_header(view_of(header), out);
@@ -431,112 +331,12 @@ namespace
 }
 
 
-/** @brief Tests the HELLO bytes. */
-TEST(Small_WireFormat, GoldenBytes_Hello)
-{
-    HelloMessage message;
-    message.worker_nonce = counting_from(0x00);
-    message.build_id = "b1";
-    message.node_name = "node";
-    message.operating_system = OperatingSystem::Linux;
-    message.devices = { HelloDevice{ DeviceKind::GPU, "gpu0", 0x0000000200000000ull, golden_device_key(),
-                                     golden_device_profile() } };
-    message.labels = { HelloLabel{ "rack", "r4" } };
-
-    const Bytes golden = golden_hello();
-    const HelloMessage decoded = expect_golden(message, golden);
-    EXPECT_EQ(decoded.worker_nonce, message.worker_nonce);
-    EXPECT_EQ(decoded.build_id, "b1");
-    EXPECT_EQ(decoded.node_name, "node");
-    EXPECT_EQ(decoded.operating_system, OperatingSystem::Linux);
-    ASSERT_EQ(decoded.devices.size(), 1u);
-    EXPECT_EQ(decoded.devices[0].kind, DeviceKind::GPU);
-    EXPECT_EQ(decoded.devices[0].name, "gpu0");
-    EXPECT_EQ(decoded.devices[0].memory_bytes, 0x0000000200000000ull);
-    EXPECT_EQ(decoded.devices[0].key, golden_device_key());
-    EXPECT_EQ(decoded.devices[0].profile.capacity_bytes, 0x100u);
-    EXPECT_EQ(decoded.devices[0].profile.reserve_bytes, 0x10u);
-    EXPECT_EQ(decoded.devices[0].profile.memory_bandwidth, 2.0);
-    EXPECT_EQ(decoded.devices[0].profile.base_throughput, 1.0);
-    EXPECT_EQ(decoded.devices[0].profile.throughputs, golden_device_profile().throughputs);
-    EXPECT_EQ(decoded.devices[0].profile.power_watts, std::optional<double>(4.0));
-    ASSERT_EQ(decoded.labels.size(), 1u);
-    EXPECT_EQ(decoded.labels[0].key, "rack");
-    EXPECT_EQ(decoded.labels[0].value, "r4");
-}
-
-/** @brief Tests that a HELLO with two devices and two labels keeps every field and its order. */
-TEST(Small_WireFormat, HelloWithTwoDevicesAndTwoLabelsDecodes)
-{
-    HelloMessage message;
-    message.worker_nonce = counting_from(0x00);
-    message.build_id = "b1";
-    message.node_name = "node";
-    message.operating_system = OperatingSystem::Windows;
-    message.devices = { HelloDevice{ DeviceKind::CPU, "cpu0", 0x100000000ull, DeviceKey{}, {} },
-                        HelloDevice{ DeviceKind::Accelerator, "", 0, DeviceKey{}, {} } };
-    message.labels = { HelloLabel{ "role", "trainer" }, HelloLabel{ "gpu", "" } };
-
-    Bytes encoded;
-    ASSERT_EQ(message.encode(encoded), CodecStatus::Ok);
-
-    HelloMessage decoded;
-    const DecodeResult result = HelloMessage::decode(view_of(encoded), decoded);
-    ASSERT_TRUE(result.ok()) << "offset " << result.offset;
-    EXPECT_EQ(decoded.operating_system, OperatingSystem::Windows);
-    ASSERT_EQ(decoded.devices.size(), 2u);
-    EXPECT_EQ(decoded.devices[0].kind, DeviceKind::CPU);
-    EXPECT_EQ(decoded.devices[0].name, "cpu0");
-    EXPECT_EQ(decoded.devices[0].memory_bytes, 0x100000000ull);
-    EXPECT_EQ(decoded.devices[1].kind, DeviceKind::Accelerator);
-    EXPECT_TRUE(decoded.devices[1].name.empty());
-    EXPECT_EQ(decoded.devices[1].memory_bytes, 0u);
-    ASSERT_EQ(decoded.labels.size(), 2u);
-    EXPECT_EQ(decoded.labels[0].key, "role");
-    EXPECT_EQ(decoded.labels[0].value, "trainer");
-    EXPECT_EQ(decoded.labels[1].key, "gpu");
-    EXPECT_TRUE(decoded.labels[1].value.empty());
-}
-
-/** @brief Tests the CHALLENGE bytes. */
-TEST(Small_WireFormat, GoldenBytes_Challenge)
-{
-    ChallengeMessage message;
-    message.master_nonce = counting_from(0x20);
-    message.master_proof = counting_from(0x40);
-    message.session_id = 0x0102030405060708ull;
-
-    const Bytes golden = golden_challenge();
-    const ChallengeMessage decoded = expect_golden(message, golden);
-    EXPECT_EQ(decoded.master_nonce, message.master_nonce);
-    EXPECT_EQ(decoded.master_proof, message.master_proof);
-    EXPECT_EQ(decoded.session_id, 0x0102030405060708ull);
-}
-
-/** @brief Tests the PROOF bytes. */
-TEST(Small_WireFormat, GoldenBytes_Proof)
-{
-    ProofMessage message;
-    message.worker_proof = counting_from(0x60);
-    message.ops = { OperationID(0x11223344u), OperationID(0xAABBCCDDu) };
-    message.max_jobs = 1024;
-    message.cache_budget = 0x0000000100000000ull;
-
-    const Bytes golden = golden_proof();
-    const ProofMessage decoded = expect_golden(message, golden);
-    EXPECT_EQ(decoded.worker_proof, message.worker_proof);
-    ASSERT_EQ(decoded.ops.size(), 2u);
-    EXPECT_EQ(decoded.ops[0].value, 0x11223344u);
-    EXPECT_EQ(decoded.ops[1].value, 0xAABBCCDDu);
-    EXPECT_EQ(decoded.max_jobs, 1024u);
-    EXPECT_EQ(decoded.cache_budget, 0x0000000100000000ull);
-}
-
 /** @brief Tests the WELCOME bytes. */
 TEST(Small_WireFormat, GoldenBytes_Welcome)
 {
     WelcomeMessage message;
     message.worker_id = 7;
+    message.session_id = 0x0102030405060708ull;
     message.liveness_timeout_ms = 5000;
     message.ping_interval_ms = 1000;
     message.chunk_bytes = 256u * 1024u;
@@ -544,6 +344,7 @@ TEST(Small_WireFormat, GoldenBytes_Welcome)
     const Bytes golden = golden_welcome();
     const WelcomeMessage decoded = expect_golden(message, golden);
     EXPECT_EQ(decoded.worker_id, 7u);
+    EXPECT_EQ(decoded.session_id, 0x0102030405060708ull);
     EXPECT_EQ(decoded.liveness_timeout_ms, 5000u);
     EXPECT_EQ(decoded.ping_interval_ms, 1000u);
     EXPECT_EQ(decoded.chunk_bytes, 256u * 1024u);
@@ -761,10 +562,10 @@ TEST(Small_WireFormat, ATaskDispatchWithNoRangeRunsWhole)
 }
 
 /**
- * @brief Tests the whole TASK_DISPATCH frame at version 6: the header, then a payload that names
+ * @brief Tests the whole TASK_DISPATCH frame at version 7: the header, then a payload that names
  *        its first input by a GlobalHandle of two little-endian words.
  */
-TEST(Small_WireFormat, TaskDispatchFrameAtVersionSixCarriesTheGlobalHandle)
+TEST(Small_WireFormat, TaskDispatchFrameAtVersionSevenCarriesTheGlobalHandle)
 {
     TaskDispatchMessage message;
     message.task_id = 42;
@@ -779,7 +580,7 @@ TEST(Small_WireFormat, TaskDispatchFrameAtVersionSixCarriesTheGlobalHandle)
     message.part_last = 12;
     message.part_outputs = { PartOutput{ 2, ByteRuns{ 16, 32, 64, 2 } } };
 
-    Bytes expected = bytes_of({ 0x53, 0x52, 0x44, 0x50, 0x06, 0x00, 0x07, 0x00, 0xBB, 0x00,
+    Bytes expected = bytes_of({ 0x53, 0x52, 0x44, 0x50, 0x07, 0x00, 0x07, 0x00, 0xBB, 0x00,
                                 0x00, 0x00 });
     const Bytes payload = golden_task_dispatch();
     expected.insert(expected.end(), payload.begin(), payload.end());
@@ -790,7 +591,7 @@ TEST(Small_WireFormat, TaskDispatchFrameAtVersionSixCarriesTheGlobalHandle)
 
     FrameHeader header;
     ASSERT_EQ(decode_frame_header(view_of(frame), header), FrameStatus::Ok);
-    EXPECT_EQ(header.version, 6u);
+    EXPECT_EQ(header.version, 7u);
     EXPECT_EQ(header.payload_length, payload.size());
 
     TaskDispatchMessage decoded;
@@ -1066,12 +867,6 @@ namespace
         return info.param.meaning;
     }
 
-    /** @brief Holds the offset of the operating system of a HELLO: nonce, "b1" and "node". */
-    constexpr std::size_t K_HELLO_OS_OFFSET = 32 + 4 + 6;
-
-    /** @brief Holds the offset of the device kind: behind the operating system and a 4-byte count. */
-    constexpr std::size_t K_HELLO_DEVICE_KIND_OFFSET = K_HELLO_OS_OFFSET + 1 + 4;
-
     const EnumRow K_ENUM_ROWS[] = {
         {"RejectReasonZero",
          [] { return decode_with_byte<RejectMessage>(golden_reject(), 0, 0); }, 0},
@@ -1089,14 +884,6 @@ namespace
          [] { return decode_with_byte<BufferChunkMessage>(golden_buffer_chunk(), 0, 3); }, 0},
         {"AbortReasonThree",
          [] { return decode_with_byte<BufferAbortMessage>(golden_buffer_abort(), 28, 3); }, 28},
-        {"HelloOperatingSystemThree",
-         [] { return decode_with_byte<HelloMessage>(golden_hello(), K_HELLO_OS_OFFSET, 3); },
-         K_HELLO_OS_OFFSET},
-        {"HelloDeviceKindFour",
-         [] {
-             return decode_with_byte<HelloMessage>(golden_hello(), K_HELLO_DEVICE_KIND_OFFSET, 4);
-         },
-         K_HELLO_DEVICE_KIND_OFFSET},
     };
 } // namespace
 
@@ -1137,7 +924,7 @@ namespace
     const HeaderByteRow K_HEADER_BYTE_ROWS[] = {
         {"MagicChanged", 0, 0x54, FrameStatus::BadMagic},
         {"TypeZero", 6, 0x00, FrameStatus::UnknownType},
-        {"TypeSeventeen", 6, 0x11, FrameStatus::UnknownType},
+        {"TypeEighteen", 6, 0x12, FrameStatus::UnknownType},
         {"FlagsTwo", 7, 0x02, FrameStatus::ReservedFlags},
         {"LastChunkFlagOnAPing", 7, 0x01, FrameStatus::ReservedFlags},
     };
@@ -1163,7 +950,7 @@ INSTANTIATE_TEST_SUITE_P(Rows, Small_WireHeaderRange, ::testing::ValuesIn(K_HEAD
 /** @brief Tests that a payload of exactly the frame limit passes the header check. */
 TEST(Small_WireFormat, APayloadOfExactlyTheFrameLimitIsAccepted)
 {
-    const Bytes largest = bytes_of({ 0x53, 0x52, 0x44, 0x50, 0x06, 0x00, 0x0B, 0x00, 0x00,
+    const Bytes largest = bytes_of({ 0x53, 0x52, 0x44, 0x50, 0x07, 0x00, 0x0B, 0x00, 0x00,
                                      0x00, 0x10, 0x00 });
     FrameHeader header;
 
@@ -1173,7 +960,7 @@ TEST(Small_WireFormat, APayloadOfExactlyTheFrameLimitIsAccepted)
 /** @brief Tests that a payload one byte over the frame limit is refused. */
 TEST(Small_WireFormat, APayloadOneByteOverTheFrameLimitIsTooLong)
 {
-    const Bytes too_long = bytes_of({ 0x53, 0x52, 0x44, 0x50, 0x06, 0x00, 0x0B, 0x00, 0x01,
+    const Bytes too_long = bytes_of({ 0x53, 0x52, 0x44, 0x50, 0x07, 0x00, 0x0B, 0x00, 0x01,
                                       0x00, 0x10, 0x00 });
     FrameHeader header;
 
@@ -1203,61 +990,10 @@ namespace
         return info.param.meaning;
     }
 
-    /** @brief Holds the offset of the counts of a HELLO: nonce, "b1", "node" and the system. */
-    constexpr std::size_t K_HELLO_COUNTS_OFFSET = 32 + 4 + 6 + 1;
-
     /** @brief Holds the offset of the inputs of the golden dispatch, behind its fixed fields. */
     constexpr std::size_t K_DISPATCH_INPUTS_OFFSET = 35;
 
-    /** @brief Returns a proof payload whose operation count is followed by twelve zero bytes. */
-    Bytes proof_with_count(const Bytes& count)
-    {
-        Bytes proof = prefix_of(golden_proof(), K_PROOF_BYTES);
-        proof.insert(proof.end(), count.begin(), count.end());
-        proof.insert(proof.end(), 12, std::byte{ 0 });
-        return proof;
-    }
-
-    /** @brief Decodes a proof payload and reports the outcome for its operation list. */
-    ListOutcome decode_proof(const Bytes& payload)
-    {
-        ProofMessage message;
-        const DecodeResult result = ProofMessage::decode(view_of(payload), message);
-        return ListOutcome{ result, message.ops.capacity() };
-    }
-
-    /** @brief Returns a HELLO payload with the given bytes behind the fixed fields. */
-    Bytes hello_with_tail(const Bytes& tail)
-    {
-        Bytes hello = prefix_of(golden_hello(), K_HELLO_COUNTS_OFFSET);
-        hello.insert(hello.end(), tail.begin(), tail.end());
-        return hello;
-    }
-
-    /** @brief Decodes a HELLO payload and reports the outcome for the list the test names. */
-    ListOutcome decode_hello_devices(const Bytes& payload)
-    {
-        HelloMessage message;
-        const DecodeResult result = HelloMessage::decode(view_of(payload), message);
-        return ListOutcome{ result, message.devices.capacity() };
-    }
-
-    /** @brief Decodes a HELLO payload and reports the outcome for its label list. */
-    ListOutcome decode_hello_labels(const Bytes& payload)
-    {
-        HelloMessage message;
-        const DecodeResult result = HelloMessage::decode(view_of(payload), message);
-        return ListOutcome{ result, message.labels.capacity() };
-    }
-
     const ListCountRow K_LIST_COUNT_ROWS[] = {
-        {"ProofCountAboveEverything",
-         [] { return decode_proof(proof_with_count(bytes_of({ 0xFF, 0xFF, 0xFF, 0xFF }))); },
-         K_PROOF_BYTES},
-        // Twelve bytes hold three operations, so a count of four is one too many.
-        {"ProofCountOneTooMany",
-         [] { return decode_proof(proof_with_count(bytes_of({ 0x04, 0x00, 0x00, 0x00 }))); },
-         K_PROOF_BYTES},
         // 0x0CCCCCCD handles of 20 bytes each come to 2^32 + 4 bytes, past a 32-bit product.
         {"DispatchCountPastA32BitProduct",
          [] {
@@ -1271,29 +1007,6 @@ namespace
              return ListOutcome{ result, message.inputs.capacity() };
          },
          K_DISPATCH_INPUTS_OFFSET},
-        {"HelloDeviceCountAboveEverything",
-         [] {
-             Bytes tail = bytes_of({ 0xFF, 0xFF, 0xFF, 0xFF });
-             tail.insert(tail.end(), 11, std::byte{ 0 });
-             return decode_hello_devices(hello_with_tail(tail));
-         },
-         K_HELLO_COUNTS_OFFSET},
-        // Twenty-one bytes hold one device of at least 11 bytes, so a count of two is too many.
-        {"HelloDeviceCountOneTooMany",
-         [] {
-             Bytes tail = bytes_of({ 0x02, 0x00, 0x00, 0x00 });
-             tail.insert(tail.end(), 21, std::byte{ 0 });
-             return decode_hello_devices(hello_with_tail(tail));
-         },
-         K_HELLO_COUNTS_OFFSET},
-        // No devices, then a label count of 0x40000000 with eight bytes behind it.
-        {"HelloLabelCountPastA32BitProduct",
-         [] {
-             Bytes tail = bytes_of({ 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x40 });
-             tail.insert(tail.end(), 8, std::byte{ 0 });
-             return decode_hello_labels(hello_with_tail(tail));
-         },
-         K_HELLO_COUNTS_OFFSET + 4},
         {"TaskResultCountOfAThousand",
          [] {
              Bytes payload;
@@ -1364,17 +1077,11 @@ namespace
              message.text = K_LONG_TEXT;
              return append_frame(message, 0, out);
          }},
-        {"HelloDeviceName",
+        {"RejectText",
          [](Bytes& out) {
-             HelloMessage message;
-             message.devices = { HelloDevice{ DeviceKind::GPU, K_LONG_TEXT, 0, DeviceKey{}, {} } };
-             return message.encode(out);
-         }},
-        {"HelloLabelKey",
-         [](Bytes& out) {
-             HelloMessage message;
-             message.labels = { HelloLabel{ K_LONG_TEXT, "v" } };
-             return message.encode(out);
+             RejectMessage message;
+             message.text = K_LONG_TEXT;
+             return append_frame(message, 0, out);
          }},
     };
 } // namespace

@@ -293,6 +293,12 @@ namespace SushiRuntime
                 [[nodiscard]] Internal::Graph::OffloadCoordinator* offload() const noexcept;
 
                 /**
+                 * @brief Returns whether install_offload() takes a coordinator; a host context's
+                 *        engine hands no node to one.
+                 */
+                [[nodiscard]] bool runs_offload() const noexcept;
+
+                /**
                  * @brief Returns the sink an offload coordinator hands its nodes back to.
                  *
                  * A context whose engine runs no offload returns a sink that refuses every node.

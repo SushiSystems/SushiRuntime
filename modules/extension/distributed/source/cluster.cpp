@@ -30,6 +30,7 @@
 
 #include <SushiRuntime/distributed/cluster.hpp>
 
+#include <array>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -47,13 +48,15 @@
 #include <SushiRuntime/log/logger.hpp>
 #include <SushiRuntime/distributed/distributed_log_category.hpp>
 #include <SushiRuntime/memory/usm_allocator.hpp>
+#include <SushiRuntime/memory/usm_host_access.hpp>
 #include <SushiRuntime/task/offload_coordinator.hpp>
+#include <SushiRuntime/task/usm_placement_memory.hpp>
 #include <SushiRuntime/execution/execution_engine.hpp>
 #include <SushiRuntime/execution/runtime_context.hpp>
 #include <SushiRuntime/partition_session/partition_sessions.hpp>
 #include <SushiRuntime/api/runtime/runtime.hpp>
 #include <SushiRuntime/context_access/context_access.hpp>
-#include <SushiRuntime/link_security/handshake.hpp>
+#include <SushiRuntime/link_security/random_octets.hpp>
 #include <SushiRuntime/buffer_exchange/shared_buffers.hpp>
 
 #include "distributed_coordinator.hpp"
@@ -87,15 +90,16 @@ namespace SushiRuntime
                 context.install_offload(nullptr);
             }
 
-            /** @brief Logs why a call is refused and returns the reason as InvalidState. */
-            ErrorWrapper<Error> refusal(std::string message)
+            /** @brief Logs why a call is refused and returns the reason under a code. */
+            ErrorWrapper<Error> refusal(std::string message,
+                                        ErrorCode code = ErrorCode::InvalidState)
             {
                 SR_LOG_ERROR(K_DISTRIBUTED_LOG_CATEGORY, "{}", message);
-                return make_error(Error{ErrorCode::InvalidState, std::move(message)});
+                return make_error(Error{code, std::move(message)});
             }
 
             /**
-             * @brief Refuses a liveness or handshake timeout a monitor pass would already
+             * @brief Refuses a liveness or registration timeout a monitor pass would already
              *        count as expired.
              * @param call The public call the value came through, for the message.
              * @param option The option's name, for the message.
@@ -115,22 +119,17 @@ namespace SushiRuntime
              * @brief Refuses options a master cannot be attached with.
              * @return Nothing, or InvalidState naming the option and the value that is allowed.
              */
-            Result<void> check_options(const Transport& transport, const ClusterOptions& options)
+            Result<void> check_options(const ClusterOptions& options)
             {
                 Result<void> checked = check_timeout(
                     "Cluster::attach", "ClusterOptions::liveness_timeout",
                     options.liveness_timeout);
                 if (!checked)
                     return checked;
-                checked = check_timeout("Cluster::attach", "ClusterOptions::handshake_timeout",
-                                        options.handshake_timeout);
+                checked = check_timeout("Cluster::attach", "ClusterOptions::registration_timeout",
+                                        options.registration_timeout);
                 if (!checked)
                     return checked;
-                if (options.secret.empty() && transport.exposure() == TransportExposure::Network)
-                    return refusal(
-                        "Cluster::attach: the transport can be reached from other machines "
-                        "and ClusterOptions::secret is empty; load one with "
-                        "SharedSecret::from_file(), or bind the master to a loopback address.");
                 if (options.chunk_bytes < K_MINIMUM_CHUNK_BYTES ||
                     options.chunk_bytes > K_MAXIMUM_CHUNK_BYTES)
                     return refusal(SushiLog::format_text(
@@ -143,32 +142,39 @@ namespace SushiRuntime
             /** @brief Returns the session identifier of one master, drawn at random. */
             Result<std::uint64_t> draw_session_id()
             {
-                const Result<HandshakeNonce> nonce = make_nonce();
-                if (!nonce)
-                    return make_error(nonce.error());
+                std::array<std::uint8_t, sizeof(std::uint64_t)> octets{};
+                const Result<void> drawn = draw_random_octets({octets.data(), octets.size()});
+                if (!drawn)
+                    return make_error(drawn.error());
 
                 std::uint64_t session = 0;
-                for (std::size_t index = 0; index < sizeof(session); ++index)
-                    session |= static_cast<std::uint64_t>(nonce->bytes[index]) << (8 * index);
+                for (std::size_t index = 0; index < octets.size(); ++index)
+                    session |= std::uint64_t{octets[index]} << (8 * index);
                 return session;
             }
         } // namespace
 
         /**
-         * @brief Holds one master: its shared buffers, its coordinator and where it is installed.
+         * @brief Holds one master: what reads and writes its runtime's memory, its shared buffers,
+         *        its coordinator and where it is installed.
          * @see modules/extension/distributed/README.md
          */
         struct Cluster::State
         {
             class Attachment;
 
-            /** @brief Builds the shared buffers, then the coordinator that reads them. */
-            State(const HandleResolver& resolver, std::size_t device_count,
+            /**
+             * @brief Builds the ports over a runtime's memory, then the master that works on them.
+             */
+            State(Internal::Execution::RuntimeContext& runtime,
                   std::shared_ptr<Transport> transport, ClusterOptions options,
                   std::uint64_t session_id, NodeFacts master)
-                : buffers(resolver, device_count),
-                  coordinator(buffers, std::move(transport), std::move(options), session_id,
-                              std::move(master))
+                : access(runtime.shared_memory()),
+                  placement(runtime.memory(), runtime.handle_ports().residency_reader),
+                  buffers(runtime.handle_ports().residency_reader, access,
+                          runtime.devices().count()),
+                  coordinator(buffers, placement, std::move(transport), std::move(options),
+                              session_id, std::move(master))
             {
 
             }
@@ -178,10 +184,19 @@ namespace SushiRuntime
             State(State&&) = delete;
             State& operator=(State&&) = delete;
 
-            /** @brief Master-side buffer versions; declared first, destroyed last. */
+            /** @brief Copies the buffers' bytes; keeps the runtime's allocator alive. */
+            Internal::Memory::USMHostAccess access;
+
+            /**
+             * @brief Tells the device a node runs on; read only while a context holds the
+             *        coordinator.
+             */
+            Internal::Graph::USMPlacementMemory placement;
+
+            /** @brief Master-side buffer versions; copies through access. */
             SharedBuffers buffers;
 
-            /** @brief The master; it reads buffers until its destructor returns. */
+            /** @brief The master; it uses the members above until its destructor returns. */
             DistributedCoordinator coordinator;
 
             /** @brief The context that holds the coordinator; null once it has released it. */
@@ -234,19 +249,23 @@ namespace SushiRuntime
                       "Cluster::attach: the transport is null; pass a master-side transport "
                       "that was never started.");
 
+            if (!context.runs_offload())
+                return refusal("Cluster::attach: the runtime is a host runtime, which sends no "
+                               "node to a worker; attach to one Runtime::create() made. Nothing "
+                               "was started or installed.",
+                               ErrorCode::Unsupported);
             // The scheduler of a run in flight reads the coordinator this call would replace.
             if (has_run_in_flight(context))
                 return refusal("Cluster::attach: a run is in flight on the runtime; wait for it "
                                "to return, then attach. Nothing was stopped or installed.");
-            Result<void> checked = check_options(*transport, options);
+            Result<void> checked = check_options(options);
             if (!checked)
                 return make_error(std::move(checked.error()));
             Result<std::uint64_t> session_id = draw_session_id();
             if (!session_id)
                 return make_error(std::move(session_id.error()));
 
-            auto state = std::make_shared<State>(context.handle_ports().residency_reader, context.devices().count(),
-                                                 std::move(transport), std::move(options),
+            auto state = std::make_shared<State>(context, std::move(transport), std::move(options),
                                                  *session_id, runtime.topology());
 
             // The new master starts before the installed one is touched, so a failure costs nothing.
@@ -359,14 +378,15 @@ namespace SushiRuntime
         }
 
         void Cluster::share_handle(const char* call, GlobalHandle handle, std::size_t bytes,
-                                   Residency residency, bool is_host_accessible)
+                                   Residency residency)
         {
             if (handle.is_null())
                 return;
-            SR_VERIFY(is_host_accessible,
-                      (std::string(call) + ": the handle has " + residency_name(residency) +
-                       " residency, and the host cannot address it; allocate the handle with a "
-                       "host-accessible residency, Residency::Shared or Residency::Host.")
+            SR_VERIFY(residency != Residency::Planned,
+                      (std::string(call) +
+                       ": the handle has Planned residency, and the runtime may move its memory "
+                       "while a worker's bytes are copied; allocate the handle with "
+                       "Residency::Shared, Residency::Device or Residency::Host.")
                           .c_str());
             share(handle, bytes);
         }

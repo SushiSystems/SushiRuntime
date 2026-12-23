@@ -41,15 +41,14 @@ namespace SushiRuntime
     namespace Distributed
     {
         /**
-         * @brief Names how far the handshake of the watched connection has come.
+         * @brief Names how far the registration on the watched connection has come.
          */
         enum class LinkPhase : std::uint8_t
         {
-            Idle,       /**< No connection. */
-            HelloSent,  /**< HELLO went out; CHALLENGE is awaited. */
-            ProofSent,  /**< PROOF went out; WELCOME is awaited. */
-            Registered, /**< WELCOME arrived. */
-            Closing,    /**< The link closed a silent master and waits for the loss. */
+            Idle,        /**< No connection. */
+            Registering, /**< REGISTER went out; WELCOME is awaited. */
+            Registered,  /**< WELCOME arrived. */
+            Closing,     /**< The link closed a silent master and waits for the loss. */
         };
 
         /**
@@ -60,7 +59,7 @@ namespace SushiRuntime
             Wait,          /**< Nothing is due. */
             StopTransport, /**< Stop the transport of a link that reached a final end. */
             Heartbeat,     /**< Send HEARTBEAT. */
-            Restart,       /**< Send HELLO again with a fresh nonce. */
+            Register,      /**< Send REGISTER again. */
             CloseSilent,   /**< Close a master that sent nothing for the liveness timeout. */
         };
 
@@ -78,7 +77,7 @@ namespace SushiRuntime
             /** @brief Tells whether the thread already stopped the transport. */
             bool transport_stopped = false;
 
-            /** @brief Holds how far the handshake has come. */
+            /** @brief Holds how far the registration has come. */
             LinkPhase phase = LinkPhase::Idle;
 
             /** @brief Holds when the last frame of the watched connection arrived. */
@@ -90,8 +89,8 @@ namespace SushiRuntime
             /** @brief Holds when the next HEARTBEAT is due. */
             std::chrono::steady_clock::time_point heartbeat_at{};
 
-            /** @brief Holds when the newest HELLO went out. */
-            std::chrono::steady_clock::time_point hello_at{};
+            /** @brief Holds when the newest REGISTER went out. */
+            std::chrono::steady_clock::time_point register_at{};
 
             /** @brief Holds the time between two HEARTBEATs, and the wait for a WELCOME. */
             std::chrono::milliseconds heartbeat_interval{1000};
@@ -117,8 +116,8 @@ namespace SushiRuntime
             /** @brief Holds when the next HEARTBEAT is due after the action. */
             std::chrono::steady_clock::time_point heartbeat_at{};
 
-            /** @brief Holds when the newest HELLO went out after the action. */
-            std::chrono::steady_clock::time_point hello_at{};
+            /** @brief Holds when the newest REGISTER went out after the action. */
+            std::chrono::steady_clock::time_point register_at{};
 
             /** @brief Holds the silence that CloseSilent found. */
             std::chrono::milliseconds silence{0};
@@ -131,8 +130,8 @@ namespace SushiRuntime
          * @brief Decides what the link's thread does at @p now.
          *
          * A link that ended stops its transport once. A registered link closes a master silent
-         * for the liveness timeout, else sends a HEARTBEAT when one is due. A link in its
-         * handshake sends HELLO again when no WELCOME came within one interval.
+         * for the liveness timeout, else sends a HEARTBEAT when one is due. A link that is not
+         * registered yet sends REGISTER again when no WELCOME came within one interval.
          */
         [[nodiscard]] SUSHIRUNTIME_API LinkTick plan_link_tick(
             const LinkTickInput& input, std::chrono::steady_clock::time_point now) noexcept;

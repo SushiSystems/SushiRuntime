@@ -43,7 +43,7 @@ namespace SushiRuntime
             tick.phase = input.phase;
             tick.transport_stopped = input.transport_stopped;
             tick.heartbeat_at = input.heartbeat_at;
-            tick.hello_at = input.hello_at;
+            tick.register_at = input.register_at;
 
             if (input.ended && !input.transport_stopped)
             {
@@ -73,17 +73,16 @@ namespace SushiRuntime
                                         : input.heartbeat_at;
                 }
             }
-            else if (input.running && (input.phase == LinkPhase::HelloSent ||
-                                       input.phase == LinkPhase::ProofSent))
+            else if (input.running && input.phase == LinkPhase::Registering)
             {
-                if (now - input.hello_at >= input.heartbeat_interval)
+                if (now - input.register_at >= input.heartbeat_interval)
                 {
-                    tick.action = LinkAction::Restart;
-                    tick.hello_at = now;
+                    tick.action = LinkAction::Register;
+                    tick.register_at = now;
                 }
                 else
                 {
-                    tick.wake = input.hello_at + input.heartbeat_interval;
+                    tick.wake = input.register_at + input.heartbeat_interval;
                 }
             }
             return tick;

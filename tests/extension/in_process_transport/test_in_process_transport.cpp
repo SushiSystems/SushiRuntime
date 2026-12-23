@@ -28,7 +28,7 @@
  * @author Mustafa Garip
  */
 
-
+#include <chrono>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -43,6 +43,7 @@
 #include <SushiRuntime/transport/message_type.hpp>
 #include <SushiRuntime/transport/transport.hpp>
 
+#include "support/executor_fabric.hpp"
 #include "support/transport_contract.hpp"
 
 using namespace SushiRuntime;
@@ -53,6 +54,9 @@ namespace
 {
     /** @brief Seed of the executor the threadless endpoints of a small case share. */
     constexpr std::uint64_t K_EXECUTOR_SEED = 7;
+
+    /** @brief One reconnect_delay of the default options, in clock nanoseconds. */
+    constexpr std::uint64_t K_RECONNECT_DELAY_NS = 1'000'000;
 
     /**
      * @brief Builds in-process endpoints on one fabric.
@@ -146,4 +150,56 @@ TEST_F(Small_InProcessTransportOptions, AControlQueueOfNoFramesRefusesEverySend)
     connect(false);
 
     EXPECT_EQ(master_->send(worker_peer_, MessageType::Ping, {}), SendStatus::QueueFull);
+}
+
+/** @brief Tests that a worker whose link is cut connects on the attempt after it is restored. */
+TEST(Small_InProcessWorker, AWorkerBehindACutLinkConnectsOnceItIsRestored)
+{
+    ExecutorFabric link;
+    link.fabric().set_partitioned(0, true);
+    link.start_master();
+    link.start_worker_recording();
+    EXPECT_TRUE(link.worker_events().connected().empty());
+
+    link.fabric().set_partitioned(0, false);
+    link.advance(K_RECONNECT_DELAY_NS);
+
+    EXPECT_EQ(link.worker_events().connected().size(), 1u);
+}
+
+/** @brief Tests that a lost worker waits its delay, then opens a connection with a new id. */
+TEST(Small_InProcessWorker, ALostWorkerConnectsAgainAfterItsDelay)
+{
+    ExecutorFabric link;
+    link.start_master();
+    link.start_worker_recording();
+    const PeerID first = link.master_peer();
+
+    link.lose();
+    EXPECT_EQ(link.worker_events().losses().size(), 1u);
+    EXPECT_EQ(link.worker_events().connected().size(), 1u);
+    link.advance(K_RECONNECT_DELAY_NS);
+
+    EXPECT_EQ(link.worker_events().connected().size(), 2u);
+    EXPECT_NE(link.master_peer().value, first.value);
+}
+
+/** @brief Tests that a worker gives up at its limit and makes no attempt after it. */
+TEST(Small_InProcessWorker, AWorkerGivesUpWhenNoMasterStartsInItsTime)
+{
+    InProcessWorkerOptions options;
+    options.connect_timeout = std::chrono::milliseconds(2);
+    ExecutorFabric link(options);
+    link.start_worker_recording();
+    link.advance(K_RECONNECT_DELAY_NS);
+    EXPECT_TRUE(link.worker_events().abandoned().empty());
+
+    link.advance(K_RECONNECT_DELAY_NS);
+    link.start_master();
+    link.advance(K_RECONNECT_DELAY_NS);
+
+    ASSERT_EQ(link.worker_events().abandoned().size(), 1u);
+    EXPECT_EQ(link.worker_events().abandoned()[0],
+              "in-process worker 0 found no running master endpoint in 2 ms");
+    EXPECT_TRUE(link.worker_events().connected().empty());
 }

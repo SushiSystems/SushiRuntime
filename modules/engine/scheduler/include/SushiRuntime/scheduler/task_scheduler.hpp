@@ -214,6 +214,14 @@ namespace SushiRuntime
                 void set_drain_call(void (*call)(void* owner) noexcept, void* owner) noexcept;
 
                 /**
+                 * @brief Marks the calling task as the last of its run, which ends once the pool
+                 *        has reaped it.
+                 * @pre Every other node of the run precedes the caller.
+                 * @see modules/engine/scheduler/README.md
+                 */
+                void close_run() noexcept;
+
+                /**
                  * @brief Reports whether a task failed during the current run.
                  *
                  * Read by the completion sentinel to deliver the error to the caller
@@ -221,14 +229,6 @@ namespace SushiRuntime
                  * @return True if the current run has failed.
                  */
                 bool run_failed() const;
-
-                /**
-                 * @brief Marks the calling task as the last of its run, which ends once the pool
-                 *        has reaped it.
-                 * @pre Every other node of the run precedes the caller.
-                 * @see modules/engine/scheduler/README.md
-                 */
-                void close_run() noexcept;
 
                 /**
                  * @brief Returns the first failure recorded during the current run.
@@ -393,6 +393,13 @@ namespace SushiRuntime
                  * @see modules/engine/scheduler/README.md
                  */
                 void rerun_part(Internal::Graph::Node& node, std::size_t part) override;
+
+                /**
+                 * @brief Records an error as the run's failure, then ends the part's share as
+                 *        complete_part() does.
+                 * @param node Holds the reference the runner took when it sent the part.
+                 */
+                void fail_part(Internal::Graph::Node& node, Error error) override;
 
             private:
                 /** @brief The pieces the scheduler composes (modules/engine/scheduler/README.md). */

@@ -40,10 +40,10 @@
 #include <SushiRuntime/cluster_load/placement_decision.hpp>
 #include <SushiRuntime/machine/node_facts.hpp>
 #include <SushiRuntime/placement/placement_rule.hpp>
+#include <SushiRuntime/placement/placement_rules.hpp>
 
 #include <SushiRuntime/offload_coordination/held_nodes.hpp>
 #include <SushiRuntime/offload_coordination/offload_handles.hpp>
-#include <SushiRuntime/offload_coordination/worker_directory.hpp>
 
 namespace SushiRuntime
 {
@@ -51,11 +51,13 @@ namespace SushiRuntime
 
     namespace Distributed
     {
+        class WorkerDirectory;
+
         /**
          * @brief Decides where a node goes from its winning rule, in place of the OffloadPolicy.
          *
-         * A target device_on() finds on the master keeps the node local. Otherwise the
-         * directory picks a worker and a device the target names; an absent target follows
+         * A target device_on() finds on the master keeps the node local. Otherwise
+         * pick_by_target() takes a slot on a worker the target names; an absent target follows
          * if_absent, a wait timed from the first offer, and an unreachable one at once. Its
          * lock guards the warnings it logged; the directory and held table take their own.
          */
@@ -79,11 +81,21 @@ namespace SushiRuntime
                  */
                 [[nodiscard]] bool names_master(const PlacementRule& rule) const noexcept;
 
+                /** @brief Returns the rule of @p rules that won for a node, or null for none. */
+                [[nodiscard]] static const PlacementRule*
+                winning_rule(const Internal::Graph::Node& node,
+                             const PlacementRules* rules) noexcept;
+
+                /** @brief Returns the winning rule when it names another machine, else null. */
+                [[nodiscard]] const PlacementRule*
+                remote_rule(const Internal::Graph::Node& node,
+                            const PlacementRules* rules) const noexcept;
+
                 /**
                  * @brief Returns where a node goes under its winning rule.
                  *
                  * A worker that matches but has no room holds the node with no end, until a
-                 * slot frees. On RunOnWorker the worker's inflight count rose.
+                 * slot frees. On RunOnWorker a slot of that worker is taken.
                  * @param position The rule's position in its set, for the error of Fail.
                  */
                 [[nodiscard]] PlacementDecision decide(const PlacementRule& rule,
@@ -116,7 +128,7 @@ namespace SushiRuntime
                     const PlacementRule& rule, std::size_t position,
                     const Internal::Graph::Node& node, std::chrono::steady_clock::time_point now);
 
-                /// @brief Finds the worker a target names and counts its load.
+                /// @brief Shows the alive workers and counts a slot on the one picked.
                 WorkerDirectory& directory_;
 
                 /// @brief Keeps the first offer of each waiting node.

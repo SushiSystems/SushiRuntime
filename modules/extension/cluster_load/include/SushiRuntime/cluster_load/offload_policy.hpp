@@ -56,7 +56,7 @@ namespace SushiRuntime
             double bytes_per_second = 0.0;    /**< Bandwidth over the transfers its link carried, weighted as device times are; 0 before one. */
 
             /**
-             * @brief The worker's name, operating system, labels and devices from its HELLO.
+             * @brief The name, operating system, labels and devices the worker registered with.
              *
              * Not null in a load the directory builds. It is valid for the duration of the
              * pick_worker() call only; a policy that keeps a fact copies it.

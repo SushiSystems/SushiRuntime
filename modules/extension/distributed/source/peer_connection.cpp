@@ -31,16 +31,12 @@
 #include "peer_connection.hpp"
 
 #include <array>
-#include <exception>
-#include <string>
 #include <system_error>
 #include <utility>
-#include <vector>
 
 #include <SushiRuntime/log/logger.hpp>
 #include <SushiRuntime/distributed/distributed_log_category.hpp>
 #include <SushiRuntime/wire/wire_frame.hpp>
-#include <SushiRuntime/wire/wire_messages.hpp>
 
 namespace SushiRuntime
 {
@@ -48,213 +44,16 @@ namespace SushiRuntime
     {
         namespace
         {
-            /** @brief Holds the largest payload the writer copies behind its header. */
+            /** @brief Holds the most bytes the writer copies behind a header. */
             constexpr std::size_t K_COALESCED_PAYLOAD_BYTES = 4096;
-
-            /** @brief Holds the offset of the type byte inside a frame header. */
-            constexpr std::size_t K_TYPE_OFFSET = 6;
-
-            /** @brief Holds the offset of the flag byte inside a frame header. */
-            constexpr std::size_t K_FLAGS_OFFSET = 7;
-
-            /** @brief Holds the offset of the payload length inside a frame header. */
-            constexpr std::size_t K_LENGTH_OFFSET = 8;
-
-            /** @brief Holds the header bytes one frame opens with. */
-            using HeaderBytes = std::array<std::byte, Wire::K_FRAME_HEADER_BYTES>;
-
-            /** @brief Formats bytes as `0x` and two lower-case hex digits each. */
-            std::string to_hex(SushiRuntime::span<const std::byte> bytes)
-            {
-                constexpr char K_DIGITS[] = "0123456789abcdef";
-                std::string text("0x");
-                for (const std::byte value : bytes)
-                {
-                    const unsigned number = std::to_integer<unsigned>(value);
-                    text.push_back(K_DIGITS[number >> 4]);
-                    text.push_back(K_DIGITS[number & 0x0Fu]);
-                }
-                return text;
-            }
-
-            /** @brief Reads the little-endian payload length of a header that failed its check. */
-            std::uint32_t raw_payload_length(const HeaderBytes& header) noexcept
-            {
-                std::uint32_t length = 0;
-                for (std::size_t index = 0; index < sizeof(length); ++index)
-                    length |= std::to_integer<std::uint32_t>(header[K_LENGTH_OFFSET + index])
-                              << (8 * index);
-                return length;
-            }
-
-            /** @brief Describes a read that ended a connection. */
-            PeerLoss loss_of_read(const SocketResult& read)
-            {
-                PeerLoss loss;
-                if (read.status == SocketStatus::Closed)
-                {
-                    loss.cause = PeerLossCause::ClosedByPeer;
-                    return loss;
-                }
-                loss.cause = PeerLossCause::IOFailed;
-                loss.text = describe(read);
-                return loss;
-            }
-
-            /**
-             * @brief Describes a header that failed decode_frame_header().
-             * @param decoded Holds the sender's version after VersionMismatch.
-             */
-            PeerLoss loss_of_header(Wire::FrameStatus status, const Wire::FrameHeader& decoded,
-                                    const HeaderBytes& header)
-            {
-                PeerLoss loss;
-                const std::string type_byte = to_hex({header.data() + K_TYPE_OFFSET, 1});
-                switch (status)
-                {
-                    case Wire::FrameStatus::BadMagic:
-                        loss.cause = PeerLossCause::BadMagic;
-                        loss.text = "first four " + to_hex({header.data(), 4});
-                        return loss;
-                    case Wire::FrameStatus::VersionMismatch:
-                        loss.cause = PeerLossCause::VersionMismatch;
-                        loss.peer_version = decoded.version;
-                        return loss;
-                    case Wire::FrameStatus::UnknownType:
-                        loss.text = "type byte " + type_byte + " names no message";
-                        break;
-                    case Wire::FrameStatus::ReservedFlags:
-                        loss.text = "flags " + to_hex({header.data() + K_FLAGS_OFFSET, 1}) +
-                                    " are reserved for type byte " + type_byte;
-                        break;
-                    case Wire::FrameStatus::PayloadTooLong:
-                        loss.text = "payload length " +
-                                    std::to_string(raw_payload_length(header)) + " exceeds " +
-                                    std::to_string(Wire::K_MAX_FRAME_PAYLOAD) +
-                                    " in a frame of type byte " + type_byte;
-                        break;
-                    case Wire::FrameStatus::Ok:
-                    case Wire::FrameStatus::Truncated:
-                        loss.text = "the header is shorter than 12 bytes";
-                        break;
-                }
-                loss.cause = PeerLossCause::MalformedFrame;
-                return loss;
-            }
-
-            /**
-             * @brief Queues the REJECT that tells a peer of another version why it is closed.
-             * @param announced The version the peer's header carries; not this build's.
-             */
-            void queue_version_reject(Outbox& outbox, const PeerDescription& info,
-                                      std::uint16_t announced)
-            {
-                const Result<void> checked = Wire::check_protocol_version(announced);
-                const std::string text =
-                    checked.has_value() ? std::string() : checked.error().message;
-                Wire::RejectMessage reject;
-                reject.reason = Wire::RejectReason::Version;
-                reject.sender_version = Wire::K_PROTOCOL_VERSION;
-                reject.text = text;
-
-                std::vector<std::byte> payload;
-                if (reject.encode(payload) != Wire::CodecStatus::Ok)
-                    return;
-                const SendStatus queued =
-                    outbox.push_control(MessageType::Reject, {payload.data(), payload.size()});
-                if (queued != SendStatus::Queued)
-                    SR_LOG_DEBUG(K_DISTRIBUTED_LOG_CATEGORY, "{} gets no REJECT(version): its control queue refused the frame",
-                                 info.endpoint);
-            }
-
-            /** @brief Logs an exception that escaped an event; the peer ends, not the process. */
-            void log_handler_failure(PeerID peer, const PeerDescription& info, const char* event,
-                                     std::size_t length, const char* what)
-            {
-                SR_LOG_ERROR(K_DISTRIBUTED_LOG_CATEGORY, "handler of {} ({} bytes) from {} (peer {}) threw '{}'; "
-                             "closing the peer, the process continues",
-                             event, length, info.endpoint, peer.value, what);
-            }
-
-            /**
-             * @brief Makes on_peer_connected() and catches what escapes it.
-             * @return False when the event threw; @p loss then holds HandlerFailed.
-             */
-            bool announce_peer(TransportEvents& events, PeerID peer, const PeerDescription& info,
-                               PeerLoss& loss) noexcept
-            {
-                try
-                {
-                    events.on_peer_connected(peer, info);
-                    return true;
-                }
-                catch (const std::exception& error)
-                {
-                    log_handler_failure(peer, info, "the connection event", 0, error.what());
-                    loss.text = error.what();
-                }
-                catch (...)
-                {
-                    log_handler_failure(peer, info, "the connection event", 0, "unknown");
-                    loss.text = "an exception that is no std::exception";
-                }
-                loss.cause = PeerLossCause::HandlerFailed;
-                return false;
-            }
-
-            /**
-             * @brief Makes on_frame() and catches what escapes it.
-             * @return False when the event threw; @p loss then holds HandlerFailed.
-             */
-            bool deliver_frame(TransportEvents& events, PeerID peer, const PeerDescription& info,
-                               const Wire::FrameHeader& header,
-                               SushiRuntime::span<const std::byte> payload,
-                               PeerLoss& loss) noexcept
-            {
-                const char* name = message_type_name(header.type);
-                try
-                {
-                    events.on_frame(peer, header.type, header.flags, payload);
-                    return true;
-                }
-                catch (const std::exception& error)
-                {
-                    log_handler_failure(peer, info, name, payload.size(), error.what());
-                    loss.text = error.what();
-                }
-                catch (...)
-                {
-                    log_handler_failure(peer, info, name, payload.size(), "unknown");
-                    loss.text = "an exception that is no std::exception";
-                }
-                loss.cause = PeerLossCause::HandlerFailed;
-                return false;
-            }
-
-            /** @brief Makes on_peer_lost() and logs what escapes it. */
-            void report_loss(TransportEvents& events, PeerID peer, const PeerDescription& info,
-                             const PeerLoss& loss) noexcept
-            {
-                try
-                {
-                    events.on_peer_lost(peer, loss);
-                }
-                catch (const std::exception& error)
-                {
-                    log_handler_failure(peer, info, "the loss event", 0, error.what());
-                }
-                catch (...)
-                {
-                    log_handler_failure(peer, info, "the loss event", 0, "unknown");
-                }
-            }
         } // namespace
 
-        PeerConnection::PeerConnection(PeerID peer, Socket socket, PeerDescription info,
+        PeerConnection::PeerConnection(PeerID peer, ProvedLink link,
                                        const PeerConnectionOptions& options,
                                        TransportEvents& events)
-            : peer_(peer), socket_(std::move(socket)), info_(std::move(info)), options_(options),
-              events_(events), outbox_(options.control_queue_frames)
+            : peer_(peer), socket_(std::move(link.socket)), info_(std::move(link.info)),
+              options_(options), events_(events), encoder_(link.keys), decoder_(link.keys),
+              outbox_(options.control_queue_frames)
         {
 
         }
@@ -274,7 +73,8 @@ namespace SushiRuntime
             catch (const std::system_error& error)
             {
                 running_threads_.store(0);
-                SR_LOG_ERROR(K_DISTRIBUTED_LOG_CATEGORY, "cannot start the writer thread for {}: {}; the connection is "
+                SR_LOG_ERROR(K_DISTRIBUTED_LOG_CATEGORY,
+                             "cannot start the writer thread for {}: {}; the connection is "
                              "dropped",
                              info_.endpoint, error.what());
                 return;
@@ -287,7 +87,8 @@ namespace SushiRuntime
             catch (const std::system_error& error)
             {
                 running_threads_.fetch_sub(1);
-                SR_LOG_ERROR(K_DISTRIBUTED_LOG_CATEGORY, "cannot start the reader thread for {}: {}; the connection is "
+                SR_LOG_ERROR(K_DISTRIBUTED_LOG_CATEGORY,
+                             "cannot start the reader thread for {}: {}; the connection is "
                              "dropped",
                              info_.endpoint, error.what());
                 outbox_.close();
@@ -349,60 +150,70 @@ namespace SushiRuntime
         void PeerConnection::read_loop() noexcept
         {
             PeerLoss loss;
-            HeaderBytes header_bytes{};
-            std::vector<std::byte> payload;
-
-            bool is_open = !stopping_.load() && announce_peer(events_, peer_, info_, loss);
-            while (is_open)
+            const auto returned = [&loss](std::optional<PeerLoss>&& caused)
             {
-                SocketResult read = socket_.read_exact(
-                    {header_bytes.data(), header_bytes.size()}, K_WAIT_FOREVER);
-                bytes_received_.fetch_add(read.transferred, std::memory_order_relaxed);
+                if (!caused.has_value())
+                    return true;
+                loss = std::move(*caused);
+                return false;
+            };
+            std::vector<std::byte> body;
 
-                Wire::FrameHeader header;
-                Wire::FrameStatus checked = Wire::FrameStatus::Ok;
-                if (read.is_ok())
-                {
-                    checked = Wire::decode_frame_header(
-                        {header_bytes.data(), header_bytes.size()}, header);
-                    if (checked == Wire::FrameStatus::VersionMismatch)
-                        queue_version_reject(outbox_, info_, header.version);
-                }
-                if (read.is_ok() && checked != Wire::FrameStatus::Ok)
-                {
-                    loss = loss_of_header(checked, header, header_bytes);
-                    break;
-                }
-
-                // header.payload_length passed the 1 MiB check, so the resize is bounded.
-                if (read.is_ok() && header.payload_length > 0)
-                {
-                    payload.resize(header.payload_length);
-                    read = socket_.read_exact({payload.data(), payload.size()}, K_WAIT_FOREVER);
-                    bytes_received_.fetch_add(read.transferred, std::memory_order_relaxed);
-                }
-                if (!read.is_ok())
-                {
-                    loss = loss_of_read(read);
-                    if (write_stalled_.load())
-                        loss = PeerLoss{PeerLossCause::WriteStalled, 0,
-                                        "no byte left for " +
-                                            std::to_string(options_.write_idle_timeout.count()) +
-                                            " ms"};
-                    else if (closed_locally_.load())
-                        loss = PeerLoss{PeerLossCause::ClosedLocally, 0, std::string()};
-                    break;
-                }
-
-                is_open = deliver_frame(events_, peer_, info_, header,
-                                        {payload.data(), header.payload_length}, loss);
+            bool is_open = !stopping_.load() && returned(events_.connected(peer_, info_));
+            while (is_open && returned(read_frame(body)))
+            {
+                const Wire::FrameHeader& header = decoder_.header();
+                is_open = returned(events_.frame(peer_, info_.endpoint, header.type, header.flags,
+                                                 {body.data(), header.payload_length}));
             }
 
             // The cause is settled above; from here the flag only starts the writer's linger.
             close();
             if (!stopping_.load())
-                report_loss(events_, peer_, info_, loss);
+                events_.lost(peer_, info_.endpoint, loss);
             running_threads_.fetch_sub(1);
+        }
+
+        std::optional<PeerLoss> PeerConnection::read_frame(std::vector<std::byte>& body)
+        {
+            std::array<std::byte, Wire::K_FRAME_HEADER_BYTES> header;
+            SocketResult read = read_counted({header.data(), header.size()});
+            if (!read.is_ok())
+                return loss_of_read(read);
+            if (std::optional<PeerLoss> refused =
+                    decoder_.take_header({header.data(), header.size()}))
+                return refused;
+
+            // The payload passed the 1 MiB check of its header, so the growth is bounded.
+            const std::size_t due = decoder_.body_bytes();
+            if (body.size() < due)
+                body.resize(due);
+            read = read_counted({body.data(), due});
+            if (!read.is_ok())
+                return loss_of_read(read);
+            return decoder_.take_body({body.data(), due});
+        }
+
+        SocketResult PeerConnection::read_counted(SushiRuntime::span<std::byte> bytes)
+        {
+            if (bytes.empty())
+                return SocketResult();
+            const SocketResult read = socket_.read_exact(bytes, K_WAIT_FOREVER);
+            bytes_received_.fetch_add(read.transferred, std::memory_order_relaxed);
+            return read;
+        }
+
+        PeerLoss PeerConnection::loss_of_read(const SocketResult& read) const
+        {
+            if (write_stalled_.load())
+                return PeerLoss{PeerLossCause::WriteStalled,
+                                "no byte left for " +
+                                    std::to_string(options_.write_idle_timeout.count()) + " ms"};
+            if (closed_locally_.load())
+                return PeerLoss{PeerLossCause::ClosedLocally, std::string()};
+            if (read.status == SocketStatus::Closed)
+                return PeerLoss{PeerLossCause::ClosedByPeer, std::string()};
+            return PeerLoss{PeerLossCause::IOFailed, describe(read)};
         }
 
         void PeerConnection::write_loop() noexcept
@@ -432,11 +243,7 @@ namespace SushiRuntime
                         limit = left;
                 }
 
-                head.clear();
-                Wire::append_frame_header(
-                    Wire::FrameHeader{Wire::K_PROTOCOL_VERSION, frame.type, frame.flags,
-                                      static_cast<std::uint32_t>(frame.payload.size())},
-                    head);
+                encoder_.encode(frame, head);
                 const bool is_coalesced = frame.payload.size() <= K_COALESCED_PAYLOAD_BYTES;
                 if (is_coalesced)
                     head.insert(head.end(), frame.payload.begin(), frame.payload.end());

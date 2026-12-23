@@ -41,6 +41,8 @@
 #include <SushiRuntime/api/vocabulary/dependencies.hpp>
 #include <SushiRuntime/api/vocabulary/placement.hpp>
 #include <SushiRuntime/core/result.hpp>
+#include <SushiRuntime/distributed/buffer_view.hpp>
+#include <SushiRuntime/task/handle_location.hpp>
 
 namespace SushiRuntime
 {
@@ -60,17 +62,20 @@ namespace SushiRuntime
         }
 
         template <typename Role>
-        Result<void> DispatchRecorder::add_views(const std::vector<BufferView>& views,
-                                                 DeviceIndex device,
-                                                 std::vector<BufferRegion>& regions,
-                                                 std::vector<LivenessObserver>& lives)
+        Result<void> DispatchRecorder::add_buffers(const std::vector<CacheLease>& leases,
+                                                   DeviceIndex device,
+                                                   std::vector<BufferRegion>& regions,
+                                                   std::vector<LivenessObserver>& lives)
         {
-            for (const BufferView& view : views)
+            for (const CacheLease& lease : leases)
             {
-                // The worker cache holds recorded shared USM of the runtime's allocator.
-                Result<Buffer<std::byte>> borrowed = interop_.borrow(
-                    static_cast<std::byte*>(view.data), view.size_bytes, device,
-                    Residency::Shared, pinned_life_);
+                const BufferView view = lease.view();
+                const Residency residency = lease.space() == Internal::Graph::host_memory_space()
+                                                ? Residency::Host
+                                                : Residency::Device;
+                Result<Buffer<std::byte>> borrowed =
+                    interop_.borrow(static_cast<std::byte*>(view.data), view.size_bytes, device,
+                                    residency, pinned_life_);
                 if (!borrowed)
                     return make_error(std::move(borrowed.error()));
                 if (borrowed->empty())
@@ -90,10 +95,10 @@ namespace SushiRuntime
                 const DeviceIndex device{entry.job.dispatch.device_index};
                 Access access;
                 Result<void> borrowed =
-                    add_views<Reads>(entry.inputs, device, access.reads, access.lives);
+                    add_buffers<Reads>(entry.pinned.inputs, device, access.reads, access.lives);
                 if (borrowed)
-                    borrowed = add_views<Writes>(entry.outputs, device, access.writes,
-                                                 access.lives);
+                    borrowed = add_buffers<Writes>(entry.pinned.outputs, device, access.writes,
+                                                   access.lives);
                 if (!borrowed)
                 {
                     entry.failure = "the task was not recorded: " + borrowed.error().message;

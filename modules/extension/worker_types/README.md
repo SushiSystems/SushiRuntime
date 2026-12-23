@@ -20,7 +20,18 @@ It depends on `core`, `api`, `handle` and `machine`, and its source on `log`.
 ## buffer_view.hpp
 
 `BufferView` names bytes: an address and a size. `as<T>()` types the address as the element asked
-for. A kernel receives its inputs and outputs as views.
+for. A kernel receives its inputs and outputs as views, and what it was registered with decides where
+it may touch them:
+
+| Registered with | Touches its views | Memory on a worker |
+| --- | --- | --- |
+| `register_kernel()`, `register_part_kernel()` | In work it submits to the queue it was given | Device memory, which the host cannot read by address on a GPU |
+| `register_host_kernel()` | On the thread that calls it | Pinned host memory |
+
+On the master a task that runs as a local fallback is handed the master's own buffers. A buffer that a
+host kernel touches there is allocated with `Residency::Host`: on Windows a CUDA device makes its
+`Residency::Shared` memory unreachable for the host while any kernel runs, and the access ends the
+process.
 
 ## kernel_registry.hpp
 
@@ -32,7 +43,9 @@ names the cause.
 `register_host_kernel()` registers a `HostKernel`, which takes the views and the options and no
 queue. `find()` then answers a `Kernel` that ignores its queue and calls it, so a device runtime
 runs it like any other, and `find_host()` answers the host kernel itself. A worker on a host
-runtime, which holds no queue, runs only host kernels.
+runtime, which holds no queue, runs only host kernels. A kernel that computes on the CPU, writes a
+file or calls a library that takes host pointers is registered here and not with
+`register_kernel()`.
 
 `KernelRegistry` is also a `PartKernels`. `register_part_kernel()` registers the kernel that runs one
 part of a split for an operation, under the same seal; `has_part_kernel()` answers whether one is

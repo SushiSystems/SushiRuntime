@@ -37,6 +37,7 @@
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <iterator>
 #include <memory>
 #include <mutex>
@@ -46,7 +47,11 @@
 
 #include <SushiRuntime/core/span.hpp>
 #include <SushiRuntime/transport/endpoint.hpp>
+#include <SushiRuntime/network_socket/listener.hpp>
 #include <SushiRuntime/network_socket/socket.hpp>
+#include <SushiRuntime/network_socket/socket_result.hpp>
+
+#include "stream_editor.hpp"
 
 namespace SushiRuntime
 {
@@ -64,6 +69,9 @@ namespace SushiRuntime
 
             /** @brief Counts the directions; every table indexed by one has this size. */
             inline constexpr std::size_t K_FLOW_DIRECTIONS = 2;
+
+            /** @brief Makes the editor of one direction of a new connection; null edits nothing. */
+            using StreamEditorFactory = std::function<std::unique_ptr<StreamEditor>(FlowDirection)>;
 
             /** @brief Names what the proxy does with the bytes of one direction. */
             enum class FaultKind : std::uint8_t
@@ -253,9 +261,8 @@ namespace SushiRuntime
             /**
              * @brief Forwards TCP connections to a master and applies one fault per direction.
              *
-             * A worker connects to endpoint(); the proxy opens a connection to the master for
-             * it and runs one pump thread per direction. A fault holds for every connection,
-             * open or opened later, until the next set_fault().
+             * Each connection has one pump thread per direction. A fault holds for every
+             * connection until the next set_fault(), and an editor sees the bytes before it.
              * @see tests/extension/distributed/README.md
              */
             class TCPFaultProxy final
@@ -264,8 +271,11 @@ namespace SushiRuntime
                     /**
                      * @brief Listens on a free loopback port and starts accepting.
                      * @param master Where each accepted connection is forwarded to.
+                     * @param make_editor Called on the pump threads; empty edits no connection.
                      */
-                    explicit TCPFaultProxy(Endpoint master) : master_(std::move(master))
+                    explicit TCPFaultProxy(Endpoint master,
+                                           StreamEditorFactory make_editor = nullptr)
+                        : make_editor_(std::move(make_editor)), master_(std::move(master))
                     {
                         started_ = listener_.listen(Endpoint{"127.0.0.1", 0}, K_BACKLOG);
                         if (started_.is_ok())
@@ -533,16 +543,25 @@ namespace SushiRuntime
                         Socket& source = is_upward ? link.worker_side : link.master_side;
                         Socket& sink = is_upward ? link.master_side : link.worker_side;
 
+                        const std::unique_ptr<StreamEditor> editor =
+                            make_editor_ ? make_editor_(direction) : nullptr;
                         std::vector<std::byte> buffer(K_PUMP_BYTES);
+                        std::vector<std::byte> edited;
                         bool is_open = true;
                         while (is_open)
                         {
                             std::size_t held = 0;
                             const bool has_more = read_available(source, buffer, held);
-                            is_open = forward(link, direction, sink,
-                                              SushiRuntime::span<const std::byte>(buffer.data(),
-                                                                                  held)) &&
-                                      has_more;
+                            SushiRuntime::span<const std::byte> bytes(buffer.data(), held);
+                            if (editor != nullptr)
+                            {
+                                edited = editor->edit(bytes);
+                                bytes = {edited.data(), edited.size()};
+                            }
+                            // An editor that waits for the rest of a frame forwards nothing yet.
+                            if (bytes.empty() && has_more)
+                                continue;
+                            is_open = forward(link, direction, sink, bytes) && has_more;
                         }
 
                         // Taking the mutex orders the flag before the other pump's wait.
@@ -635,6 +654,9 @@ namespace SushiRuntime
                                 changed_.wait_until(lock, admission.until);
                         }
                     }
+
+                    /** @brief Makes the editors of a new connection, or is empty. */
+                    StreamEditorFactory make_editor_;
 
                     /** @brief Holds the listening socket workers connect to. */
                     Listener listener_;

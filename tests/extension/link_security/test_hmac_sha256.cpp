@@ -23,7 +23,7 @@
 
 /**
  * @file test_hmac_sha256.cpp
- * @brief Tests hmac_sha256: the RFC 4231 vectors and the constant-time comparison.
+ * @brief Tests hmac_sha256() against the vectors of RFC 4231.
  * @see tests/extension/link_security/README.md
  * @author Mustafa Garip
  */
@@ -36,16 +36,14 @@
 
 #include <gtest/gtest.h>
 
-#include <SushiRuntime/core/span.hpp>
-
 #include <SushiRuntime/link_security/hmac_sha256.hpp>
-#include <SushiRuntime/link_security/sha256.hpp>
 
-#include "support/digest_bytes.hpp"
+#include "support/octet_text.hpp"
 
 using namespace SushiRuntime;
 using namespace SushiRuntime::Distributed;
 using TestSupport::bytes_of;
+using TestSupport::counting;
 using TestSupport::to_hex;
 
 namespace
@@ -63,15 +61,6 @@ namespace
     Bytes repeated(std::uint8_t value, std::size_t count)
     {
         return Bytes(count, value);
-    }
-
-    /** @brief Returns the bytes first, first + 1, ... of the given count. */
-    Bytes counting(std::uint8_t first, std::size_t count)
-    {
-        Bytes bytes(count);
-        for (std::size_t index = 0; index < count; ++index)
-            bytes[index] = static_cast<std::uint8_t>(first + index);
-        return bytes;
     }
 
     /** @brief Holds one test case of RFC 4231 and the code the RFC gives it. */
@@ -129,30 +118,3 @@ TEST_P(Small_HmacSha256Test, HmacRfc4231Vectors)
 
 INSTANTIATE_TEST_SUITE_P(Rows, Small_HmacSha256Test, ::testing::ValuesIn(K_RFC_4231_CASES),
                          name_of);
-
-/** @brief Tests that the constant-time comparison accepts two equal digests. */
-TEST(Small_HmacSha256, EqualInConstantTimeAcceptsEqualDigests)
-{
-    const Sha256Digest first = sha256(bytes_of("abc"));
-    const Sha256Digest second = sha256(bytes_of("abc"));
-
-    EXPECT_TRUE(equal_in_constant_time(first, second));
-}
-
-/** @brief Runs a test once per byte position of a digest. */
-class Small_HmacSha256Position : public ::testing::TestWithParam<std::size_t>
-{
-};
-
-/** @brief Tests that the constant-time comparison sees a one-bit change in the given byte. */
-TEST_P(Small_HmacSha256Position, EqualInConstantTimeSeesTheByte)
-{
-    const Sha256Digest digest = sha256(bytes_of("abc"));
-    Sha256Digest altered = digest;
-    altered[GetParam()] ^= 0x01u;
-
-    EXPECT_FALSE(equal_in_constant_time(digest, altered));
-}
-
-INSTANTIATE_TEST_SUITE_P(Rows, Small_HmacSha256Position,
-                         ::testing::Range<std::size_t>(0, sizeof(Sha256Digest)));

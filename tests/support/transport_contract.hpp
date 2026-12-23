@@ -65,6 +65,7 @@ namespace TestSupport
         Connected, /**< on_peer_connected(). */
         Frame,     /**< on_frame(). */
         Lost,      /**< on_peer_lost(). */
+        Refused,   /**< on_peer_refused(). */
         Abandoned, /**< on_connect_abandoned(). */
     };
 
@@ -149,6 +150,14 @@ namespace TestSupport
                 event.kind = EventKind::Lost;
                 event.peer = peer;
                 event.cause = loss.cause;
+                record(std::move(event));
+            }
+
+            /** @brief Records that a connection never became a peer. */
+            void on_peer_refused(const SushiRuntime::Distributed::PeerRefusal&) override
+            {
+                Event event;
+                event.kind = EventKind::Refused;
                 record(std::move(event));
             }
 
@@ -451,10 +460,10 @@ namespace TestSupport
 
     /**
      * @brief Starts a master and a worker of one rig and records the events of both.
-     * @tparam Rig A type with a static name(), make_master() returning a not started
-     *         std::shared_ptr<Transport>, make_worker(bool reconnect) returning one for the master
-     *         that was started, and await(recorder, kind, count) that returns whether the recorder
-     *         holds that many events of the kind, after running or waiting for what produces them.
+     * @tparam Rig A type with a static name(); make_master() returning a not started
+     *         std::shared_ptr<Transport>; make_worker(bool) returning one for the started master,
+     *         which connects again when told to; and await(recorder, kind, count), true once the
+     *         recorder holds that many events.
      */
     template <typename Rig>
     class TransportContract : public ::testing::Test
@@ -723,8 +732,10 @@ namespace TestSupport
         this->start_master_alone();
         this->master_->stop();
 
-        EXPECT_EQ(this->master_->start(this->master_events_).status,
-                  SushiRuntime::Distributed::TransportStatus::AlreadyStarted);
+        const SushiRuntime::Distributed::TransportResult again =
+            this->master_->start(this->master_events_);
+
+        EXPECT_EQ(again.status, SushiRuntime::Distributed::TransportStatus::AlreadyStarted);
         EXPECT_EQ(this->master_events_.size(), 0u);
     }
 

@@ -76,26 +76,20 @@ TEST(Small_DispatchPlan, AStoppingExecutorAnswersStopping)
 /** @brief Tests that a job with a known kernel and a usable device runs. */
 TEST(Small_DispatchPlan, AJobWithAKernelAndAUsableDeviceRuns)
 {
-    EXPECT_EQ(judge_job(true, 1, 2, true), JobVerdict::Run);
+    EXPECT_EQ(judge_job(true, 1, 2), JobVerdict::Run);
 }
 
 /** @brief Tests that an unknown operation is named before the device is looked at. */
 TEST(Small_DispatchPlan, AnUnknownOperationIsNamedBeforeTheDevice)
 {
-    EXPECT_EQ(judge_job(false, 9, 2, false), JobVerdict::UnknownOperation);
+    EXPECT_EQ(judge_job(false, 9, 2), JobVerdict::UnknownOperation);
 }
 
 /** @brief Tests that a device the worker does not have is named. */
 TEST(Small_DispatchPlan, ADeviceTheWorkerDoesNotHaveIsNamed)
 {
-    EXPECT_EQ(judge_job(true, 2, 2, false), JobVerdict::DeviceMissing);
-    EXPECT_EQ(judge_job(true, 0, 0, false), JobVerdict::DeviceMissing);
-}
-
-/** @brief Tests that a device outside the cache's context is named. */
-TEST(Small_DispatchPlan, ADeviceOutsideTheCacheContextIsNamed)
-{
-    EXPECT_EQ(judge_job(true, 1, 2, false), JobVerdict::DeviceOutsideCacheContext);
+    EXPECT_EQ(judge_job(true, 2, 2), JobVerdict::DeviceMissing);
+    EXPECT_EQ(judge_job(true, 0, 0), JobVerdict::DeviceMissing);
 }
 
 /** @brief Tests that a job reading a buffer the batch writes opens the next batch. */

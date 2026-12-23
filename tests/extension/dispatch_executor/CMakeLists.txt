@@ -14,6 +14,9 @@ sushiruntime_add_module_tests(
         compile_dispatch_settler.cpp
         compile_held_tasks.cpp
         compile_worker_buffer_cache.cpp
+        test_cache_budget.cpp
+        test_cache_lease.cpp
         test_dispatch_executor.cpp
         test_dispatch_plan.cpp
+        test_operand_pinner.cpp
         test_worker_buffer_cache.cpp)

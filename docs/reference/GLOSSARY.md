@@ -17,7 +17,7 @@ The words this repository's documents use. A term defined in code names the head
 | Grain | The step a split's parts are cut on; every part's range is a multiple of it |
 | Fold node | The node a `Fold` split adds after its parts, on the join device, which combines their partials |
 | Join device | The device whose instance holds a split node's output; the fold or the join runs there |
-| Landing | Where a part's output lands: an `OutputLanding` writes a remote part's declared byte runs into the join device's instance |
+| Landing | Where a part's output lands: `BufferExchange` writes the byte runs of a remote part into the join device's instance |
 | Task | One unit of work in a graph. It declares the memory it reads and writes; the runtime derives the order |
 | Node | A task as the engine's graph stores it, with its successors and in-degree (`task/node.hpp`, internal) |
 | Hazard | A pair of accesses to the same memory that fixes an order between two tasks: read-after-write (RAW), write-after-read (WAR) or write-after-write (WAW) |
@@ -60,7 +60,9 @@ The words this repository's documents use. A term defined in code names the head
 | Fabric | `Distributed::InProcessFabric`, which joins a master and workers inside one process for tests |
 | Peer | One connection of a transport, named by a `PeerID` that is never reused. A worker that reconnects is a new peer |
 | Shared secret | The key file a master and its workers hold in common, at least 32 bytes (`distributed/shared_secret.hpp`) |
-| Handshake | The four frames (`HELLO`, `CHALLENGE`, `PROOF`, `WELCOME`) by which a master and a worker prove the shared secret to each other and the worker registers |
+| Handshake | The three frames (`HELLO`, `CHALLENGE`, `PROOF`) by which a master and a worker prove the shared secret to each other and make the keys of their connection |
+| Sealed frame | A frame whose payload is encrypted and whose tag covers its header, its payload and its place in the connection (`link_security/frame_encoder.hpp`) |
+| Registration | The two frames after the handshake: `REGISTER`, in which a worker says what it is and which kernels it has, and the master's answer `WELCOME` |
 | Session | One master process as its workers know it. A worker that registers with a new session empties its buffer cache |
 | Offload policy | `Distributed::OffloadPolicy`, which picks the worker of each offloadable task, or none (`cluster_load/offload_policy.hpp`) |
 | Liveness timeout | The silence after which the master closes a worker, and a worker its master; 5 s by default |
@@ -68,7 +70,7 @@ The words this repository's documents use. A term defined in code names the head
 | Heartbeat | The frame a worker sends every second with its queue depth, its cache size and the oldest task it still holds |
 | Reap | The master taking back one task whose worker is still registered: past its deadline, never confirmed, or absent from the worker's heartbeats |
 | Redispatch | A task taken back from a worker and resubmitted to the scheduler, counted in `ClusterStatistics::redispatched` |
-| Stale writeback | An output chunk the master refuses because its task is not out on a worker or its version is old |
+| Stale writeback | An output chunk the master refuses because its task is not out on a worker or it names another version than that task writes |
 | Co-tenancy | The runtime sharing a machine with an engine's own threads: `RuntimeConfig` fixes its worker count, first core and pinning |
 | Interop | `Interop`, which `Runtime::interop()` returns: exporting host memory and importing device memory another API allocated |
 

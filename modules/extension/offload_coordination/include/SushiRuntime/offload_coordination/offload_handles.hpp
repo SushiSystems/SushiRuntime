@@ -23,7 +23,7 @@
 
 /**
  * @file offload_handles.hpp
- * @brief Declares OffloadHandles, the buffer handles the dispatcher keeps on a node.
+ * @brief Declares OffloadHandles, the buffer handles kept on a node that may leave.
  * @author Mustafa Garip
  * @see modules/extension/offload_coordination/README.md
  */
@@ -49,13 +49,16 @@ namespace SushiRuntime
             Untagged,      /**< The node names no operation, so no worker can run it. */
             NotShared,     /**< A buffer the node touches is not shared. */
             WrittenTwice,  /**< Two of the node's writes name one shared buffer. */
+            WrittenInPart, /**< A write covers only some bytes of a shared buffer. */
+            LateWindow,    /**< The step set the node a window, which no dispatch carries. */
+            Split,         /**< The plan cut the node into parts, which are placed one by one. */
             OutOfAttempts, /**< The node used every dispatch it may have in one run. */
         };
 
         /**
          * @brief Holds the handles of the shared buffers a fixed-buffer node touches.
          *
-         * OffloadDispatcher::prepare() stores one in OffloadState::payload: every buffer read,
+         * OffloadMarker::mark() stores one in OffloadState::payload: every buffer read,
          * then every buffer written, on an offloadable node; only the shared writes, for a
          * local completion to bump, on a node that stays local. A double-buffered node has one
          * only to carry an UnreachableCause.

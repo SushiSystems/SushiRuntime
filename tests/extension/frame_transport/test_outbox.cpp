@@ -45,6 +45,7 @@
 
 #include <SushiRuntime/buffer_exchange/buffer_exchange.hpp>
 #include <SushiRuntime/buffer_exchange/shared_buffers.hpp>
+#include <SushiRuntime/buffer_exchange/task_transfers.hpp>
 #include <SushiRuntime/frame_transport/outbox.hpp>
 
 #include "support/shared_buffer_rig.hpp"
@@ -56,6 +57,9 @@ namespace
 {
     /** @brief Holds the data bytes per chunk of the exchange the streams come from: 4 KiB. */
     constexpr std::uint32_t K_CHUNK_BYTES = 4u * 1024u;
+
+    /** @brief Holds the worker every stream goes to. */
+    constexpr PeerID K_WORKER{1};
 
     /** @brief Names the buffer a stream frame belongs to and where the frame starts in it. */
     struct StreamPosition
@@ -80,13 +84,20 @@ namespace
             {
             }
 
-            /** @brief Registers a buffer of the given chunk count and returns its pull stream. */
+            /**
+             * @brief Shares a buffer of the given chunk count, opens a task that reads it and
+             *        returns the stream of its pull.
+             */
             [[nodiscard]] std::unique_ptr<FrameSource> stream_of_chunks(std::size_t chunks)
             {
                 storage_.emplace_back(chunks * K_CHUNK_BYTES);
                 const BufferHandle handle =
                     rig_.share(storage_.back().data(), storage_.back().size());
-                return exchange_.serve_pull(handle.id, handle.version);
+                TaskTransfers reader;
+                reader.worker = K_WORKER;
+                reader.inputs = {handle};
+                EXPECT_TRUE(exchange_.open_task(storage_.size(), reader));
+                return exchange_.serve_pull(K_WORKER, handle.id, handle.version);
             }
 
             /** @brief Returns the id the shared buffers gave to the buffer registered n-th, from 0. */

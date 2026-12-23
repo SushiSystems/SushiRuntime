@@ -41,9 +41,9 @@ namespace SushiRuntime
         /**
          * @brief Takes back the nodes an offload coordinator accepted at dispatch.
          *
-         * resubmit() and complete_remote() run on a coordinator thread; fail() also on a pool
-         * worker inside try_offload(). Several threads may call at once; each consumes the
-         * reference try_offload() handed over, so the caller touches the node before the call.
+         * complete_remote() runs on a coordinator thread; resubmit() and fail() also on a pool
+         * worker that offers a node or runs a part. Several threads may call at once; each consumes
+         * the reference try_offload() handed over, so the caller touches the node before the call.
          * @see modules/engine/task/README.md
          */
         class OffloadSink

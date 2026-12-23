@@ -23,15 +23,17 @@
 
 /**
  * @file shared_buffers.hpp
- * @brief Declares SharedBuffers, the versions of the buffers the master shares, by GlobalHandle.
+ * @brief Declares SharedBuffers, which versions the master's shared buffers and copies their bytes.
  * @author Mustafa Garip
  * @see modules/extension/buffer_exchange/README.md
  */
 
 #pragma once
 
+#include <condition_variable>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <unordered_map>
@@ -40,11 +42,17 @@
 #include <SushiRuntime/core/export.hpp>
 #include <SushiRuntime/core/span.hpp>
 #include <SushiRuntime/handle/global_handle.hpp>
-#include <SushiRuntime/handle/handle_resolver.hpp>
 #include <SushiRuntime/transport/buffer_handle.hpp>
 
 namespace SushiRuntime
 {
+    class HandleHomeReader;
+
+    namespace Internal::Memory
+    {
+        class HostAccess;
+    }
+
     namespace Distributed
     {
         /**
@@ -53,27 +61,29 @@ namespace SushiRuntime
         enum class BufferAccessStatus : std::uint8_t
         {
             Ok,         /**< The bytes were copied. */
-            Stale,      /**< The buffer's version is not the one named; nothing was copied. */
             Gone,       /**< The id names no shared buffer or no live instance; nothing was copied. */
             OutOfRange, /**< Offset plus length passes the buffer's size; nothing was copied. */
+            Failed,     /**< The device refused the copy; the destination is unspecified. */
         };
 
         /**
          * @brief Gives each shared buffer a version and copies its bytes; a buffer is a GlobalHandle.
          *
-         * The wire carries the handle itself. The set keeps no address: a
-         * copy asks the HandleResolver where the instance is. One mutex, held only inside the
-         * members, covers each copy, so a buffer cannot be unshared in the middle of one.
+         * The wire carries the handle itself. The set keeps no address: a copy asks the
+         * HandleHomeReader where the instance is. A copy holds no lock and asks for no version, and
+         * unshare() waits for the copies of its buffer that are in progress.
          */
         class SUSHIRUNTIME_API SharedBuffers final
         {
             public:
                 /**
-                 * @brief Builds an empty set that finds instances through a resolver.
-                 * @param resolver Outlives the set.
+                 * @brief Builds an empty set.
+                 * @param handles Tells where instances are; outlives the set.
+                 * @param access Makes every copy; outlives the set.
                  * @param device_count Devices whose memory space may hold an instance.
                  */
-                SharedBuffers(const HandleResolver& resolver, std::size_t device_count) noexcept;
+                SharedBuffers(const HandleHomeReader& handles, Internal::Memory::HostAccess& access,
+                              std::size_t device_count) noexcept;
 
                 /** @brief Destroys the set; the buffers are not its own. */
                 ~SharedBuffers();
@@ -85,14 +95,13 @@ namespace SushiRuntime
 
                 /**
                  * @brief Shares a buffer; one already shared keeps its version.
-                 * @param handle A live handle whose instance the host can read.
+                 * @param handle A live handle.
                  * @return The buffer's wire handle; the null handle as id for the null handle.
                  */
                 BufferHandle share(GlobalHandle handle, std::uint64_t size_bytes);
 
                 /**
-                 * @brief Stops sharing a buffer, under the mutex, so no copy is in progress when
-                 *        this returns.
+                 * @brief Stops sharing a buffer and waits for the copies of it in progress.
                  * @return The handle, or the null handle when it was not shared.
                  */
                 GlobalHandle unshare(GlobalHandle handle) noexcept;
@@ -124,51 +133,57 @@ namespace SushiRuntime
                 void bump_handles(SushiRuntime::span<const GlobalHandle> handles) noexcept;
 
                 /**
-                 * @brief Copies bytes out of a buffer while it is at exactly @p version.
-                 * @param out Its size is the number of bytes wanted; 0 only checks.
-                 * @param device The device whose instance is read; nothing reads the lowest device that holds one.
+                 * @brief Returns the device whose instance of a buffer a node on @p device works
+                 *        on: that device when it holds one, else the buffer's home, as
+                 *        KernelPointers::bind() does.
+                 * @return Nothing when the handle has no live instance on a device.
                  */
-                [[nodiscard]] BufferAccessStatus read(GlobalHandle id, std::uint32_t version,
-                                                      std::uint64_t offset,
-                                                      SushiRuntime::span<std::byte> out,
-                                                      std::optional<std::size_t> device = std::nullopt) const;
+                [[nodiscard]] std::optional<std::size_t> instance_device(GlobalHandle handle,
+                                                                         std::size_t device) const;
 
                 /**
-                 * @brief Copies bytes into a buffer while it is at exactly @p version; the
-                 *        second half of the output fence. The version does not change.
-                 * @param device The device whose instance is written; nothing writes the lowest device that holds one.
+                 * @brief Copies bytes out of a buffer.
+                 * @param out Its size is the number of bytes wanted; 0 only checks.
+                 * @param device The device whose instance is read.
+                 * @pre A task in flight reads the buffer, so the bytes it uses have no writer.
                  */
-                [[nodiscard]] BufferAccessStatus write(GlobalHandle id, std::uint32_t version,
-                                                       std::uint64_t offset,
+                [[nodiscard]] BufferAccessStatus read(GlobalHandle id, std::uint64_t offset,
+                                                      SushiRuntime::span<std::byte> out,
+                                                      std::size_t device) const;
+
+                /**
+                 * @brief Copies bytes into a buffer; its version does not change.
+                 * @param device The device whose instance is written.
+                 * @pre A task in flight writes these bytes, so no other node touches them.
+                 */
+                [[nodiscard]] BufferAccessStatus write(GlobalHandle id, std::uint64_t offset,
                                                        SushiRuntime::span<const std::byte> in,
-                                                       std::optional<std::size_t> device = std::nullopt);
+                                                       std::size_t device);
 
             private:
-                /** @brief Holds which buffer an entry is and its current wire handle. */
-                struct Entry
-                {
-                    /** @brief Handle, current version and size. */
-                    BufferHandle wire;
-                };
+                /** @brief Holds one shared buffer and counts the copies in progress on it. */
+                struct Entry;
 
-                /**
-                 * @brief Returns the host address of an entry's instance on @p device, or on the lowest device that
-                 *        holds one when @p device is empty; null for none.
-                 * @pre The mutex is held.
-                 */
-                [[nodiscard]] void* address_of(const Entry& entry, std::optional<std::size_t> device) const noexcept;
+                /** @brief Admits one copy of a buffer and counts it until the copy ends. */
+                class Copy;
 
-                /// @brief Finds where an instance lives; outlives the set.
-                const HandleResolver& resolver_;
+                /// @brief Tells where the instances of a handle are; outlives the set.
+                const HandleHomeReader& handles_;
+
+                /// @brief Copies the bytes of an instance on its device; outlives the set.
+                Internal::Memory::HostAccess& access_;
 
                 /// @brief Devices the resolver may hold an instance on.
                 std::size_t device_count_;
 
-                /// @brief Guards every member below; held across each copy.
+                /// @brief Guards by_handle_ and every entry in it; free during a copy.
                 mutable std::mutex mutex_;
 
+                /// @brief Tells unshare() that a copy ended.
+                mutable std::condition_variable copy_ended_;
+
                 /// @brief Entries by the handle that names the buffer.
-                std::unordered_map<GlobalHandle, Entry> by_handle_;
+                std::unordered_map<GlobalHandle, std::unique_ptr<Entry>> by_handle_;
         };
 
     } // namespace Distributed

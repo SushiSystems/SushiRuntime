@@ -53,12 +53,12 @@ namespace SushiRuntime
         enum class WorkerExitCode : int
         {
             StoppedBySignal = 0,        /**< The first SIGINT, SIGTERM or SIGBREAK was served. */
-            BadArguments = 1,           /**< A flag, the endpoint or the secret file is wrong. */
+            BadArguments = 1,           /**< A flag, the endpoint or the secret is wrong. */
             MasterUnreachable = 2,      /**< No connection within the connect timeout. */
-            RejectedAuthentication = 3, /**< The master refused the secret, or failed its proof. */
+            RejectedAuthentication = 3, /**< The master holds another secret. */
             ProtocolMismatch = 4,       /**< Another protocol version, or the peer is no master. */
             MasterLost = 5,             /**< The master went away and reconnecting is off. */
-            InternalError = 70,         /**< An exception reached run_worker(). */
+            InternalError = 70,         /**< The runtime or the agent failed, no option did. */
             SecondSignal = 130,         /**< A second signal ended the process at once. */
         };
 
@@ -83,7 +83,10 @@ namespace SushiRuntime
             /** @brief `--max-jobs n`, `SR_WORKER_MAX_JOBS`. */
             std::size_t max_jobs = 1024;
 
-            /** @brief `--cache-bytes n`, `SR_WORKER_CACHE_BYTES`; 0 takes half of device memory. */
+            /**
+             * @brief `--cache-bytes n`, `SR_WORKER_CACHE_BYTES`; 0 takes half of each device's
+             *        memory.
+             */
             std::uint64_t cache_bytes = 0;
 
             /** @brief `--heartbeat-ms n`, `SR_WORKER_HEARTBEAT_MS`. */

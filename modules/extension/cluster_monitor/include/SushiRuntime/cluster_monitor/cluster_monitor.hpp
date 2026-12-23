@@ -33,32 +33,31 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
-#include <cstddef>
 #include <cstdint>
 #include <mutex>
 #include <thread>
 #include <vector>
 
-#include <SushiRuntime/core/clock.hpp>
 #include <SushiRuntime/core/export.hpp>
 #include <SushiRuntime/transport/transport.hpp>
-#include <SushiRuntime/buffer_exchange/buffer_exchange.hpp>
-#include <SushiRuntime/buffer_exchange/shared_buffers.hpp>
 #include <SushiRuntime/pending_tasks/pending_tasks.hpp>
-#include <SushiRuntime/offload_coordination/held_nodes.hpp>
-#include <SushiRuntime/offload_coordination/worker_directory.hpp>
 #include <SushiRuntime/cluster_monitor/cluster_monitor_step.hpp>
 
 namespace SushiRuntime
 {
+    class Clock;
+
     namespace Internal::Graph
     {
         struct Node;
-        class OffloadSink;
     }
 
     namespace Distributed
     {
+        class HeldNodes;
+        class NodeReturn;
+        class WorkerDirectory;
+
         /**
          * @brief Holds the timings the monitor starts with.
          */
@@ -73,8 +72,8 @@ namespace SushiRuntime
             /** @brief Bounds a kernel's run on a worker; 0 sets no bound. */
             std::chrono::milliseconds task_deadline{30000};
 
-            /** @brief Bounds the time a connection has to finish the handshake. */
-            std::chrono::milliseconds handshake_timeout{5000};
+            /** @brief Bounds the time a new peer has to register. */
+            std::chrono::milliseconds registration_timeout{5000};
         };
 
         /**
@@ -85,15 +84,15 @@ namespace SushiRuntime
             std::uint64_t tasks_reaped_deadline = 0;       /**< Tasks past the task deadline. */
             std::uint64_t tasks_reaped_unacknowledged = 0; /**< Dispatches nobody confirmed. */
             std::uint64_t tasks_reaped_lost_result = 0;    /**< Tasks a worker stopped holding. */
-            std::uint64_t redispatched = 0;                /**< Tasks the monitor resubmitted. */
         };
 
         /**
          * @brief Runs the thread that pings workers, closes silent peers and reaps tasks.
          *
          * A shell over plan_pass(): a pass pings, gathers what the directory and the table
-         * list, lets plan_pass() decide and applies the actions. It reads the Clock port, so
-         * a test that calls run_pass() moves a ManualClock. The mutex only guards the sleep.
+         * list, lets plan_pass() decide and applies the actions; NodeReturn takes the reaped
+         * tasks. It reads the Clock port, so a test that calls run_pass() moves a ManualClock.
+         * The mutex only guards the sleep.
          */
         class SUSHIRUNTIME_API ClusterMonitor final
         {
@@ -103,8 +102,7 @@ namespace SushiRuntime
                  * @param clock The clock every pass and sleep reads; outlives the monitor.
                  */
                 ClusterMonitor(WorkerDirectory& directory, PendingTasks& pending,
-                               HeldNodes& held, SharedBuffers& buffers,
-                               BufferExchange& exchange, Transport& transport,
+                               HeldNodes& held, NodeReturn& returned, Transport& transport,
                                const ClusterMonitorOptions& options, const Clock& clock);
 
                 /** @brief Calls stop(). */
@@ -117,18 +115,18 @@ namespace SushiRuntime
 
                 /**
                  * @brief Starts the thread; called once, after the transport started.
-                 * @param sink Receives the tasks taken back; outlives stop().
+                 * @pre The NodeReturn has a sink, which outlives stop().
                  */
-                void start(Internal::Graph::OffloadSink& sink);
+                void start();
 
                 /**
                  * @brief Runs one pass on the calling thread, without a thread of the monitor.
                  *
                  * The thread's loop calls it; a test that owns the clock calls it instead of
                  * waiting for the thread.
-                 * @param sink Receives the tasks taken back.
+                 * @pre The NodeReturn has a sink.
                  */
-                void run_pass(Internal::Graph::OffloadSink& sink);
+                void run_pass();
 
                 /**
                  * @brief Wakes the thread and joins it; a second call does nothing.
@@ -164,9 +162,6 @@ namespace SushiRuntime
                 /** @brief Runs passes until stop(). */
                 void run() noexcept;
 
-                /** @brief Returns the clock's reading as a point of the steady clock. */
-                [[nodiscard]] std::chrono::steady_clock::time_point now() const noexcept;
-
                 /** @brief Sends PING to every alive worker, with the send time as the token. */
                 void ping_workers();
 
@@ -176,18 +171,16 @@ namespace SushiRuntime
                 /** @brief Closes the peers the step lists, sending GOODBYE to the silent ones. */
                 void close_peers(const MonitorActions& actions);
 
-                /** @brief Counts the reaped tasks and resubmits them; the step's counts rise first. */
-                void resubmit_reaped(const MonitorActions& actions,
-                                     Internal::Graph::OffloadSink& sink);
+                /** @brief Counts the reaped tasks and resubmits them; the counts rise first. */
+                void resubmit_reaped(const MonitorActions& actions);
 
                 /** @brief Re-offers the held nodes whose wait has ended. */
-                void release_expired_holds(std::chrono::steady_clock::time_point at,
-                                           Internal::Graph::OffloadSink& sink);
+                void release_expired_holds(std::chrono::steady_clock::time_point at);
 
                 /** @brief Logs the reaped tasks the step kept. */
                 void log_reaped_tasks(const MonitorActions& actions) const;
 
-                /// @brief Sessions, liveness and handshake deadlines.
+                /// @brief Sessions, liveness and registration deadlines.
                 WorkerDirectory& directory_;
 
                 /// @brief The tasks whose limits are checked.
@@ -196,11 +189,8 @@ namespace SushiRuntime
                 /// @brief The nodes whose waits end.
                 HeldNodes& held_;
 
-                /// @brief Bumped for every task taken back.
-                SharedBuffers& buffers_;
-
-                /// @brief Told to forget every task taken back.
-                BufferExchange& exchange_;
+                /// @brief Takes the reaped tasks and the nodes whose wait has ended.
+                NodeReturn& returned_;
 
                 /// @brief Carries the pings and closes peers.
                 Transport& transport_;
@@ -236,9 +226,6 @@ namespace SushiRuntime
                 /// @brief The monitor thread.
                 std::thread thread_;
 
-                /// @brief Receives the tasks taken back; set by start().
-                Internal::Graph::OffloadSink* sink_ = nullptr;
-
                 /// @brief Tasks past the task deadline.
                 std::atomic<std::uint64_t> reaped_deadline_{0};
 
@@ -247,9 +234,6 @@ namespace SushiRuntime
 
                 /// @brief Tasks a worker stopped holding.
                 std::atomic<std::uint64_t> reaped_lost_result_{0};
-
-                /// @brief Tasks the monitor resubmitted.
-                std::atomic<std::uint64_t> redispatched_{0};
 
                 /// @brief What the step remembers; touched by the pass runner only.
                 MonitorState state_;
@@ -262,10 +246,6 @@ namespace SushiRuntime
 
                 /// @brief The tasks one pass took back; touched by the pass runner only.
                 std::vector<PendingTask> tasks_;
-
-                /// @brief The encoded PING or GOODBYE; touched by the pass runner only.
-                std::vector<std::byte> payload_;
         };
-
     } // namespace Distributed
 } // namespace SushiRuntime

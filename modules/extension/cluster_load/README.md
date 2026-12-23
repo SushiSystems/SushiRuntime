@@ -19,24 +19,24 @@ It depends on `core`, `api` and `machine`.
 
 ## offload_policy.hpp
 
-`WorkerDirectory::pick()` offers the policy the registered, alive workers that are below their
-`max_jobs` and registered the kernel of the task's operation, under the directory's mutex. It
-does not call the policy when no such worker has room, and an answer that names a worker it did
-not offer counts as no pick. Workers of one cluster may therefore hold different kernels.
+`pick_by_policy()` of `offload_coordination` offers the policy the registered, alive workers that are
+below their `max_jobs` and registered the kernel of the task's operation, under the directory's
+mutex. It does not call the policy when no such worker has room, and an answer that names a worker it
+did not offer counts as no pick. Workers of one cluster may therefore hold different kernels.
 
 `WorkerLoad::facts` points at the `NodeFacts` the worker sent in `HELLO`: its name
 (`facts->name`), operating system, labels and devices. The pointer is not null in a load the
 directory builds and is valid only during the `pick_worker()` call, so a policy that keeps a fact
-copies it. The facts belong to the worker's name, not to its `worker_id`: a worker that reconnects
-under the same name gets a new `worker_id` and its newest facts. `machine` is a dependency of
-this module for that type.
+copies it. The facts belong to the connection they came on: a worker that reconnects gets a new
+`worker_id` and the facts it then sends, and two workers of one name keep their own. `machine` is a
+dependency of this module for that type.
 
 `WorkerLoad::bytes_per_second` is the bandwidth of the output transfers the worker sent,
 weighted by `weighted_bandwidth()` of `machine`, and 0 before one; `WorkerDirectory` measures it
 from the first to the last chunk of each transfer. `LeastLoadedOffloadPolicy` does not read it.
 
 `WorkerSnapshot::facts` holds a copy of the same `NodeFacts`, so `ClusterStatistics::workers` shows
-the facts a policy was offered, and the newest ones after a worker reconnects.
+the facts a policy was offered.
 
 `LeastLoadedOffloadPolicy` is the default. It returns nothing, which runs the task locally, when
 the task's inputs total fewer bytes than `min_offload_bytes` (64 KiB unless the constructor is
@@ -75,10 +75,15 @@ brick that causes each count. What each field means to a user is in §9 of the g
 
 | Fields | Kept by |
 | --- | --- |
-| `offloaded`, `declined`, `send_queue_full` | `OffloadDispatcher` |
-| `tasks_reaped_deadline`, `tasks_reaped_unacknowledged`, `tasks_reaped_lost_result`, part of `redispatched` | `ClusterMonitor` |
+| `offloaded`, `declined` | `OffloadDispatcher` |
+| `send_queue_full` | `TaskSender` |
+| `redispatched` | `NodeReturn` |
+| `completed_remote` | `ResultSettler` |
+| `tasks_reaped_deadline`, `tasks_reaped_unacknowledged`, `tasks_reaped_lost_result` | `ClusterMonitor` |
 | `chunks_sent`, `chunks_received`, `transfers_aborted`, part of `stale_writebacks` | `BufferExchange` |
-| `completed_remote`, `handshake_rejected_auth`, `handshake_rejected_version`, `peers_lost`, `peers_closed_malformed`, the rest of `redispatched` and `stale_writebacks` | `DistributedCoordinator` |
+| the rest of `stale_writebacks` | `TransferFrames` |
+| `handshake_rejected_auth`, `handshake_rejected_version` | `RefusedConnections` |
+| `peers_lost`, `peers_closed_malformed` | `PeerDeparture` |
 | `bytes_sent`, `bytes_received` | the transport |
 | `alive_workers`, `workers` | `WorkerDirectory` |
 | `pending_tasks` | `PendingTasks` |

@@ -7,6 +7,7 @@ sushiruntime_add_module(
     NAME master_link TIER extension INTERNAL
     SOURCES
         link_tick.cpp
+        master_connection.cpp
         master_link.cpp
-    DEPENDS core log machine task transport wire link_security
+    DEPENDS core log transport wire
     PRIVATE_DEPENDS frame_transport)

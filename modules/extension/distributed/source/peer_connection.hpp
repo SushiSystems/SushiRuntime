@@ -35,14 +35,23 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
+#include <string>
 #include <thread>
+#include <vector>
 
 #include <SushiRuntime/core/export.hpp>
 #include <SushiRuntime/core/span.hpp>
 #include <SushiRuntime/transport/transport.hpp>
 #include <SushiRuntime/transport/message_type.hpp>
+#include <SushiRuntime/frame_transport/guarded_events.hpp>
 #include <SushiRuntime/frame_transport/outbox.hpp>
+#include <SushiRuntime/link_security/frame_decoder.hpp>
+#include <SushiRuntime/link_security/frame_encoder.hpp>
 #include <SushiRuntime/network_socket/socket.hpp>
+#include <SushiRuntime/network_socket/socket_result.hpp>
+
+#include "proved_link.hpp"
 
 namespace SushiRuntime
 {
@@ -64,11 +73,11 @@ namespace SushiRuntime
         };
 
         /**
-         * @brief Runs one connected socket: a reader thread, a writer thread and an outbox.
+         * @brief Runs one proved connection: a reader thread, a writer thread and an outbox.
          *
-         * The reader checks each 12-byte header, reads the payload into one reused buffer and
-         * makes every event of the peer, on_peer_connected() first and on_peer_lost() last,
-         * so they never overlap. The connection is the outbox's only popper. It owns no
+         * The reader checks each frame, reads the payload into one reused buffer and makes
+         * every event of the peer, on_peer_connected() first and on_peer_lost() last, so they
+         * never overlap. The connection is the outbox's only popper. It owns no
          * mutex of its own; push, close and the counters may be called from any thread.
          */
         class SUSHIRUNTIME_API PeerConnection final
@@ -81,8 +90,8 @@ namespace SushiRuntime
                  * @param events Outlives the connection; in TCPTransport an adapter that also
                  *        updates the peer table, so the table learns of the loss first.
                  */
-                PeerConnection(PeerID peer, Socket socket, PeerDescription info,
-                               const PeerConnectionOptions& options, TransportEvents& events);
+                PeerConnection(PeerID peer, ProvedLink link, const PeerConnectionOptions& options,
+                               TransportEvents& events);
 
                 /** @brief Calls stop(). */
                 ~PeerConnection();
@@ -138,14 +147,24 @@ namespace SushiRuntime
                 /**
                  * @brief Runs the reader: events, frames, then the loss.
                  *
-                 * A header that fails decode_frame_header() ends the connection with BadMagic,
-                 * VersionMismatch or MalformedFrame; after VersionMismatch the reader first
-                 * queues REJECT(version) and closes the outbox. An exception out of on_frame()
-                 * is caught without a rethrow and ends the connection with HandlerFailed.
+                 * An event that throws ends the connection with HandlerFailed.
                  */
                 void read_loop() noexcept;
 
-                /** @brief Runs the writer: pops the outbox and writes header, then payload. */
+                /**
+                 * @brief Reads and checks one frame.
+                 * @param body Receives the payload at its front; it grows and never shrinks.
+                 * @return The loss that ends the connection, or nothing.
+                 */
+                [[nodiscard]] std::optional<PeerLoss> read_frame(std::vector<std::byte>& body);
+
+                /** @brief Fills a buffer from the socket and counts what arrived. */
+                [[nodiscard]] SocketResult read_counted(SushiRuntime::span<std::byte> bytes);
+
+                /** @brief Describes a read that ended the connection. */
+                [[nodiscard]] PeerLoss loss_of_read(const SocketResult& read) const;
+
+                /** @brief Runs the writer: pops the outbox and writes each frame. */
                 void write_loop() noexcept;
 
                 /**
@@ -178,8 +197,14 @@ namespace SushiRuntime
                 /// @brief The settings the transport gave.
                 PeerConnectionOptions options_;
 
-                /// @brief Receives this peer's events.
-                TransportEvents& events_;
+                /// @brief Makes this peer's events.
+                GuardedEvents events_;
+
+                /// @brief Gives each frame its form on the way out; the writer's alone.
+                FrameEncoder encoder_;
+
+                /// @brief Checks each frame on the way in; the reader's alone.
+                FrameDecoder decoder_;
 
                 /// @brief What the writer is owed.
                 Outbox outbox_;

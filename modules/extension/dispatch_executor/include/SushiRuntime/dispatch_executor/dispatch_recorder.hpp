@@ -42,6 +42,7 @@
 #include <SushiRuntime/region/buffer_region.hpp>
 #include <SushiRuntime/region/liveness.hpp>
 
+#include <SushiRuntime/dispatch_executor/cache_lease.hpp>
 #include <SushiRuntime/dispatch_executor/dispatch_job.hpp>
 
 namespace SushiRuntime
@@ -87,15 +88,16 @@ namespace SushiRuntime
 
             private:
                 /**
-                 * @brief Borrows each view as a buffer and adds what Role makes of it.
+                 * @brief Borrows the memory of each lease as a buffer and adds what Role makes of
+                 *        it.
                  * @tparam Role Reads or Writes; its keys go to regions, its lives to lives.
-                 * @return Nothing, or the runtime's refusal of a view.
+                 * @return Nothing, or the runtime's refusal of a buffer.
                  */
                 template <typename Role>
-                [[nodiscard]] Result<void> add_views(const std::vector<BufferView>& views,
-                                                     DeviceIndex device,
-                                                     std::vector<BufferRegion>& regions,
-                                                     std::vector<LivenessObserver>& lives);
+                [[nodiscard]] Result<void> add_buffers(const std::vector<CacheLease>& leases,
+                                                       DeviceIndex device,
+                                                       std::vector<BufferRegion>& regions,
+                                                       std::vector<LivenessObserver>& lives);
 
                 /// @brief Holds the tasks of the batch being run; cleared for each batch.
                 Graph graph_;

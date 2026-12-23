@@ -11,8 +11,8 @@ A section is named after a test file, and a subsection after the test, helper or
 
 The file instantiates the `TransportContract` suite of `tests/support/transport_contract.hpp` on a
 master and a worker endpoint of one `InProcessFabric`. The suite is one typed suite with one case per
-promise, and `tests/extension/distributed/README.md` lists its TCP instantiation. `Small_InProcessTransport`
-gives each endpoint an `ExecutorDrive` over one shared `SeededExecutor` and a `ManualClock`, and a wait
+promise, and `tests/extension/distributed/README.md` lists its two TCP instantiations.
+`Small_InProcessTransport` gives each endpoint an `ExecutorDrive` over one shared `SeededExecutor` and a `ManualClock`, and a wait
 steps the executor until the posted pump rounds are done, so those cases are small.
 `Medium_InProcessTransport` instantiates `ThreadedTransportContract`, which gives each endpoint a
 `ThreadDrive` and holds the one promise that needs real threads. An `EventRecorder` implements
@@ -38,6 +38,31 @@ event, outside the recorder's lock. No case sleeps.
 | `ASendAfterStopReturnsStopped` | After `stop()`, called twice, a send returns `Stopped`. |
 | `AStoppedTransportCannotStartAgain` | A `start()` after `stop()` returns `AlreadyStarted` and makes no event. |
 | `AStreamOfferedAfterStopReturnsStoppedAndIsDestroyed` | `send_stream()` on a stopped transport returns `Stopped` and destroys its source before it returns. |
+
+### Small_InProcessWorker
+
+A worker endpoint alone or with its master, on the threadless `ExecutorFabric`; the test advances the
+clock.
+
+| Test | What it proves |
+| --- | --- |
+| `AWorkerBehindACutLinkConnectsOnceItIsRestored` | A worker whose link is cut connects on the attempt after it is restored. |
+| `ALostWorkerConnectsAgainAfterItsDelay` | A lost worker waits its delay, then opens a connection with a new id. |
+| `AWorkerGivesUpWhenNoMasterStartsInItsTime` | The worker abandons at `connect_timeout` and makes no attempt after it. |
+
+## test_in_process_fabric.cpp
+
+The file tests what the fabric does with a frame in flight, on one link whose endpoints both record what
+reaches them.
+
+| Test | What it proves |
+| --- | --- |
+| `ADroppedFrameNeverArrives`, `ADuplicatedFrameArrivesTwice` | A dropped frame is gone and the one after it arrives; a duplicated one arrives twice, before the frame sent after it. |
+| `AHeldFrameArrivesWithTheFlush` | A held frame waits, is counted by the fabric, and arrives with the flush. |
+| `Small_InProcessFabricFlush.AFlushWithoutASeedKeepsTheOrder`, `AFlushWithASeedReplaysItsOwnOrder` | Without a seed the held frames arrive in their order; a seed changes the order and gives the same one again. |
+| `ACutLinkLosesFramesBothWaysAndTellsNeitherSide`, `ARestoredLinkCarriesFramesOnTheSameConnection` | A cut link loses frames both ways and neither side hears of a loss; restored, it carries the next frame over the same connection. |
+| `APolicySeesTheWayTheWorkerAndTheFrame` | The policy is told the direction, the worker's index, the type, the flags and the payload. |
+| `WorkersAreNumberedAsTheyAreMade` | The fabric counts its workers and numbers them from 0. |
 
 ## test_executor_drive.cpp and test_thread_drive.cpp
 

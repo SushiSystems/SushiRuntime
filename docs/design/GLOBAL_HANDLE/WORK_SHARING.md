@@ -104,7 +104,8 @@ the link has carried, with the same exponential weighting as the device times.
 An executor is named by where it runs, a local queue or a worker's device (`PartExecutor`), not by
 its `DeviceKey`, which two machines can share. An executor behind a link takes parts of a split
 and never a whole node: whole nodes are placed on this machine, so a remote executor only ever
-receives work that states what it reads and writes.
+receives work that states what it reads and writes. A part out on a worker takes one of the jobs that
+worker admits, as a whole task does, and a part that finds none free runs on this machine.
 
 A part runs through `PartRunner`: `QueuePartRunner` submits it to a local queue, and the remote
 runner sends it to the worker that owns the device. Each completes one share of the node; the node
@@ -148,7 +149,11 @@ step into the next gives the same adaptation without the launches.
 A remote part returns only the bytes it writes. `TASK_DISPATCH` carries the byte runs of the part's
 write regions, the worker sends those runs alone, and the master lands them in the instance of the
 join device, refusing a chunk outside them. Every part of a node writes the version current at the
-node's start, and the node raises it once when it completes. Inputs still travel whole.
+node's start, and the node raises it once when it completes. Inputs travel whole. An operand the
+part updates is an input too, named after the others, so the worker starts from the bytes the operand
+held before the node; the part kernel sees that copy past the operands of its split. Where the master
+keeps the bytes of such a part until it ends is on
+[a page of layered execution](../LAYERED_EXECUTION/DISTRIBUTED_MEMORY.md).
 
 ### The size of a part's parameters
 

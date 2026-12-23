@@ -58,6 +58,10 @@ namespace SushiRuntime
                 /** @brief Stops holding a task whose result left or cannot leave. */
                 void let_go(std::uint64_t task_id, std::uint64_t generation) noexcept;
 
+                /** @brief Returns whether a task is held for the connection it came on. */
+                [[nodiscard]] bool is_held(std::uint64_t task_id,
+                                           std::uint64_t generation) const noexcept;
+
                 /** @brief Forgets every task and the idle value; the connection is gone. */
                 void reset() noexcept;
 

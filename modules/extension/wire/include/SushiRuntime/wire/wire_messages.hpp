@@ -23,17 +23,15 @@
 
 /**
  * @file wire_messages.hpp
- * @brief Declares the sixteen messages of protocol version 6, each with encode and decode.
+ * @brief Declares the messages two peers exchange, each with encode and decode.
  * @author Mustafa Garip
  * @see modules/extension/wire/README.md
  */
 
 #pragma once
 
-#include <array>
 #include <cstddef>
 #include <cstdint>
-#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -43,10 +41,7 @@
 #include <SushiRuntime/core/operation_id.hpp>
 
 #include <SushiRuntime/machine/byte_runs.hpp>
-#include <SushiRuntime/machine/device_kind.hpp>
-#include <SushiRuntime/machine/operating_system.hpp>
 
-#include <SushiRuntime/handle/device_key.hpp>
 #include <SushiRuntime/handle/global_handle.hpp>
 #include <SushiRuntime/transport/buffer_handle.hpp>
 #include <SushiRuntime/transport/message_type.hpp>
@@ -55,23 +50,17 @@
 
 namespace SushiRuntime::Distributed::Wire
 {
-    /** @brief Holds the size of a handshake nonce in bytes. */
-    inline constexpr std::size_t K_NONCE_BYTES = 32;
-
-    /** @brief Holds the size of a handshake proof in bytes. */
-    inline constexpr std::size_t K_PROOF_BYTES = 32;
-
     /** @brief Holds the encoded size of a BufferHandle: id, version, size. */
     inline constexpr std::size_t K_BUFFER_HANDLE_BYTES = 28;
 
     /**
-     * @brief Names why a handshake is refused.
+     * @brief Names why a peer is refused; the values are frozen for every protocol version.
      */
     enum class RejectReason : std::uint8_t
     {
         Version = 1,    /**< The two sides carry different protocol versions. */
         Authentication, /**< The proof did not verify. */
-        Malformed,      /**< A handshake frame did not decode. */
+        Malformed,      /**< A frame did not decode. */
         Busy,           /**< The receiver takes no more peers. */
     };
 
@@ -114,163 +103,11 @@ namespace SushiRuntime::Distributed::Wire
     enum class AbortReason : std::uint8_t
     {
         Stale = 1, /**< The buffer moved past the requested version. */
-        Gone,      /**< The buffer is not shared any more. */
-    };
-
-    /** @brief Holds one measured throughput of a worker's device: a kind of work and its rate. */
-    struct HelloThroughput
-    {
-        std::uint32_t kind = 0;            /**< OperationKind::value of the work. */
-        double operations_per_second = 0.0; /**< Rate of that kind; finite and not negative. */
-
-        /** @brief Returns whether both fields are equal. */
-        [[nodiscard]] bool operator==(const HelloThroughput& other) const noexcept
-        {
-            return kind == other.kind && operations_per_second == other.operations_per_second;
-        }
+        Gone,      /**< No task of the worker reads the version, or its bytes cannot be copied. */
     };
 
     /**
-     * @brief Holds the static profile of one worker's device: the fields of the device profile file the
-     *        cost model reads, less the copy paths, which name the worker's own memory.
-     *
-     * Every number is finite and not negative. A profile whose numbers are all zero and that holds no
-     * throughput states nothing; the master then prices the device by the static default of its kind.
-     */
-    struct HelloDeviceProfile
-    {
-        std::uint64_t capacity_bytes = 0;            /**< Bytes the device's memory pool holds. */
-        std::uint64_t reserve_bytes = 0;             /**< Bytes of the pool the runtime leaves free. */
-        double memory_bandwidth = 0.0;               /**< Bytes per second in the device's own memory. */
-        double base_throughput = 0.0;                /**< Operations per second of a kind with no entry. */
-        std::vector<HelloThroughput> throughputs;    /**< Operations per second per kind; a repeated kind keeps its last rate. */
-        std::optional<double> power_watts;           /**< Watts the device draws while busy; nothing when unstated. */
-
-        /** @brief Returns whether the profile states nothing: every number zero, no throughput, no power. */
-        [[nodiscard]] bool is_empty() const noexcept
-        {
-            return capacity_bytes == 0 && reserve_bytes == 0 && memory_bandwidth == 0.0 &&
-                   base_throughput == 0.0 && throughputs.empty() && !power_watts;
-        }
-    };
-
-    /**
-     * @brief Describes one device of the worker inside a HELLO.
-     *
-     * A decoded entry's name is a view into the payload.
-     */
-    struct HelloDevice
-    {
-        DeviceKind kind = DeviceKind::Other; /**< Class of the device. */
-        std::string_view name;               /**< Name the device reports, at most 255 bytes. */
-        std::uint64_t memory_bytes = 0;      /**< Global memory of the device. */
-        DeviceKey key;                       /**< The device as the worker's runtime names it. */
-        HelloDeviceProfile profile;          /**< The device's static profile; empty when the worker has none. */
-    };
-
-    /**
-     * @brief Holds one label of the worker inside a HELLO.
-     *
-     * A decoded entry's key and value are views into the payload.
-     */
-    struct HelloLabel
-    {
-        std::string_view key;   /**< Key of the label, at most 255 bytes. */
-        std::string_view value; /**< Value of the label, at most 255 bytes. */
-    };
-
-    /**
-     * @brief Opens the handshake: the worker's nonce and what it is.
-     *
-     * A decoded message's strings are views into the payload, and so are the strings of its
-     * devices and labels.
-     */
-    struct HelloMessage
-    {
-        /** @brief Holds the type byte of this message. */
-        static constexpr MessageType K_TYPE = MessageType::Hello;
-
-        /** @brief Appends the payload to out. */
-        [[nodiscard]] SUSHIRUNTIME_API CodecStatus encode(std::vector<std::byte>& out) const;
-
-        /** @brief Reads a payload into out. */
-        [[nodiscard]] SUSHIRUNTIME_API static DecodeResult
-        decode(SushiRuntime::span<const std::byte> payload, HelloMessage& out);
-
-        /** @brief Holds the worker's random nonce. */
-        std::array<std::byte, K_NONCE_BYTES> worker_nonce{};
-
-        /** @brief Holds the worker's build identifier, at most 255 bytes. */
-        std::string_view build_id;
-
-        /** @brief Holds the worker's display name, at most 255 bytes. */
-        std::string_view node_name;
-
-        /** @brief Holds the system the worker runs. */
-        OperatingSystem operating_system = OperatingSystem::Unknown;
-
-        /** @brief Holds the devices of the worker, in the order its runtime lists them. */
-        std::vector<HelloDevice> devices;
-
-        /** @brief Holds the labels of the worker, in the order given. */
-        std::vector<HelloLabel> labels;
-    };
-
-    /**
-     * @brief Answers a HELLO: the master's nonce, its proof and the session.
-     */
-    struct ChallengeMessage
-    {
-        /** @brief Holds the type byte of this message. */
-        static constexpr MessageType K_TYPE = MessageType::Challenge;
-
-        /** @brief Appends the payload to out. */
-        [[nodiscard]] SUSHIRUNTIME_API CodecStatus encode(std::vector<std::byte>& out) const;
-
-        /** @brief Reads a payload into out. */
-        [[nodiscard]] SUSHIRUNTIME_API static DecodeResult
-        decode(SushiRuntime::span<const std::byte> payload, ChallengeMessage& out);
-
-        /** @brief Holds the master's random nonce. */
-        std::array<std::byte, K_NONCE_BYTES> master_nonce{};
-
-        /** @brief Holds the master's proof that it knows the secret. */
-        std::array<std::byte, K_PROOF_BYTES> master_proof{};
-
-        /** @brief Holds the random identifier of the master's session. */
-        std::uint64_t session_id = 0;
-    };
-
-    /**
-     * @brief Answers a CHALLENGE: the worker's proof and what it can run.
-     */
-    struct ProofMessage
-    {
-        /** @brief Holds the type byte of this message. */
-        static constexpr MessageType K_TYPE = MessageType::Proof;
-
-        /** @brief Appends the payload to out. */
-        [[nodiscard]] SUSHIRUNTIME_API CodecStatus encode(std::vector<std::byte>& out) const;
-
-        /** @brief Reads a payload into out, reusing the capacity of its list. */
-        [[nodiscard]] SUSHIRUNTIME_API static DecodeResult
-        decode(SushiRuntime::span<const std::byte> payload, ProofMessage& out);
-
-        /** @brief Holds the worker's proof that it knows the secret. */
-        std::array<std::byte, K_PROOF_BYTES> worker_proof{};
-
-        /** @brief Holds the operations the worker has a kernel for. */
-        std::vector<OperationID> ops;
-
-        /** @brief Holds the number of tasks the worker queues at most. */
-        std::uint32_t max_jobs = 0;
-
-        /** @brief Holds the worker's buffer cache budget in bytes. */
-        std::uint64_t cache_budget = 0;
-    };
-
-    /**
-     * @brief Closes the handshake: the worker's id and the session's timings.
+     * @brief Answers a REGISTER: the worker's id and the session's timings.
      */
     struct WelcomeMessage
     {
@@ -287,6 +124,9 @@ namespace SushiRuntime::Distributed::Wire
         /** @brief Holds the id the master gave the worker. */
         std::uint32_t worker_id = 0;
 
+        /** @brief Holds the random identifier of the master's session. */
+        std::uint64_t session_id = 0;
+
         /** @brief Holds the silence, in milliseconds, after which a peer counts as lost. */
         std::uint32_t liveness_timeout_ms = 0;
 
@@ -298,7 +138,7 @@ namespace SushiRuntime::Distributed::Wire
     };
 
     /**
-     * @brief Refuses a handshake in words.
+     * @brief Refuses a peer in words.
      *
      * The layout is frozen for every protocol version. A decoded message's text is a view
      * into the payload.
@@ -419,7 +259,10 @@ namespace SushiRuntime::Distributed::Wire
          */
         std::vector<std::uint64_t> parameters;
 
-        /** @brief Holds the buffers the kernel reads. */
+        /**
+         * @brief Holds the buffers the kernel reads. A part names last the ones it also writes, for
+         *        the bytes they hold before it.
+         */
         std::vector<BufferHandle> inputs;
 
         /** @brief Holds the buffers the kernel writes, at the versions its output must carry. */
@@ -437,7 +280,8 @@ namespace SushiRuntime::Distributed::Wire
         /**
          * @brief Holds, for a part, one entry per output in outputs order; empty for a task that runs whole.
          *
-         * The inputs take the operand positions no output names, in order.
+         * The inputs take the operand positions no output names, in order, so the old bytes of a
+         * buffer the part also writes stand past the operands of its split.
          */
         std::vector<PartOutput> part_outputs;
 

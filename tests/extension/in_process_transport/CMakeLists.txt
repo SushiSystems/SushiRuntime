@@ -9,5 +9,6 @@ sushiruntime_add_module_tests(
         compile_in_process_transport_log_category.cpp
         compile_transport_drive.cpp
         test_executor_drive.cpp
+        test_in_process_fabric.cpp
         test_in_process_transport.cpp
         test_thread_drive.cpp)

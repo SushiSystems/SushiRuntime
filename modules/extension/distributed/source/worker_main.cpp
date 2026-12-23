@@ -49,9 +49,9 @@
 #include <SushiRuntime/distributed/shared_secret.hpp>
 #include <SushiRuntime/distributed/tcp_transport.hpp>
 #include <SushiRuntime/distributed/worker_agent.hpp>
-#include <SushiRuntime/network_socket/socket.hpp>
 #include <SushiRuntime/wire/wire_frame.hpp>
 #include <SushiRuntime/process_environment/stop_signal.hpp>
+#include <SushiRuntime/topology/host_identity.hpp>
 
 #include <SushiRuntime/distributed/worker_options_parser.hpp>
 #include "worker_session.hpp"
@@ -133,16 +133,14 @@ namespace SushiRuntime
             /** @brief Returns the name a worker takes when its options give none. */
             [[nodiscard]] std::string default_worker_name()
             {
-                std::string name = host_name();
+                std::string name = Internal::Topology::host_name();
                 return name.empty() ? std::string(K_FALLBACK_NAME) : name;
             }
 
             /** @brief Returns the settings of the agent a worker process runs. */
-            [[nodiscard]] WorkerAgentOptions make_agent_options(const WorkerOptions& options,
-                                                                SharedSecret secret)
+            [[nodiscard]] WorkerAgentOptions make_agent_options(const WorkerOptions& options)
             {
                 WorkerAgentOptions agent;
-                agent.secret = std::move(secret);
                 agent.name = options.name.empty() ? default_worker_name() : options.name;
                 agent.max_jobs = options.max_jobs;
                 agent.cache_bytes = options.cache_bytes;
@@ -152,9 +150,11 @@ namespace SushiRuntime
             }
 
             /** @brief Returns the settings of the transport a worker process connects with. */
-            [[nodiscard]] TCPWorkerOptions make_transport_options(const WorkerOptions& options)
+            [[nodiscard]] TCPWorkerOptions make_transport_options(const WorkerOptions& options,
+                                                                  SharedSecret secret)
             {
                 TCPWorkerOptions transport;
+                transport.secret = std::move(secret);
                 transport.connect_timeout = options.connect_timeout;
                 transport.reconnect = options.reconnect;
                 return transport;
@@ -183,11 +183,11 @@ namespace SushiRuntime
                             options.master.to_string(), Wire::K_PROTOCOL_VERSION,
                             secret.empty() ? "off" : "on");
 
-                return serve_worker(*created,
-                                    TCPTransport::make_worker(options.master,
-                                                              make_transport_options(options)),
-                                    std::move(kernels),
-                                    make_agent_options(options, std::move(secret)), stop_signal);
+                return serve_worker(
+                    *created,
+                    TCPTransport::make_worker(options.master,
+                                              make_transport_options(options, std::move(secret))),
+                    std::move(kernels), make_agent_options(options), stop_signal);
             }
         } // namespace
 

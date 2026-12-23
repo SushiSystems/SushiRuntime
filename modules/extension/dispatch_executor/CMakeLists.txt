@@ -7,6 +7,8 @@ sushiruntime_add_module(
     NAME dispatch_executor TIER extension INTERNAL
     SYCL
     SOURCES
+        cache_budget.cpp
+        cache_lease.cpp
         dispatch_executor.cpp
         dispatch_job.cpp
         dispatch_plan.cpp
@@ -14,7 +16,9 @@ sushiruntime_add_module(
         dispatch_run.cpp
         dispatch_settler.cpp
         held_tasks.cpp
+        instance_store.cpp
+        operand_pinner.cpp
         worker_buffer_cache.cpp
-    DEPENDS core log api device region machine transport wire worker_types
-    PRIVATE_DEPENDS frame_transport handle
+    DEPENDS core handle log api region machine transport wire worker_types
+    PRIVATE_DEPENDS coherence frame_transport memory task
     EXTERNAL SushiLog::text)

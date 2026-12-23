@@ -245,17 +245,17 @@ namespace SushiRuntime
             parts_->run.quiescence.set_drain_call(call, owner);
         }
 
+        void TaskScheduler::close_run() noexcept
+        {
+            parts_->run.quiescence.close();
+        }
+
         bool TaskScheduler::run_failed() const
         {
             return parts_->run.outcome.has_failed();
         }
 
         std::optional<Error> TaskScheduler::run_error() const
-        void TaskScheduler::close_run() noexcept
-        {
-            parts_->run.quiescence.close();
-        }
-
         {
             return parts_->run.outcome.error();
         }

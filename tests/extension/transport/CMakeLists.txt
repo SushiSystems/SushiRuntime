@@ -10,4 +10,5 @@ sushiruntime_add_module_tests(
         test_endpoint.cpp
         test_message_type.cpp
         test_recording_transport_events.cpp
-        test_transport.cpp)
+        test_transport.cpp
+        test_transport_lifecycle.cpp)

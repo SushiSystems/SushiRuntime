@@ -23,12 +23,13 @@
 
 /**
  * @file test_scripted_worker.cpp
- * @brief Tests ScriptedWorker: on connect it sends a HELLO that names its facts.
+ * @brief Tests ScriptedWorker: on connect it sends a REGISTER that names its facts.
  * @see tests/extension/scripted_worker/README.md
  * @author Mustafa Garip
  */
 
 #include <chrono>
+#include <memory>
 
 #include <gtest/gtest.h>
 
@@ -36,16 +37,18 @@
 #include <SushiRuntime/scripted_worker/scripted_worker.hpp>
 #include <SushiRuntime/machine/node_facts.hpp>
 #include <SushiRuntime/transport/recording_transport_events.hpp>
-#include <SushiRuntime/wire/wire_messages.hpp>
+#include <SushiRuntime/wire/worker_registration.hpp>
 
 using namespace SushiRuntime;
 using namespace SushiRuntime::Distributed;
 
 namespace
 {
+    /** @brief Longest a test waits for a frame the fabric delivers at once. */
     constexpr std::chrono::seconds K_LIMIT{10};
 
-    TEST(Medium_ScriptedWorker, ConnectingSendsAHelloNamingItsFacts)
+    /** @brief Tests that the scripted worker registers under the name it was given. */
+    TEST(Medium_ScriptedWorker, ConnectingSendsARegisterNamingItsFacts)
     {
         InProcessFabric fabric;
         const std::shared_ptr<Transport> master = InProcessTransport::make_master(fabric);
@@ -56,11 +59,13 @@ namespace
 
         ASSERT_TRUE(worker.start());
 
-        ASSERT_TRUE(master_events.wait_for_frames(MessageType::Hello, 1, K_LIMIT));
-        Wire::HelloMessage hello;
-        ASSERT_TRUE(Wire::HelloMessage::decode(
-                        master_events.frames_of(MessageType::Hello)[0].payload, hello).ok());
-        EXPECT_EQ(hello.node_name, "rack-7");
+        ASSERT_TRUE(master_events.wait_for_frames(MessageType::Register, 1, K_LIMIT));
+        const RecordedFrame frame = master_events.frames_of(MessageType::Register)[0];
+        Wire::WorkerRegistration registration;
+        ASSERT_TRUE(Wire::WorkerRegistration::decode(
+                        {frame.payload.data(), frame.payload.size()}, registration)
+                        .ok());
+        EXPECT_EQ(registration.facts.name, "rack-7");
         master->stop();
     }
 } // namespace

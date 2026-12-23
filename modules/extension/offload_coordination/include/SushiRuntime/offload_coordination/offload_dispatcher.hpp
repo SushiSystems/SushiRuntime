@@ -23,7 +23,7 @@
 
 /**
  * @file offload_dispatcher.hpp
- * @brief Declares OffloadDispatcher, which marks offloadable nodes and dispatches them.
+ * @brief Declares OffloadDispatcher, which decides at dispatch where a marked node runs.
  * @author Mustafa Garip
  * @see modules/extension/offload_coordination/README.md
  */
@@ -31,72 +31,62 @@
 #pragma once
 
 #include <atomic>
-#include <cstddef>
-#include <chrono>
 #include <cstdint>
-#include <memory>
 #include <optional>
-#include <vector>
 
 #include <SushiRuntime/core/export.hpp>
-#include <SushiRuntime/core/span.hpp>
-#include <SushiRuntime/core/sushi_ptr.hpp>
-#include <SushiRuntime/handle/global_handle.hpp>
-#include <SushiRuntime/transport/transport.hpp>
-#include <SushiRuntime/buffer_exchange/shared_buffers.hpp>
-#include <SushiRuntime/pending_tasks/pending_tasks.hpp>
 #include <SushiRuntime/cluster_load/placement_decision.hpp>
-#include <SushiRuntime/machine/node_facts.hpp>
-#include <SushiRuntime/placement/placement_rules.hpp>
 
-#include <SushiRuntime/offload_coordination/held_nodes.hpp>
-#include <SushiRuntime/offload_coordination/rule_placement.hpp>
 #include <SushiRuntime/offload_coordination/offload_handles.hpp>
-#include <SushiRuntime/offload_coordination/producer_table.hpp>
-#include <SushiRuntime/offload_coordination/worker_directory.hpp>
 
 namespace SushiRuntime
 {
+    class Clock;
+    struct PlacementRule;
+
     namespace Internal::Graph
     {
         struct Node;
-        struct OffloadState;
-        class OffloadSink;
     }
 
     namespace Distributed
     {
-        /** @brief Holds the dispatches to a worker one node may have in one run. */
-        inline constexpr std::uint32_t K_MAXIMUM_OFFLOAD_ATTEMPTS = 2;
+        class CurrentHandles;
+        class HeldNodes;
+        class NodeReturn;
+        class NodeSender;
+        class OffloadPolicy;
+        class RulePlacement;
+        class SharedBuffers;
+        class WorkerDirectory;
 
         /**
          * @brief Holds the dispatcher's counters since it was built.
          */
         struct OffloadDispatcherStatistics
         {
-            std::uint64_t offloaded = 0;       /**< Dispatches queued to a worker. */
-            std::uint64_t declined = 0;        /**< try_offload() calls that returned false. */
-            std::uint64_t send_queue_full = 0; /**< Dispatches refused by a full queue. */
+            std::uint64_t offloaded = 0; /**< Nodes sent to a worker. */
+            std::uint64_t declined = 0;  /**< try_offload() calls that returned false. */
         };
 
         /**
-         * @brief Translates between graph nodes and the bricks: which node may leave, and how.
+         * @brief Asks a node's rule or the policy where it goes, and carries the answer out.
          *
-         * It is the only brick that reads a node's buffer lists and writes its OffloadState.
-         * It owns no mutex and no thread; it calls the shared buffers, the directory, the pending
-         * table and the transport one after another, each under that brick's own short lock.
+         * The answer is one of four: NodeSender sends the node, HeldNodes keeps it, NodeReturn
+         * ends its run, or the pool that offered it runs it. It owns no mutex and no thread; it
+         * calls the bricks one after another, each under that brick's own short lock.
          */
         class SUSHIRUNTIME_API OffloadDispatcher final
         {
             public:
                 /**
                  * @brief Builds a dispatcher over bricks that outlive it.
-                 * @param producers Records the producer of each version this dispatcher writes.
-                 * @param master The facts of the machine the master runs on; copied.
+                 * @param clock Read for the time a rule's wait is measured from; outlives it too.
                  */
-                OffloadDispatcher(SharedBuffers& buffers, WorkerDirectory& directory,
-                                  PendingTasks& pending, Transport& transport, HeldNodes& held,
-                                  ProducerTable& producers, NodeFacts master);
+                OffloadDispatcher(const SharedBuffers& buffers, WorkerDirectory& directory,
+                                  OffloadPolicy& policy, RulePlacement& placement,
+                                  HeldNodes& held, NodeSender& sender, NodeReturn& returned,
+                                  const Clock& clock) noexcept;
 
                 OffloadDispatcher(const OffloadDispatcher&) = delete;
                 OffloadDispatcher& operator=(const OffloadDispatcher&) = delete;
@@ -104,76 +94,40 @@ namespace SushiRuntime
                 OffloadDispatcher& operator=(OffloadDispatcher&&) = delete;
 
                 /**
-                 * @brief Marks each node a worker may run; the body of prepare() on the seam.
-                 *
-                 * A node qualifies when its op id is not 0, a worker runs the op or its rule names
-                 * another machine, its buffers are shared and written once; a remote-rule node
-                 * that fails this gets its UnreachableCause. One WARN per call leaves some local.
-                 * @param rules Null for none; each node's OffloadState::rules keeps it.
-                 */
-                void prepare(SushiRuntime::span<const sushi_ptr<Internal::Graph::Node>> nodes,
-                             const std::shared_ptr<const PlacementRules>& rules);
-
-                /**
                  * @brief Dispatches a ready node; the body of OffloadCoordinator::try_offload().
-                 * In order: a node its remote rule cannot send follows the absent policy; other
-                 * nodes decline at the attempt cap; resolve the handles; decide by the rule, else
-                 * by WorkerDirectory::pick(); dispatch() to a worker, or hold() for a wait.
-                 * @return False when the pool must run the node; true when a worker, a reaper
-                 *         or the held table owns it.
+                 *
+                 * A node that is marked unreachable, iterates a window this step set or is at the
+                 * attempt cap stays, by its remote rule's absent policy if it has one. Every other
+                 * node goes where its rule or the policy says, or is held for a wait.
+                 * @return False when the pool must run the node, true when another owner took it.
                  */
                 [[nodiscard]] bool try_offload(Internal::Graph::Node& node);
-
-                /**
-                 * @brief Bumps the buffers a locally finished node wrote, records the node as
-                 *        their producer and clears its attempt count; the body of
-                 *        OffloadCoordinator::on_local_completion().
-                 *
-                 * A node with live lists bumps the handles in live_writes, not its baked
-                 * list. A node without an OffloadState costs one null check.
-                 */
-                void complete_local(Internal::Graph::Node& node) noexcept;
-
-                /**
-                 * @brief Clears the attempt count of a node a worker finished.
-                 * @pre The caller owns the node: PendingTasks::take() returned it.
-                 */
-                void complete_remote(Internal::Graph::Node& node) noexcept;
-
-                /**
-                 * @brief Sets the sink a Fail rule ends a run through.
-                 * @pre No node is offered yet; the sink outlives the dispatcher's calls.
-                 */
-                void bind(Internal::Graph::OffloadSink& sink) noexcept;
 
                 /** @brief Returns the counters; reads atomics and takes no lock. */
                 [[nodiscard]] OffloadDispatcherStatistics statistics() const noexcept;
 
             private:
-                /** @brief Returns the rule of @p rules that won for a node, or null for none. */
-                [[nodiscard]] static const PlacementRule* winning_rule(
-                    const Internal::Graph::Node& node, const PlacementRules* rules) noexcept;
-
-                /** @brief Returns where a node goes: by its rule, else by the policy. */
+                /** @brief Returns where a node goes: by its rule, or by the policy without one. */
                 [[nodiscard]] PlacementDecision decide(const Internal::Graph::Node& node,
+                                                       const PlacementRule* rule,
                                                        std::uint64_t estimated_bytes);
 
                 /**
-                 * @brief Applies the absent policy of a node's remote rule when the node cannot
-                 *        reach the target: RulePlacement::decide_unreachable().
+                 * @brief Keeps a node that cannot leave: declines it, or applies the absent policy
+                 *        of its remote rule through RulePlacement::decide_unreachable().
+                 * @param remote_rule Null when no rule sends the node to another machine.
                  * @return False when the pool must run the node; true when the sink owns it.
                  */
-                [[nodiscard]] bool settle_unreachable(Internal::Graph::Node& node,
-                                                      const PlacementRule& rule,
-                                                      UnreachableCause cause);
+                [[nodiscard]] bool keep_here(Internal::Graph::Node& node,
+                                             const PlacementRule* remote_rule,
+                                             UnreachableCause cause);
 
                 /**
-                 * @brief Dispatches a node to the worker a decision named.
-                 * @pre The handles of the node are in the calling thread's scratch.
+                 * @brief Sends a node to the worker a decision named, or frees the slot it counted.
+                 * @return False when the node did not leave and the pool must run it.
                  */
-                [[nodiscard]] bool dispatch(Internal::Graph::Node& node,
-                                            Internal::Graph::OffloadState& state,
-                                            const RunOnWorker& target, std::size_t input_count);
+                [[nodiscard]] bool send(Internal::Graph::Node& node, const RunOnWorker& target,
+                                        CurrentHandles& handles);
 
                 /**
                  * @brief Hands a node to the held table until a decision's time.
@@ -189,50 +143,38 @@ namespace SushiRuntime
                  */
                 [[nodiscard]] bool refuse(Internal::Graph::Node& node, const FailRun& failure);
 
-                /** @brief Records @p node as the producer of the versions in @p written. */
-                void record_local(Internal::Graph::Node& node,
-                                  SushiRuntime::span<const BufferHandle> written) noexcept;
-
-                /** @brief Records @p node as the producer of the current versions of @p writes. */
-                void record_live_writes(Internal::Graph::Node& node,
-                                        const std::vector<GlobalHandle>& writes) noexcept;
-
-                /** @brief Counts one refused dispatch and returns false. */
+                /** @brief Counts one node that stays and returns false. */
                 [[nodiscard]] bool decline() noexcept;
 
                 /// @brief Names and versions of the shared buffers.
-                SharedBuffers& buffers_;
+                const SharedBuffers& buffers_;
 
-                /// @brief Picks the worker and counts its load.
+                /// @brief Shows the policy the alive workers and counts a slot on the one it names.
                 WorkerDirectory& directory_;
 
-                /// @brief Takes ownership of each dispatched node.
-                PendingTasks& pending_;
+                /// @brief Names the worker of a node no rule places.
+                OffloadPolicy& policy_;
 
-                /// @brief Carries the dispatch frame.
-                Transport& transport_;
+                /// @brief Places a node by its winning rule.
+                RulePlacement& placement_;
 
                 /// @brief Owns the nodes a rule holds for an absent worker.
                 HeldNodes& held_;
 
-                /// @brief Keeps the producer of each version this dispatcher writes.
-                ProducerTable& producers_;
+                /// @brief Sends a node to its worker.
+                NodeSender& sender_;
 
-                /// @brief Ends a run for a Fail rule; null until bind().
-                Internal::Graph::OffloadSink* sink_ = nullptr;
+                /// @brief Ends a run and frees the slot of a node that did not leave.
+                NodeReturn& returned_;
 
-                /// @brief Places a node by its winning rule.
-                RulePlacement rule_placement_;
+                /// @brief Tells when a node is offered.
+                const Clock& clock_;
 
-                /// @brief Dispatches queued to a worker.
+                /// @brief Nodes sent to a worker.
                 std::atomic<std::uint64_t> offloaded_{0};
 
                 /// @brief try_offload() calls that returned false.
                 std::atomic<std::uint64_t> declined_{0};
-
-                /// @brief Dispatches refused by a full queue.
-                std::atomic<std::uint64_t> send_queue_full_{0};
         };
-
     } // namespace Distributed
 } // namespace SushiRuntime

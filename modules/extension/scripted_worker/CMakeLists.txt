@@ -5,4 +5,4 @@
 
 sushiruntime_add_module(
     NAME scripted_worker TIER extension INTERNAL HEADER_ONLY
-    DEPENDS core machine transport wire frame_transport link_security in_process_transport)
+    DEPENDS core machine transport wire frame_transport in_process_transport)

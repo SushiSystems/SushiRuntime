@@ -678,6 +678,46 @@ TEST_F(Small_OffloadSeam, Regression_ARunDoesNotEndWhileANodeIsOut)
     EXPECT_EQ(ends, 1);
 }
 
+/** @brief Tests that a failed part ends its node and the run, and skips what waits for the node. */
+TEST_F(Small_OffloadSeam, AFailedPartEndsItsNodeAndTheRun)
+{
+    std::atomic<int> runs{0};
+    const sushi_ptr<Node> cut = make_counting_node(runs);
+    const sushi_ptr<Node> successor = make_counting_node(runs);
+    cut->add_successor(successor.get());
+    successor->region.intra_in_degree = 1;
+    successor->arm_in_degree();
+    // The part's share is the last one; the reference is the one its runner took.
+    cut->split_progress.open();
+    cut->add_ref();
+
+    scheduler_->fail_part(*cut, SushiRuntime::Error{SushiRuntime::ErrorCode::DeviceLost, "torn"});
+    stepped_.settle();
+    scheduler_->wait_quiescent();
+
+    ASSERT_TRUE(scheduler_->run_failed());
+    EXPECT_EQ(scheduler_->run_error()->message, "torn");
+    EXPECT_EQ(runs.load(), 0) << "a node of the ended run executed";
+    EXPECT_EQ(coordinator_.local_completions(), std::vector<Node*>{cut.get()});
+    EXPECT_EQ(cut->ref_count(), 1) << "the runner's reference was not released";
+}
+
+/** @brief Tests that a failed part leaves its node to the shares still out. */
+TEST_F(Small_OffloadSeam, AFailedPartLeavesTheNodeToItsOtherShares)
+{
+    std::atomic<int> runs{0};
+    const sushi_ptr<Node> cut = make_counting_node(runs);
+    cut->split_progress.open();
+    cut->split_progress.add_remote();
+    cut->add_ref();
+
+    scheduler_->fail_part(*cut, SushiRuntime::Error{SushiRuntime::ErrorCode::DeviceLost, "torn"});
+
+    EXPECT_TRUE(scheduler_->run_failed());
+    EXPECT_TRUE(coordinator_.local_completions().empty());
+    EXPECT_TRUE(cut->split_progress.arrive()) << "the node's other share is no longer the last";
+}
+
 /** @brief Runs a pool of one worker, which each test finds in a pause that only a wake ends. */
 class Medium_PausedPool : public ::testing::Test
 {

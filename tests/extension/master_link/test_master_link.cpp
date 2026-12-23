@@ -29,25 +29,33 @@
  */
 
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
-#include <cstring>
+#include <memory>
 #include <string>
-#include <thread>
 #include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
 
+#include <SushiLog/log/log_level.hpp>
+
 #include <SushiRuntime/core/clock.hpp>
-#include <SushiRuntime/core/span.hpp>
-#include <SushiRuntime/link_security/handshake.hpp>
+#include <SushiRuntime/core/operation_id.hpp>
+#include <SushiRuntime/in_process_transport/in_process_transport.hpp>
 #include <SushiRuntime/master_link/master_link.hpp>
+#include <SushiRuntime/test_runner/log_capture.hpp>
+#include <SushiRuntime/transport/recording_transport_events.hpp>
+#include <SushiRuntime/transport/transport.hpp>
 #include <SushiRuntime/wire/wire_messages.hpp>
+#include <SushiRuntime/wire/worker_registration.hpp>
 
 #include "support/executor_fabric.hpp"
+#include "support/worker_wire.hpp"
 
 using namespace SushiRuntime;
 using namespace SushiRuntime::Distributed;
+using namespace TestSupport::WorkerWire;
 using std::chrono::milliseconds;
 
 namespace
@@ -58,101 +66,36 @@ namespace
     /** @brief Holds a step of the fabric's clock that passes the delay before a worker reconnects. */
     constexpr std::uint64_t K_RECONNECT_NS = 2'000'000;
 
-    /** @brief Holds the byte every key of these tests is filled with. */
-    constexpr std::uint8_t K_SECRET_BYTE = 0x42;
-
     /** @brief Holds the time every manual clock starts at, in nanoseconds. */
     constexpr std::uint64_t K_START_NS = 3'600'000'000'000ull;
 
-    /** @brief Returns 32 key bytes that all hold @p value. */
-    std::vector<std::uint8_t> secret_of(std::uint8_t value)
+    /** @brief Returns what a worker named "worker-a" with two kernels says of itself. */
+    Wire::WorkerRegistration worker_a()
     {
-        return std::vector<std::uint8_t>(32, value);
+        Wire::WorkerRegistration worker;
+        worker.build_id = "build-1";
+        worker.facts.name = "worker-a";
+        worker.operations = {OperationID(7), OperationID(9)};
+        worker.max_jobs = 16;
+        worker.cache_budget = 4096;
+        return worker;
     }
 
-    /** @brief Returns a nonce whose bytes all hold @p value. */
-    HandshakeNonce nonce_of(std::uint8_t value)
-    {
-        HandshakeNonce nonce{};
-        nonce.bytes.fill(value);
-        return nonce;
-    }
-
-    /** @brief Returns the worker nonce a HELLO carries. */
-    HandshakeNonce nonce_in(const Wire::HelloMessage& hello)
-    {
-        HandshakeNonce nonce{};
-        std::memcpy(nonce.bytes.data(), hello.worker_nonce.data(), nonce.bytes.size());
-        return nonce;
-    }
-
-    /** @brief Returns the CHALLENGE a master holding @p secret sends for a worker's nonce. */
-    Wire::ChallengeMessage challenge_of(const std::vector<std::uint8_t>& secret,
-                                        std::uint64_t session_id,
-                                        const HandshakeNonce& worker_nonce)
-    {
-        const HandshakeNonce master_nonce = nonce_of(0x22);
-        const Sha256Digest proof =
-            compute_proof(HandshakeRole::Master,
-                          span<const std::uint8_t>(secret.data(), secret.size()), worker_nonce,
-                          master_nonce);
-
-        Wire::ChallengeMessage challenge;
-        std::memcpy(challenge.master_nonce.data(), master_nonce.bytes.data(),
-                    challenge.master_nonce.size());
-        std::memcpy(challenge.master_proof.data(), proof.data(), challenge.master_proof.size());
-        challenge.session_id = session_id;
-        return challenge;
-    }
-
-    /** @brief Returns a WELCOME with a liveness timeout and a chunk size. */
-    Wire::WelcomeMessage welcome_of(std::uint32_t liveness_timeout_ms, std::uint32_t chunk_bytes)
-    {
-        Wire::WelcomeMessage welcome;
-        welcome.worker_id = K_WORKER_ID;
-        welcome.liveness_timeout_ms = liveness_timeout_ms;
-        welcome.ping_interval_ms = 250;
-        welcome.chunk_bytes = chunk_bytes;
-        return welcome;
-    }
-
-    /** @brief Decodes the payload of a sent frame. */
-    template <typename Message>
-    Message decode(const RecordedFrame& frame)
-    {
-        Message message;
-        const Wire::DecodeResult result = Message::decode(
-            span<const std::byte>(frame.payload.data(), frame.payload.size()), message);
-        EXPECT_TRUE(result.ok()) << "payload failed to decode at offset " << result.offset;
-        return message;
-    }
-
-    /** @brief Returns the options of a worker named "worker-a" with two ops. */
+    /** @brief Returns options without a probe and with a heartbeat every 10 ms. */
     MasterLinkOptions link_options()
     {
         MasterLinkOptions options;
-        options.name = "worker-a";
-        options.build_id = "build-1";
-        options.ops = {OperationID(7), OperationID(9)};
-        options.max_jobs = 16;
-        options.cache_budget = 4096;
         options.heartbeat_interval = milliseconds(10);
         return options;
     }
 
-    /** @brief Holds a link over an in-process transport whose master end records, with nonces 1, 2, 3 and so on. */
+    /** @brief Holds a link over an in-process transport whose master end records. */
     class LinkRig
     {
         public:
             /** @brief Builds the link on @p clock with @p options. */
             LinkRig(const Clock& clock, MasterLinkOptions options)
-                : secret_(secret_of(K_SECRET_BYTE)),
-                  link_(*fabric_.worker(), span<const std::uint8_t>(secret_.data(), secret_.size()),
-                        std::move(options), [this]() -> Result<HandshakeNonce>
-                        {
-                            return nonce_of(++drawn_);
-                        },
-                        clock)
+                : link_(*fabric_.worker(), worker_, std::move(options), clock)
             {
                 fabric_.start_master();
                 fabric_.start_worker_recording();
@@ -178,35 +121,41 @@ namespace
                 return fabric_.master_events().losses().size();
             }
 
-            /**
-             * @brief Returns the HELLO frames sent so far, decoded.
-             *
-             * The decoded messages view the bytes of their frames, which the rig keeps until it is destroyed.
-             */
-            std::vector<Wire::HelloMessage> hellos()
+            /** @brief Returns the REGISTER messages sent so far. */
+            std::vector<Wire::WorkerRegistration> registers()
             {
-                kept_hello_frames_.push_back(sent(MessageType::Hello));
-                std::vector<Wire::HelloMessage> hellos;
-                for (const RecordedFrame& frame : kept_hello_frames_.back())
-                    hellos.push_back(decode<Wire::HelloMessage>(frame));
-                return hellos;
+                std::vector<Wire::WorkerRegistration> messages;
+                for (const RecordedFrame& frame : sent(MessageType::Register))
+                    messages.push_back(decode<Wire::WorkerRegistration>(frame));
+                return messages;
             }
 
-            /** @brief Connects, answers the newest HELLO with a good CHALLENGE and a WELCOME. */
+            /** @brief Connects the link and answers with the WELCOME of a session. */
             LinkChange register_master(std::uint64_t session_id, std::uint32_t liveness_ms)
             {
                 link_.on_connected(peer());
-                link_.on_challenge(peer(), challenge_of(secret_, session_id,
-                                                          nonce_in(hellos().back())));
-                return link_.on_welcome(peer(), welcome_of(liveness_ms, 4096));
+                return link_.on_welcome(
+                    peer(), welcome_of(PeerID{K_WORKER_ID}, session_id, liveness_ms, 4096));
             }
 
-            std::vector<std::uint8_t> secret_;           /**< The key both sides hold. */
-            TestSupport::ExecutorFabric fabric_;         /**< Carries what the link sends to a master end that records. */
-            std::uint8_t drawn_ = 0;                     /**< Counts the nonces drawn. */
-            MasterLink link_;                            /**< The link under test. */
-            std::vector<std::vector<RecordedFrame>> kept_hello_frames_; /**< The frames each hellos() decoded. */
+            /** @brief Carries what the link sends to a master end that records. */
+            TestSupport::ExecutorFabric fabric_;
+
+            /** @brief What the link says of its worker. */
+            const Wire::WorkerRegistration worker_ = worker_a();
+
+            /** @brief The link under test. */
+            MasterLink link_;
     };
+
+    /** @brief Returns a refusal of the given cause by the master a worker looks for. */
+    PeerRefusal refusal_of(PeerRefusalCause cause)
+    {
+        PeerRefusal refusal;
+        refusal.cause = cause;
+        refusal.endpoint = "10.0.0.7:7419";
+        return refusal;
+    }
 
     /** @brief Builds a link on a clock the test moves. */
     class Small_MasterLink : public ::testing::Test
@@ -229,42 +178,30 @@ namespace
     };
 } // namespace
 
-/** @brief Tests that a new connection opens the handshake with a HELLO about this worker. */
-TEST_F(Small_MasterLink, AConnectionOpensTheHandshakeWithHello)
+/** @brief Tests that a new connection sends what the worker says of itself. */
+TEST_F(Small_MasterLink, AConnectionSendsRegister)
 {
     rig_.link_.on_connected(rig_.peer());
 
-    ASSERT_EQ(rig_.hellos().size(), 1u);
-    EXPECT_EQ(rig_.hellos()[0].node_name, "worker-a");
-    EXPECT_EQ(rig_.hellos()[0].build_id, "build-1");
+    ASSERT_EQ(rig_.registers().size(), 1u);
+    EXPECT_EQ(rig_.registers()[0].facts.name, "worker-a");
+    EXPECT_EQ(rig_.registers()[0].build_id, "build-1");
+    EXPECT_EQ(rig_.registers()[0].operations, rig_.worker_.operations);
+    EXPECT_EQ(rig_.registers()[0].max_jobs, 16u);
+    EXPECT_EQ(rig_.registers()[0].cache_budget, 4096u);
     EXPECT_FALSE(rig_.link_.master().has_value()) << "the link is not registered yet";
+    EXPECT_EQ(rig_.link_.registrations(), 0u);
 }
 
-/** @brief Tests that the worker proves itself only after it checked the master's proof. */
-TEST_F(Small_MasterLink, TheWorkerProvesItselfOnlyAfterTheMasterProved)
+/** @brief Tests that WELCOME registers the link and brings the session's chunk size. */
+TEST_F(Small_MasterLink, AWelcomeRegistersTheLink)
 {
     rig_.link_.on_connected(rig_.peer());
-    const HandshakeNonce worker_nonce = nonce_in(rig_.hellos()[0]);
-    ASSERT_TRUE(rig_.sent(MessageType::Proof).empty());
 
-    EXPECT_EQ(rig_.link_.on_challenge(rig_.peer(), challenge_of(rig_.secret_, 7, worker_nonce)),
-              LinkChange::None);
-
-    const std::vector<RecordedFrame> proofs = rig_.sent(MessageType::Proof);
-    ASSERT_EQ(proofs.size(), 1u);
-    const Wire::ProofMessage proof = decode<Wire::ProofMessage>(proofs[0]);
-    const Sha256Digest expected =
-        compute_proof(HandshakeRole::Worker,
-                      span<const std::uint8_t>(rig_.secret_.data(), rig_.secret_.size()),
-                      worker_nonce, nonce_of(0x22));
-    EXPECT_EQ(std::memcmp(proof.worker_proof.data(), expected.data(), expected.size()), 0);
-    EXPECT_EQ(proof.ops.size(), 2u);
-    EXPECT_EQ(proof.max_jobs, 16u);
-    EXPECT_EQ(proof.cache_budget, 4096u);
-    EXPECT_EQ(rig_.link_.registrations(), 0u);
-
-    EXPECT_EQ(rig_.link_.on_welcome(rig_.peer(), welcome_of(5000, 4096)),
+    EXPECT_EQ(rig_.link_.on_welcome(rig_.peer(),
+                                    welcome_of(PeerID{K_WORKER_ID}, 7, 5000, 4096)),
               LinkChange::RegisteredNewSession);
+
     EXPECT_EQ(rig_.link_.registrations(), 1u);
     EXPECT_EQ(rig_.link_.chunk_bytes(), 4096u);
     EXPECT_EQ(rig_.link_.end(), LinkEnd::Running);
@@ -272,29 +209,35 @@ TEST_F(Small_MasterLink, TheWorkerProvesItselfOnlyAfterTheMasterProved)
     EXPECT_EQ(*rig_.link_.master(), rig_.peer());
 }
 
-/** @brief Tests that a master proving another key ends the link before the worker proves anything. */
-TEST_F(Small_MasterLink, AMasterProvingAnotherKeyEndsTheLink)
+/** @brief Tests that a second WELCOME on a connection changes nothing. */
+TEST_F(Small_MasterLink, ASecondWelcomeIsIgnored)
+{
+    rig_.register_master(7, 0);
+
+    EXPECT_EQ(rig_.link_.on_welcome(rig_.peer(), welcome_of(PeerID{K_WORKER_ID}, 8, 0, 8192)),
+              LinkChange::None);
+
+    EXPECT_EQ(rig_.link_.registrations(), 1u);
+    EXPECT_EQ(rig_.link_.chunk_bytes(), 4096u);
+}
+
+/** @brief Tests that REGISTER goes out again when no WELCOME came within an interval. */
+TEST_F(Small_MasterLink, ALinkWithNoWelcomeSendsRegisterAgain)
 {
     rig_.link_.on_connected(rig_.peer());
+    rig_.link_.step();
+    ASSERT_EQ(rig_.registers().size(), 1u);
 
-    const LinkChange change = rig_.link_.on_challenge(
-        rig_.peer(), challenge_of(secret_of(0x43), 7, nonce_in(rig_.hellos()[0])));
+    advance(milliseconds(10));
+    rig_.link_.step();
 
-    EXPECT_EQ(change, LinkChange::Ended);
-    EXPECT_EQ(rig_.link_.end(), LinkEnd::RejectedAuthentication);
-    EXPECT_EQ(rig_.closed_count(), 1u) << "the connection of the unproven master stayed open";
-    EXPECT_TRUE(rig_.sent(MessageType::Proof).empty())
-        << "PROOF went to an unproven master";
-    EXPECT_EQ(rig_.hellos().size(), 1u);
+    EXPECT_EQ(rig_.registers().size(), 2u);
 }
 
 /** @brief Tests that an ended link stops its transport, so it connects no more. */
 TEST_F(Small_MasterLink, AnEndedLinkStopsItsTransport)
 {
-    rig_.link_.on_connected(rig_.peer());
-    ASSERT_EQ(rig_.link_.on_challenge(
-                  rig_.peer(), challenge_of(secret_of(0x43), 7, nonce_in(rig_.hellos()[0]))),
-              LinkChange::Ended);
+    ASSERT_EQ(rig_.link_.on_connect_abandoned("gave up"), LinkChange::Ended);
 
     rig_.link_.step();
     rig_.link_.step();
@@ -304,17 +247,14 @@ TEST_F(Small_MasterLink, AnEndedLinkStopsItsTransport)
     EXPECT_EQ(rig_.fabric_.master_events().connected().size(), 1u) << "the stopped transport connected again";
 }
 
-/** @brief Tests that a connection made after the link ended gets no HELLO and the master end sees it closed. */
+/** @brief Tests that a connection made after the link ended is closed and gets no REGISTER. */
 TEST_F(Small_MasterLink, AConnectionAfterTheEndIsClosed)
 {
-    rig_.link_.on_connected(rig_.peer());
-    ASSERT_EQ(rig_.link_.on_challenge(
-                  rig_.peer(), challenge_of(secret_of(0x43), 7, nonce_in(rig_.hellos()[0]))),
-              LinkChange::Ended);
+    ASSERT_EQ(rig_.link_.on_connect_abandoned("gave up"), LinkChange::Ended);
 
     rig_.link_.on_connected(rig_.peer());
 
-    EXPECT_EQ(rig_.hellos().size(), 1u);
+    EXPECT_TRUE(rig_.registers().empty());
     EXPECT_GE(rig_.closed_count(), 1u) << "the master end still sees the connection open";
 }
 
@@ -326,14 +266,13 @@ TEST_F(Small_MasterLink, PingGetsNoPongBeforeRegistration)
     Wire::PingMessage registered;
     registered.token = 99;
 
-    // The master registered this worker on PROOF, but its WELCOME has not arrived.
+    // The master registered this worker on REGISTER, but its WELCOME has not arrived.
     rig_.link_.on_connected(rig_.peer());
-    rig_.link_.on_challenge(rig_.peer(), challenge_of(rig_.secret_, 7, nonce_in(rig_.hellos()[0])));
     rig_.link_.on_ping(rig_.peer(), early);
     EXPECT_TRUE(rig_.sent(MessageType::Pong).empty())
         << "a link that is not registered told the master it is alive";
 
-    rig_.link_.on_welcome(rig_.peer(), welcome_of(0, 4096));
+    rig_.link_.on_welcome(rig_.peer(), welcome_of(PeerID{K_WORKER_ID}, 7, 0, 4096));
     rig_.link_.on_ping(rig_.peer(), registered);
 
     const std::vector<RecordedFrame> pongs = rig_.sent(MessageType::Pong);
@@ -359,43 +298,6 @@ TEST_F(Small_MasterLink, ThePongCarriesTheFreeMemoryOfTheProbe)
     ASSERT_EQ(rig.sent(MessageType::Pong).size(), 1u);
     EXPECT_EQ(decode<Wire::PongMessage>(rig.sent(MessageType::Pong)[0]).free_mem,
               12345u);
-}
-
-/** @brief Tests that a CHALLENGE for a HELLO the link forgot is ignored, not taken as wrong. */
-TEST_F(Small_MasterLink, ALateChallengeForAForgottenHelloIsIgnored)
-{
-    constexpr std::size_t K_HELLOS = 5;
-    rig_.link_.on_connected(rig_.peer());
-    for (std::size_t sent = 1; sent < K_HELLOS; ++sent)
-    {
-        advance(milliseconds(10));
-        rig_.link_.step();
-    }
-    ASSERT_EQ(rig_.hellos().size(), K_HELLOS);
-    // The link remembers four nonces; the fifth HELLO forgets the nonce of the first.
-    const HandshakeNonce first = nonce_in(rig_.hellos()[0]);
-
-    const LinkChange change = rig_.link_.on_challenge(rig_.peer(), challenge_of(rig_.secret_, 7, first));
-
-    EXPECT_EQ(change, LinkChange::None) << "a CHALLENGE for a forgotten HELLO was taken for a wrong secret";
-    EXPECT_EQ(rig_.link_.end(), LinkEnd::Running);
-    EXPECT_TRUE(rig_.sent(MessageType::Proof).empty());
-}
-
-/** @brief Tests that a CHALLENGE for an earlier HELLO still remembered is ignored. */
-TEST_F(Small_MasterLink, AChallengeForAnEarlierHelloIsIgnored)
-{
-    rig_.link_.on_connected(rig_.peer());
-    advance(milliseconds(10));
-    rig_.link_.step();
-    ASSERT_EQ(rig_.hellos().size(), 2u);
-
-    const LinkChange change = rig_.link_.on_challenge(
-        rig_.peer(), challenge_of(rig_.secret_, 7, nonce_in(rig_.hellos()[0])));
-
-    EXPECT_EQ(change, LinkChange::None);
-    EXPECT_EQ(rig_.link_.end(), LinkEnd::Running);
-    EXPECT_TRUE(rig_.sent(MessageType::Proof).empty());
 }
 
 /** @brief Tests that a registered link sends a HEARTBEAT every interval, carrying the probe. */
@@ -437,7 +339,7 @@ TEST_F(Small_MasterLink, ASilentMasterIsClosedAndTheLinkMayReconnect)
     rig_.link_.step();
 
     ASSERT_EQ(rig_.closed_count(), 1u) << "a silent master was never closed";
-    EXPECT_EQ(rig_.link_.on_lost(rig_.peer(), PeerLoss{PeerLossCause::ClosedLocally, 0, ""}),
+    EXPECT_EQ(rig_.link_.on_lost(rig_.peer(), PeerLoss{PeerLossCause::ClosedLocally, ""}),
               LinkChange::Disconnected);
     EXPECT_EQ(rig_.link_.end(), LinkEnd::Running) << "a lost master ended a link that may reconnect";
 }
@@ -481,54 +383,134 @@ TEST_F(Small_MasterLink, ALossAfterGoodbyeIsTheWorkersOwn)
     ASSERT_EQ(goodbyes.size(), 1u);
     EXPECT_EQ(decode<Wire::GoodbyeMessage>(goodbyes[0]).reason, Wire::GoodbyeReason::Shutdown);
     EXPECT_EQ(rig_.link_.on_lost(rig_.peer(), PeerLoss{}), LinkChange::None);
-    EXPECT_EQ(rig_.link_.on_connect_abandoned(), LinkChange::None);
+    EXPECT_EQ(rig_.link_.on_connect_abandoned("gave up"), LinkChange::None);
     EXPECT_EQ(rig_.link_.end(), LinkEnd::Running);
 
     rig_.link_.stop();
     EXPECT_EQ(rig_.link_.end(), LinkEnd::Stopped);
 }
 
-/** @brief Tests that REJECT for a secret or a version ends the link and Busy does not. */
-TEST_F(Small_MasterLink, ARejectForTheSecretOrTheVersionEndsTheLink)
+/** @brief Tests that a loss before WELCOME ends nothing and is logged with the master's REJECT. */
+TEST_F(Small_MasterLink, ALossBeforeWelcomeNamesTheRejectThatCameBefore)
 {
+    const TestRunner::LogCapture log;
     Wire::RejectMessage busy;
     busy.reason = Wire::RejectReason::Busy;
+    busy.text = "come back later";
     rig_.link_.on_connected(rig_.peer());
-    EXPECT_EQ(rig_.link_.on_reject(rig_.peer(), busy), LinkChange::None);
-    EXPECT_EQ(rig_.link_.end(), LinkEnd::Running);
+    rig_.link_.on_reject(rig_.peer(), busy);
 
-    Wire::RejectMessage version;
-    version.reason = Wire::RejectReason::Version;
-    EXPECT_EQ(rig_.link_.on_reject(rig_.peer(), version), LinkChange::Ended);
-    EXPECT_EQ(rig_.link_.end(), LinkEnd::ProtocolMismatch);
+    EXPECT_EQ(rig_.link_.on_lost(rig_.peer(), PeerLoss{}), LinkChange::None);
+
+    EXPECT_EQ(rig_.link_.end(), LinkEnd::Running);
+    EXPECT_EQ(log.count_at(SushiLog::LogLevel::Warn), 1u);
+    EXPECT_TRUE(
+        log.has_message(SushiLog::LogLevel::Warn, "it takes no more peers (come back later)"));
 }
 
-/** @brief Tests that a transport that gave up ends the link by whether it ever registered. */
+/** @brief Tests that a master that never registers the worker writes one line in ten losses. */
+TEST_F(Small_MasterLink, ALoopOfLossesBeforeWelcomeWritesOneLineInTen)
+{
+    const TestRunner::LogCapture log;
+
+    for (int connection = 0; connection < 19; ++connection)
+    {
+        rig_.link_.on_connected(rig_.peer());
+        rig_.link_.on_lost(rig_.peer(), PeerLoss{});
+    }
+
+    EXPECT_EQ(log.count_at(SushiLog::LogLevel::Warn), 2u) << "the first loss and the tenth";
+}
+
+/** @brief Tests that a refused connection is logged with its address and its cause. */
+TEST_F(Small_MasterLink, ARefusalIsLoggedWithItsAddressAndCause)
+{
+    const TestRunner::LogCapture log;
+
+    rig_.link_.on_refused(refusal_of(PeerRefusalCause::WrongProof));
+
+    EXPECT_TRUE(
+        log.has_message(SushiLog::LogLevel::Warn, "10.0.0.7:7419: it holds another secret"));
+    EXPECT_EQ(rig_.link_.end(), LinkEnd::Running) << "the transport decides whether to try again";
+}
+
+namespace
+{
+    /** @brief Holds the last refusal of a worker that never registered and its end. */
+    struct EndRow
+    {
+        const char* meaning;    /**< Names the refusal in a test report. */
+        PeerRefusalCause cause; /**< The cause of the last refusal. */
+        LinkEnd end;            /**< How the link ends once the transport gives up. */
+        const char* remedy;     /**< A part of the line that says what to do. */
+    };
+
+    /** @brief Names a row by its refusal in a test report. */
+    std::string name_of_end(const ::testing::TestParamInfo<EndRow>& info)
+    {
+        return info.param.meaning;
+    }
+
+    const EndRow K_ENDS[] = {
+        {"WrongProof", PeerRefusalCause::WrongProof, LinkEnd::RejectedAuthentication,
+         "the same secret file"},
+        {"VersionMismatch", PeerRefusalCause::VersionMismatch, LinkEnd::ProtocolMismatch,
+         "from one commit"},
+        {"NotAHandshake", PeerRefusalCause::NotAHandshake, LinkEnd::ProtocolMismatch,
+         "from one commit"},
+        {"TimedOut", PeerRefusalCause::TimedOut, LinkEnd::MasterUnreachable, "its port is open"},
+        {"ConnectionEnded", PeerRefusalCause::ConnectionEnded, LinkEnd::MasterUnreachable,
+         "its port is open"},
+    };
+} // namespace
+
+/** @brief Runs a test once per cause of the last refusal. */
+class Small_MasterLinkEnd : public ::testing::TestWithParam<EndRow>
+{
+};
+
+/** @brief Tests that an abandoned connect ends the link by its last refusal and says what to do. */
+TEST_P(Small_MasterLinkEnd, AnAbandonedConnectEndsByTheLastRefusal)
+{
+    const TestRunner::LogCapture log;
+    ManualClock clock(K_START_NS);
+    LinkRig rig(clock, link_options());
+    rig.link_.on_refused(refusal_of(GetParam().cause));
+
+    EXPECT_EQ(rig.link_.on_connect_abandoned("gave up after 3 s"), LinkChange::Ended);
+
+    EXPECT_EQ(rig.link_.end(), GetParam().end);
+    EXPECT_EQ(log.count_at(SushiLog::LogLevel::Error), 1u);
+    EXPECT_TRUE(log.has_message(SushiLog::LogLevel::Error, "gave up after 3 s"));
+    EXPECT_TRUE(log.has_message(SushiLog::LogLevel::Error, GetParam().remedy));
+}
+
+INSTANTIATE_TEST_SUITE_P(Rows, Small_MasterLinkEnd, ::testing::ValuesIn(K_ENDS), name_of_end);
+
+/** @brief Tests that a transport that gave up without a refusal ends the link by its past. */
 TEST_F(Small_MasterLink, AnAbandonedConnectEndsByWhetherTheLinkEverRegistered)
 {
-    EXPECT_EQ(rig_.link_.on_connect_abandoned(), LinkChange::Ended);
+    EXPECT_EQ(rig_.link_.on_connect_abandoned("gave up"), LinkChange::Ended);
     EXPECT_EQ(rig_.link_.end(), LinkEnd::MasterUnreachable);
 
     ManualClock clock(K_START_NS);
     LinkRig registered(clock, link_options());
     registered.register_master(7, 0);
     registered.link_.on_lost(registered.peer(), PeerLoss{});
-    EXPECT_EQ(registered.link_.on_connect_abandoned(), LinkChange::Ended);
+    EXPECT_EQ(registered.link_.on_connect_abandoned("gave up"), LinkChange::Ended);
     EXPECT_EQ(registered.link_.end(), LinkEnd::MasterLost);
 }
 
-/** @brief Tests that HELLO cannot carry a fact above 255 bytes, and names the field. */
-TEST_F(Small_MasterLink, AFactAbove255BytesIsNamed)
+/** @brief Tests that a connection that proved the secret clears the refusal before it. */
+TEST_F(Small_MasterLink, AConnectionClearsTheRefusalBeforeIt)
 {
-    MasterLinkOptions options = link_options();
-    options.name = std::string(256, 'n');
-    LinkRig rig(clock_, std::move(options));
+    rig_.link_.on_refused(refusal_of(PeerRefusalCause::WrongProof));
+    rig_.register_master(7, 0);
+    rig_.link_.on_lost(rig_.peer(), PeerLoss{});
 
-    const std::optional<std::string> problem = rig.link_.unsendable_fact();
+    EXPECT_EQ(rig_.link_.on_connect_abandoned("gave up"), LinkChange::Ended);
 
-    ASSERT_TRUE(problem.has_value());
-    EXPECT_NE(problem->find("the worker name"), std::string::npos);
-    EXPECT_FALSE(rig_.link_.unsendable_fact().has_value());
+    EXPECT_EQ(rig_.link_.end(), LinkEnd::MasterLost);
 }
 
 /** @brief Tests that the thread sends heartbeats on the machine clock and stop() joins it. */
@@ -544,22 +526,12 @@ TEST(Medium_MasterLinkThread, TheThreadSendsHeartbeatsUntilStopped)
     ASSERT_TRUE(worker->start(worker_events).is_ok());
     ASSERT_TRUE(worker_events.wait_for_connections(1, std::chrono::seconds(30)));
     const PeerID peer = worker_events.connected().back();
-    const std::vector<std::uint8_t> secret = secret_of(K_SECRET_BYTE);
-    std::uint8_t drawn = 0;
+    const Wire::WorkerRegistration registration = worker_a();
     MasterLinkOptions options = link_options();
     options.heartbeat_interval = milliseconds(2);
-    MasterLink link(*worker, span<const std::uint8_t>(secret.data(), secret.size()),
-                    std::move(options), [&drawn]() -> Result<HandshakeNonce>
-                    {
-                        return nonce_of(++drawn);
-                    },
-                    clock);
+    MasterLink link(*worker, registration, std::move(options), clock);
     link.on_connected(peer);
-    ASSERT_TRUE(master_events.wait_for_frames(MessageType::Hello, 1, std::chrono::seconds(30)));
-    link.on_challenge(peer, challenge_of(secret, 7,
-                                         nonce_in(decode<Wire::HelloMessage>(
-                                             master_events.frames_of(MessageType::Hello)[0]))));
-    link.on_welcome(peer, welcome_of(0, 4096));
+    link.on_welcome(peer, welcome_of(PeerID{K_WORKER_ID}, 7, 0, 4096));
 
     link.start();
     const bool is_beating = master_events.wait_for_frames(MessageType::Heartbeat, 2,

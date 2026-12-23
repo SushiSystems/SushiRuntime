@@ -54,7 +54,7 @@ namespace
         return "Byte" + std::to_string(info.param.byte);
     }
 
-    const ByteRow K_BYTES[] = {{0, false}, {1, true}, {16, true}, {17, false}};
+    const ByteRow K_BYTES[] = {{0, false}, {1, true}, {17, true}, {18, false}};
 } // namespace
 
 /** @brief Runs a test once per byte at the edge of the type range. */
@@ -62,13 +62,20 @@ class Small_MessageTypeByte : public ::testing::TestWithParam<ByteRow>
 {
 };
 
-/** @brief Tests that the types run from 1 to 16 and only those bytes name a type. */
-TEST_P(Small_MessageTypeByte, IsAMessageTypeOnlyFromOneToSixteen)
+/** @brief Tests that the types run from 1 to 17 and only those bytes name a type. */
+TEST_P(Small_MessageTypeByte, IsAMessageTypeOnlyFromOneToSeventeen)
 {
     EXPECT_EQ(is_message_type(GetParam().byte), GetParam().is_a_type);
 }
 
 INSTANTIATE_TEST_SUITE_P(Rows, Small_MessageTypeByte, ::testing::ValuesIn(K_BYTES), name_of);
+
+/** @brief Tests that the first and the last type have their own names. */
+TEST(Small_MessageType, TheEndsOfTheRangeHaveTheirNames)
+{
+    EXPECT_STREQ(message_type_name(MessageType::Hello), "HELLO");
+    EXPECT_STREQ(message_type_name(MessageType::Register), "REGISTER");
+}
 
 /** @brief Runs a test once per byte that names no type. */
 class Small_MessageTypeUnknownByte : public ::testing::TestWithParam<int>

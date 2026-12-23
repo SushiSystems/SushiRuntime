@@ -40,8 +40,8 @@ namespace SushiRuntime
          * @brief Names the memory of one buffer on the machine that runs a kernel.
          *
          * The view owns nothing: the memory belongs to the worker's cache, or to the master's
-         * allocation when the kernel runs as a local fallback. A view a kernel receives is
-         * valid until the event that kernel returns completes.
+         * allocation when the kernel runs as a local fallback. It is valid until the event the
+         * kernel returned completes. A queue kernel touches it in the work it submits alone.
          */
         struct BufferView
         {

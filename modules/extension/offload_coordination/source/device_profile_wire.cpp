@@ -23,7 +23,7 @@
 
 /**
  * @file device_profile_wire.cpp
- * @brief Defines reported_profile() and profile_of(), which carry a device's static profile in a HELLO and back.
+ * @brief Defines how REGISTER carries a device's static profile.
  * @see modules/extension/offload_coordination/README.md
  * @author Mustafa Garip
  */
@@ -36,21 +36,23 @@ namespace SushiRuntime
 {
     namespace Distributed
     {
-        Wire::HelloDeviceProfile reported_profile(const Internal::Coherence::DeviceProfile& profile)
+        Wire::WorkerDeviceProfile
+        reported_profile(const Internal::Coherence::DeviceProfile& profile)
         {
-            Wire::HelloDeviceProfile reported;
+            Wire::WorkerDeviceProfile reported;
             reported.capacity_bytes = profile.capacity_bytes;
             reported.reserve_bytes = profile.reserve_bytes;
             reported.memory_bandwidth = profile.memory_bandwidth;
             reported.base_throughput = profile.base_throughput;
             reported.throughputs.reserve(profile.throughputs.size());
             for (const auto& [kind, rate] : profile.throughputs)
-                reported.throughputs.push_back(Wire::HelloThroughput{kind.value, rate});
+                reported.throughputs.push_back(Wire::WorkerThroughput{kind.value, rate});
             reported.power_watts = profile.power_watts;
             return reported;
         }
 
-        Internal::Coherence::DeviceProfile profile_of(const DeviceFacts& device, const Wire::HelloDeviceProfile& reported)
+        Internal::Coherence::DeviceProfile profile_of(const DeviceFacts& device,
+                                                      const Wire::WorkerDeviceProfile& reported)
         {
             if (reported.is_empty())
                 return Internal::Coherence::default_profile(device.kind, device.memory_bytes);
@@ -59,7 +61,7 @@ namespace SushiRuntime
             profile.reserve_bytes = reported.reserve_bytes;
             profile.memory_bandwidth = reported.memory_bandwidth;
             profile.base_throughput = reported.base_throughput;
-            for (const Wire::HelloThroughput& throughput : reported.throughputs)
+            for (const Wire::WorkerThroughput& throughput : reported.throughputs)
                 profile.throughputs[OperationKind(throughput.kind)] = throughput.operations_per_second;
             profile.power_watts = reported.power_watts;
             return profile;

@@ -43,10 +43,13 @@ collector built over it nest the same on every run, and `buffer_contents.hpp` re
 `RecordingAllocationOwner`, `installed_offload.hpp` installs an offload coordinator on a runtime for one
 scope, `accepting_offload_coordinator.hpp` takes every node it is offered and completes it from a thread it
 owns, `kernel_math.hpp` holds the index math and arithmetic of the `NdRange` test kernels as host functions
-of plain ids, so a small test calls them and the launch test passes them values out of `sycl::nd_item`, `worker_wire.hpp` holds the frames and handshake builders a test of a worker plays its master with,
-`heap_cache_allocator.hpp` is the heap adapter of the worker cache's allocator port,
-and `executor_fabric.hpp` joins a master and a worker endpoint of an `InProcessFabric` on `ExecutorDrive`s that a test steps: the unit under test takes one endpoint and the test reads what it sent, and the peers it closed, in the events the other endpoint records, `background_run.hpp` runs a graph on its own thread so a run that never returns fails a test instead of hanging it, `single_frame.hpp` yields one frame with any flag byte as a stream, `digest_bytes.hpp` views text and byte vectors as byte spans and writes a
-SHA-256 digest as hexadecimal text, and `submitting_threads.hpp` collects the distinct threads a test's command groups and task bodies
+of plain ids, so a small test calls them and the launch test passes them values out of `sycl::nd_item`, `worker_wire.hpp` holds the frames a test of a worker plays its master with,
+`registered_worker.hpp` connects a peer to a `WorkerDirectory` and registers it, `fake_instance_memory.hpp` is
+the heap adapter of the two ports a device's bytes go through: it gives a device's bytes an address the host
+cannot read them at, bounds each memory space and fails the copies a test tells it to, `handle_table.hpp` mints
+handles over a test's addresses, `shared_buffer_rig.hpp` holds a `SharedBuffers` over the last two,
+and `executor_fabric.hpp` joins a master and a worker endpoint of an `InProcessFabric` on `ExecutorDrive`s that a test steps: the unit under test takes one endpoint and the test reads what it sent, and the peers it closed, in the events the other endpoint records, `background_run.hpp` runs a graph on its own thread so a run that never returns fails a test instead of hanging it, `single_frame.hpp` yields one frame with any flag byte as a stream, `octet_text.hpp` views text and vectors as spans of octets and converts
+octets from and to hexadecimal text, and `submitting_threads.hpp` collects the distinct threads a test's command groups and task bodies
 were submitted from.
 
 The tests of `transfer`, `device_profile`, `partitioning`, `partition_session` and `coherence` share four of them.

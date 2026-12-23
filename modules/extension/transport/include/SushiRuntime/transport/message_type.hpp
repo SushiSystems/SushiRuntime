@@ -23,7 +23,7 @@
 
 /**
  * @file message_type.hpp
- * @brief Declares MessageType, the type byte of a version 5 distributed frame.
+ * @brief Declares MessageType, the type byte of a distributed frame.
  * @author Mustafa Garip
  * @see modules/extension/transport/README.md
  */
@@ -36,15 +36,15 @@
 namespace SushiRuntime::Distributed
 {
     /**
-     * @brief Names the sixteen messages of protocol version 5 by their type byte.
+     * @brief Names the messages of the protocol by their type byte.
      */
     enum class MessageType : std::uint8_t
     {
-        Hello = 1,     /**< Worker to master: nonce, build id and node name. */
-        Challenge,     /**< Master to worker: nonce, proof and session id. */
-        Proof,         /**< Worker to master: proof, kernels and capacity. */
+        Hello = 1,     /**< Worker to master: the worker's public key. */
+        Challenge,     /**< Master to worker: the master's public key and proof. */
+        Proof,         /**< Worker to master: the worker's proof. */
         Welcome,       /**< Master to worker: worker id and the session's timings. */
-        Reject,        /**< Either way: the handshake is refused, with the cause. */
+        Reject,        /**< Either way: the receiver is refused, with the cause. */
         Goodbye,       /**< Either way: the sender is leaving, with the cause. */
         TaskDispatch,  /**< Master to worker: run this kernel on these buffers. */
         TaskAccepted,  /**< Worker to master: the dispatch arrived. */
@@ -56,16 +56,17 @@ namespace SushiRuntime::Distributed
         Ping,          /**< Master to worker: round-trip probe carrying a token. */
         Pong,          /**< Worker to master: the token back, with free memory. */
         Heartbeat,     /**< Worker to master: queue depth, oldest task and cache size. */
+        Register,      /**< Worker to master: name, devices, kernels and capacity. */
     };
 
     /** @brief Holds the smallest type byte a frame may carry. */
     inline constexpr std::uint8_t K_FIRST_MESSAGE_TYPE = 1;
 
     /** @brief Holds the largest type byte a frame may carry. */
-    inline constexpr std::uint8_t K_LAST_MESSAGE_TYPE = 16;
+    inline constexpr std::uint8_t K_LAST_MESSAGE_TYPE = 17;
 
     /** @brief Holds the number of message types. */
-    inline constexpr std::size_t K_MESSAGE_TYPE_COUNT = 16;
+    inline constexpr std::size_t K_MESSAGE_TYPE_COUNT = 17;
 
     /** @brief Returns whether a byte read from a frame names a message type. */
     [[nodiscard]] constexpr bool is_message_type(std::uint8_t value) noexcept
@@ -83,14 +84,14 @@ namespace SushiRuntime::Distributed
             "UNKNOWN",        "HELLO",          "CHALLENGE",     "PROOF",       "WELCOME",
             "REJECT",         "GOODBYE",        "TASK_DISPATCH", "TASK_ACCEPTED",
             "TASK_RESULT",    "BUFFER_REQUEST", "BUFFER_CHUNK",  "BUFFER_ABORT",
-            "BUFFER_RELEASE", "PING",           "PONG",          "HEARTBEAT",
+            "BUFFER_RELEASE", "PING",           "PONG",          "HEARTBEAT",   "REGISTER",
         };
         const std::uint8_t value = static_cast<std::uint8_t>(type);
         return K_NAMES[is_message_type(value) ? value : 0];
     }
 
     /**
-     * @brief Holds the private codec of protocol version 5; these names reach it unqualified.
+     * @brief Holds the private codec of the protocol; these names reach it unqualified.
      */
     namespace Wire
     {

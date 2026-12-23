@@ -30,6 +30,7 @@
 
 #include <SushiRuntime/dispatch_executor/dispatch_job.hpp>
 
+#include <cstddef>
 #include <cstdint>
 #include <exception>
 #include <string>
@@ -47,24 +48,73 @@ namespace SushiRuntime
     {
         namespace
         {
-            /** @brief Copies each output of an entry so the stream sends what the kernel left. */
-            void copy_outputs(DispatchEntry& entry)
+            /** @brief Returns the view of each lease, in order. */
+            [[nodiscard]] std::vector<BufferView> views_of(const std::vector<CacheLease>& leases)
             {
-                entry.copies.resize(entry.outputs.size());
-                for (std::size_t index = 0; index < entry.outputs.size(); ++index)
+                std::vector<BufferView> views;
+                views.reserve(leases.size());
+                for (const CacheLease& lease : leases)
+                    views.push_back(lease.view());
+                return views;
+            }
+
+            /**
+             * @brief Returns the bytes of an output a task sends: its whole size, or the runs its
+             *        part wrote.
+             */
+            [[nodiscard]] ByteRuns runs_to_send(const Wire::TaskDispatchMessage& dispatch,
+                                                std::size_t output)
+            {
+                if (!dispatch.runs_whole())
+                    return dispatch.part_outputs[output].runs;
+                const std::uint64_t size = dispatch.outputs[output].size_bytes;
+                return ByteRuns{0, size, size, 1};
+            }
+
+            /**
+             * @brief Copies each output of an entry so the stream sends what the kernel left.
+             * @return Nothing, or why an output could not be copied.
+             */
+            [[nodiscard]] Result<void> copy_outputs(DispatchEntry& entry)
+            {
+                entry.copies.resize(entry.pinned.outputs.size());
+                for (std::size_t index = 0; index < entry.copies.size(); ++index)
                 {
-                    const std::byte* first =
-                        static_cast<const std::byte*>(entry.outputs[index].data);
-                    entry.copies[index].assign(first, first + entry.outputs[index].size_bytes);
+                    OutputCopy& copy = entry.copies[index];
+                    copy.runs = runs_to_send(entry.job.dispatch, index);
+                    if (copy.runs.run_count == 0)
+                        continue;
+
+                    // One copy over the gaps between the runs costs one trip to the device.
+                    const std::size_t bytes = static_cast<std::size_t>(
+                        copy.runs.run_start(copy.runs.run_count - 1) + copy.runs.run_length -
+                        copy.runs.start);
+                    copy.bytes.reset(new std::byte[bytes]);
+                    Result<void> read = entry.pinned.outputs[index].read(
+                        copy.runs.start, SushiRuntime::span<std::byte>(copy.bytes.get(), bytes));
+                    if (!read)
+                        return read;
                 }
+                return {};
+            }
+
+            /** @brief Copies the outputs of a kernel that ended and records how the task went. */
+            void finish(DispatchEntry& entry)
+            {
+                const Result<void> copied = copy_outputs(entry);
+                if (!copied)
+                {
+                    entry.failure = "an output could not be copied: " + copied.error().message;
+                    return;
+                }
+                entry.ran = true;
             }
         } // namespace
 
         DispatchEntry::DispatchEntry(DispatchJob queued, std::unique_ptr<const DispatchRun> form,
-                                     std::vector<BufferView> input_views,
-                                     std::vector<BufferView> output_views) noexcept
-            : job(std::move(queued)), run(std::move(form)), inputs(std::move(input_views)),
-              outputs(std::move(output_views))
+                                     PinnedOperands operands)
+            : job(std::move(queued)), run(std::move(form)), pinned(std::move(operands)),
+              inputs(views_of(pinned.inputs)), outputs(views_of(pinned.outputs))
         {
 
         }
@@ -81,9 +131,7 @@ namespace SushiRuntime
                     return;
                 }
                 submitted.value().wait_and_throw();
-
-                copy_outputs(*this);
-                ran = true;
+                finish(*this);
             }
             catch (const std::exception& error)
             {
@@ -102,9 +150,7 @@ namespace SushiRuntime
                 (*host_kernel)(SushiRuntime::span<const BufferView>(inputs.data(), inputs.size()),
                                SushiRuntime::span<const BufferView>(outputs.data(), outputs.size()),
                                options_of(job.dispatch));
-
-                copy_outputs(*this);
-                ran = true;
+                finish(*this);
             }
             catch (const std::exception& error)
             {
@@ -115,7 +161,6 @@ namespace SushiRuntime
                 failure = "unknown exception";
             }
         }
-
 
     } // namespace Distributed
 } // namespace SushiRuntime

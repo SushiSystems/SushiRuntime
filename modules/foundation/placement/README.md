@@ -71,7 +71,7 @@ section "Rules".
 
 `device_on()` answers where a target puts a node on one machine, and every caller that places by a
 rule asks it: the compile of a `Graph` and of a `DynamicGraph`, `PlacementScope::device()`,
-`RulePlacement` for the master and `WorkerDirectory::pick_target()` for each worker. A target
+`RulePlacement` for the master and `pick_by_target()` for each worker. A target
 names a machine only when both of its parts hold there: `machine_matches()` accepts the machine
 part, and `pick_device()` finds a device for the device part. So a target with only a device part
 names every machine that has such a device and no other: a GPU rule does not name a machine with

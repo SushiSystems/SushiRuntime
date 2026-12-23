@@ -40,7 +40,6 @@
 #include <SushiRuntime/core/span.hpp>
 #include <SushiRuntime/core/sushi_ptr.hpp>
 #include <SushiRuntime/task/node.hpp>
-#include <SushiRuntime/cluster_load/offload_policy.hpp>
 #include <SushiRuntime/cluster_load/placement_decision.hpp>
 #include <SushiRuntime/machine/device_facts.hpp>
 #include <SushiRuntime/machine/device_kind.hpp>
@@ -81,8 +80,7 @@ namespace
             }
 
             /** @brief Holds the directory the placement asks; no worker registers. */
-            WorkerDirectory directory_{span<const std::uint8_t>(),
-                                       std::make_shared<LeastLoadedOffloadPolicy>(0)};
+            WorkerDirectory directory_;
 
             /** @brief Holds the first offers of waiting nodes. */
             HeldNodes held_;
@@ -152,8 +150,7 @@ TEST_F(Small_RulePlacement, FailNamesTheRuleAndTheTarget)
 /** @brief Tests that a device-only rule names the master only when the master has the device. */
 TEST(Small_RulePlacementDevice, Regression_ADeviceOnlyRuleTheMasterLacksIsNotTheMasters)
 {
-    WorkerDirectory directory{span<const std::uint8_t>(),
-                              std::make_shared<LeastLoadedOffloadPolicy>(0)};
+    WorkerDirectory directory;
     HeldNodes held;
     NodeFacts master{"master", OperatingSystem::Unknown, {},
                      {DeviceFacts{DeviceKind::CPU, "Test CPU", 1ull << 30}}};

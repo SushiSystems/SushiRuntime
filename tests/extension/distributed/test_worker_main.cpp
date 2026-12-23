@@ -33,7 +33,6 @@
 #include <csignal>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <future>
@@ -52,12 +51,17 @@
 #include <SushiRuntime/distributed/kernel_registry.hpp>
 #include <SushiRuntime/distributed/tcp_transport.hpp>
 #include <SushiRuntime/distributed/worker_main.hpp>
+#include <SushiRuntime/frame_transport/frame_sending.hpp>
+#include <SushiRuntime/network_socket/listener.hpp>
+#include <SushiRuntime/network_socket/socket.hpp>
 #include <SushiRuntime/transport/endpoint.hpp>
+#include <SushiRuntime/transport/message_type.hpp>
 #include <SushiRuntime/transport/transport.hpp>
-#include <SushiRuntime/link_security/handshake.hpp>
 #include <SushiRuntime/wire/wire_frame.hpp>
 #include <SushiRuntime/wire/wire_messages.hpp>
 
+#include "foreign_bytes.hpp"
+#include "raw_peer.hpp"
 
 using namespace SushiRuntime;
 using namespace SushiRuntime::Distributed;
@@ -110,20 +114,14 @@ namespace
             std::filesystem::path path_;
     };
 
-    /** @brief Names what a fake master does with a worker that says HELLO. */
+    /** @brief Names what a fake master does with a worker that registers. */
     enum class MasterScript : std::uint8_t
     {
-        RejectAuthentication, /**< Answers HELLO with REJECT(authentication). */
-        RejectVersion,        /**< Answers HELLO with REJECT(version). */
-        Register,             /**< Proves the empty secret and welcomes the worker. */
-        RegisterThenClose,    /**< Welcomes the worker, then closes its connection. */
+        Welcome,          /**< Welcomes the worker. */
+        WelcomeThenClose, /**< Welcomes the worker, then closes its connection. */
     };
 
-    /**
-     * @brief Plays the master's frames of one script over a master transport it starts.
-     *
-     * It verifies no proof and dispatches nothing; the secret is empty on both sides.
-     */
+    /** @brief Plays the master's frames of one script over a master transport it starts. */
     class FakeMaster final : public TransportEvents
     {
         public:
@@ -168,20 +166,18 @@ namespace
                 return changed_.wait_for(lock, K_WAIT, [&] { return goodbye_; });
             }
 
-            /** @brief Does nothing; the script starts at HELLO. */
+            /** @brief Does nothing; the script starts at REGISTER. */
             void on_peer_connected(PeerID, const PeerDescription&) override
             {
 
             }
 
-            /** @brief Answers HELLO and PROOF as the script says; notes HEARTBEAT and GOODBYE. */
+            /** @brief Answers REGISTER as the script says; notes HEARTBEAT and GOODBYE. */
             void on_frame(PeerID peer, MessageType type, std::uint8_t,
-                          span<const std::byte> payload) override
+                          span<const std::byte>) override
             {
-                if (type == MessageType::Hello)
-                    answer_hello(peer, payload);
-                else if (type == MessageType::Proof)
-                    answer_proof(peer);
+                if (type == MessageType::Register)
+                    answer_register(peer);
                 else if (type == MessageType::Heartbeat)
                     note([&] { heartbeat_ = true; });
                 else if (type == MessageType::Goodbye)
@@ -194,6 +190,12 @@ namespace
 
             }
 
+            /** @brief Does nothing; the tests watch the worker's exit code. */
+            void on_peer_refused(const PeerRefusal&) override
+            {
+
+            }
+
             /** @brief Does nothing; a master transport never calls it. */
             void on_connect_abandoned(const std::string&) override
             {
@@ -201,16 +203,6 @@ namespace
             }
 
         private:
-            /** @brief Encodes a message and queues it as one control frame. */
-            template <typename Message>
-            void send(PeerID peer, const Message& message)
-            {
-                std::vector<std::byte> payload;
-                ASSERT_EQ(message.encode(payload), Wire::CodecStatus::Ok);
-                (void)transport_->send(peer, Message::K_TYPE,
-                                       span<const std::byte>(payload.data(), payload.size()));
-            }
-
             /** @brief Changes a flag under the mutex and wakes the test. */
             template <typename Change>
             void note(Change change)
@@ -222,55 +214,18 @@ namespace
                 changed_.notify_all();
             }
 
-            /** @brief Refuses the worker, or sends CHALLENGE proved with the empty secret. */
-            void answer_hello(PeerID peer, span<const std::byte> payload)
-            {
-                Wire::HelloMessage hello;
-                ASSERT_TRUE(Wire::HelloMessage::decode(payload, hello).ok());
-
-                if (script_ == MasterScript::RejectAuthentication ||
-                    script_ == MasterScript::RejectVersion)
-                {
-                    Wire::RejectMessage reject;
-                    reject.reason = script_ == MasterScript::RejectVersion
-                                        ? Wire::RejectReason::Version
-                                        : Wire::RejectReason::Authentication;
-                    reject.sender_version = script_ == MasterScript::RejectVersion
-                                                ? std::uint16_t{2}
-                                                : Wire::K_PROTOCOL_VERSION;
-                    reject.text = "refused by the test's master";
-                    send(peer, reject);
-                    return;
-                }
-
-                HandshakeNonce worker_nonce{};
-                std::memcpy(worker_nonce.bytes.data(), hello.worker_nonce.data(),
-                            worker_nonce.bytes.size());
-                HandshakeNonce master_nonce{};
-                master_nonce.bytes.fill(0x5a);
-                const Sha256Digest proof = compute_proof(
-                    HandshakeRole::Master, span<const std::uint8_t>(), worker_nonce, master_nonce);
-
-                Wire::ChallengeMessage challenge;
-                std::memcpy(challenge.master_nonce.data(), master_nonce.bytes.data(),
-                            challenge.master_nonce.size());
-                std::memcpy(challenge.master_proof.data(), proof.data(),
-                            challenge.master_proof.size());
-                challenge.session_id = 7;
-                send(peer, challenge);
-            }
-
             /** @brief Welcomes the worker; the closing script then ends the connection. */
-            void answer_proof(PeerID peer)
+            void answer_register(PeerID peer)
             {
                 Wire::WelcomeMessage welcome;
                 welcome.worker_id = peer.value;
+                welcome.session_id = 7;
                 welcome.liveness_timeout_ms = 600000;
                 welcome.ping_interval_ms = 250;
                 welcome.chunk_bytes = 262144;
-                send(peer, welcome);
+                EXPECT_EQ(send_message(*transport_, peer, welcome), SendStatus::Queued);
 
-                if (script_ == MasterScript::RegisterThenClose)
+                if (script_ == MasterScript::WelcomeThenClose)
                     transport_->close_peer(peer);
             }
 
@@ -413,6 +368,25 @@ TEST(Medium_WorkerMainTest, ShortSecretFileExitsOne)
     EXPECT_NE(line.find("at least 32"), std::string::npos) << line;
 }
 
+/** @brief Tests that a worker without a secret exits 1 for a master on another machine. */
+TEST(Medium_WorkerMainTest, AMissingSecretForAnotherMachinesMasterExitsOne)
+{
+    // 192.0.2.0/24 is kept for documentation, so the address is no machine's.
+    const WorkerOptions options = options_for(Endpoint{"192.0.2.1", 5555});
+
+    EXPECT_EQ(run_worker(options, make_sushi<KernelRegistry>()),
+              static_cast<int>(WorkerExitCode::BadArguments));
+}
+
+/** @brief Tests that a master without a port exits 1, as every option that rules the start out. */
+TEST(Medium_WorkerMainTest, AMasterWithoutAPortExitsOne)
+{
+    const WorkerOptions options = options_for(Endpoint{"127.0.0.1", 0});
+
+    EXPECT_EQ(run_worker(options, make_sushi<KernelRegistry>()),
+              static_cast<int>(WorkerExitCode::BadArguments));
+}
+
 /** @brief Tests that a log level outside the five names exits 1 and lists them. */
 TEST(Medium_WorkerMainTest, UnknownLogLevelExitsOne)
 {
@@ -465,7 +439,7 @@ TEST(Medium_WorkerMainTest, VersionPrintsTheProtocolAndExitsZero)
 TEST(Medium_WorkerMainTest, SignalStopsWithExitZero)
 {
     const std::shared_ptr<TCPTransport> listener = TCPTransport::make_master();
-    FakeMaster master(MasterScript::Register, listener);
+    FakeMaster master(MasterScript::Welcome, listener);
     ASSERT_TRUE(master.started().is_ok()) << master.started().message;
     ServedWorker worker(listener->local_endpoint(), K_MASTER_TIMEOUT, listener);
 
@@ -478,11 +452,14 @@ TEST(Medium_WorkerMainTest, SignalStopsWithExitZero)
     EXPECT_TRUE(master.wait_for_goodbye());
 }
 
-/** @brief Tests that REJECT(authentication) ends the worker with exit code 3. */
-TEST(Medium_WorkerMainTest, AuthenticationRejectExitsThree)
+/** @brief Tests that a master with a secret the worker does not hold ends it with exit code 3. */
+TEST(Medium_WorkerMainTest, AMasterWithAnotherSecretExitsThree)
 {
-    const std::shared_ptr<TCPTransport> listener = TCPTransport::make_master();
-    FakeMaster master(MasterScript::RejectAuthentication, listener);
+    const std::vector<std::uint8_t> secret(32, std::uint8_t{0x5a});
+    TCPMasterOptions options;
+    options.secret = SharedSecret::from_bytes({secret.data(), secret.size()}).value();
+    const std::shared_ptr<TCPTransport> listener = TCPTransport::make_master(std::move(options));
+    FakeMaster master(MasterScript::Welcome, listener);
     ASSERT_TRUE(master.started().is_ok()) << master.started().message;
     ServedWorker worker(listener->local_endpoint(), K_MASTER_TIMEOUT, listener);
 
@@ -491,13 +468,17 @@ TEST(Medium_WorkerMainTest, AuthenticationRejectExitsThree)
     EXPECT_EQ(*exit_code, WorkerExitCode::RejectedAuthentication);
 }
 
-/** @brief Tests that REJECT(version) ends the worker with exit code 4. */
-TEST(Medium_WorkerMainTest, VersionRejectExitsFour)
+/** @brief Tests that a master of another protocol version ends the worker with exit code 4. */
+TEST(Medium_WorkerMainTest, AMasterOfAnotherVersionExitsFour)
 {
-    const std::shared_ptr<TCPTransport> listener = TCPTransport::make_master();
-    FakeMaster master(MasterScript::RejectVersion, listener);
-    ASSERT_TRUE(master.started().is_ok()) << master.started().message;
-    ServedWorker worker(listener->local_endpoint(), K_MASTER_TIMEOUT, listener);
+    Listener listener;
+    ASSERT_TRUE(listener.listen(Endpoint{"127.0.0.1", 0}, 1).is_ok());
+    ServedWorker worker(listener.local_endpoint(), K_MASTER_TIMEOUT);
+    Socket accepted;
+    ASSERT_TRUE(listener.accept(accepted, K_WAIT).is_ok());
+    Distributed::Test::RawPeer master(std::move(accepted));
+
+    ASSERT_TRUE(master.write(Distributed::Test::frame_of_version(6, MessageType::Reject, 8)));
 
     const std::optional<WorkerExitCode> exit_code = worker.exit_code();
     ASSERT_TRUE(exit_code.has_value());
@@ -518,7 +499,7 @@ TEST(Medium_WorkerMainTest, MasterNotReachedExitsTwo)
 TEST(Medium_WorkerMainTest, MasterLostWithoutReconnectExitsFive)
 {
     const std::shared_ptr<TCPTransport> listener = TCPTransport::make_master();
-    FakeMaster master(MasterScript::RegisterThenClose, listener);
+    FakeMaster master(MasterScript::WelcomeThenClose, listener);
     ASSERT_TRUE(master.started().is_ok()) << master.started().message;
     ServedWorker worker(listener->local_endpoint(), K_MASTER_TIMEOUT, listener);
 

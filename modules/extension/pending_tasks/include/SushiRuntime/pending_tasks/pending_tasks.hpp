@@ -72,8 +72,8 @@ namespace SushiRuntime
          * @brief Holds one task removed from the table; whoever receives it owns the node.
          *
          * The receiver holds the scheduling reference try_offload() took and must pass the
-         * node to the sink exactly once. Before a resubmit it bumps @ref outputs in the
-         * registry, so chunks still in flight fail the version fence.
+         * node to the sink exactly once. Before a resubmit it ends the task's transfers and
+         * raises the version of @ref outputs, which the worker may hold already.
          */
         struct PendingTask
         {

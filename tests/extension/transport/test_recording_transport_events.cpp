@@ -117,6 +117,22 @@ TEST(Small_RecordingTransportEvents, RecordsConnectionsAndLossesInOrder)
     EXPECT_EQ(losses[1].loss.cause, PeerLossCause::ClosedByPeer);
 }
 
+/** @brief Tests that a refused connection is recorded with its cause and its address. */
+TEST(Small_RecordingTransportEvents, RecordsARefusedConnection)
+{
+    RecordingTransportEvents events;
+    TransportEvents& port = events;
+    PeerRefusal refusal;
+    refusal.cause = PeerRefusalCause::WrongProof;
+    refusal.endpoint = "10.0.0.7:7419";
+
+    port.on_peer_refused(refusal);
+
+    ASSERT_EQ(events.refusals().size(), 1u);
+    EXPECT_EQ(events.refusals()[0].cause, PeerRefusalCause::WrongProof);
+    EXPECT_EQ(events.refusals()[0].endpoint, "10.0.0.7:7419");
+}
+
 /** @brief Tests that the cause of an abandoned connect is recorded. */
 TEST(Small_RecordingTransportEvents, RecordsTheCauseOfAnAbandonedConnect)
 {
@@ -135,12 +151,18 @@ TEST(Small_RecordingTransportEvents, AWaitIsTrueExactlyFromItsCount)
     TransportEvents& port = events;
     port.on_peer_connected(PeerID{1}, PeerDescription{});
     port.on_peer_lost(PeerID{1}, PeerLoss{});
+    port.on_peer_refused(PeerRefusal{});
+    port.on_connect_abandoned("no master");
     deliver(events, PeerID{1}, MessageType::Ping, 0, {});
 
     EXPECT_TRUE(events.wait_for_connections(1, K_NO_WAIT));
     EXPECT_FALSE(events.wait_for_connections(2, K_NO_WAIT));
     EXPECT_TRUE(events.wait_for_losses(1, K_NO_WAIT));
     EXPECT_FALSE(events.wait_for_losses(2, K_NO_WAIT));
+    EXPECT_TRUE(events.wait_for_refusals(1, K_NO_WAIT));
+    EXPECT_FALSE(events.wait_for_refusals(2, K_NO_WAIT));
+    EXPECT_TRUE(events.wait_for_abandoned(1, K_NO_WAIT));
+    EXPECT_FALSE(events.wait_for_abandoned(2, K_NO_WAIT));
     EXPECT_TRUE(events.wait_for_frames(MessageType::Ping, 1, K_NO_WAIT));
     EXPECT_FALSE(events.wait_for_frames(MessageType::Ping, 2, K_NO_WAIT));
     EXPECT_FALSE(events.wait_for_frames(MessageType::Pong, 1, K_NO_WAIT));

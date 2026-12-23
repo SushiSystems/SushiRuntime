@@ -23,7 +23,7 @@
 
 /**
  * @file worker_directory.hpp
- * @brief Declares WorkerDirectory, the master's record of each peer's session and load.
+ * @brief Declares WorkerDirectory, the master's record of each peer, its liveness and its slots.
  * @author Mustafa Garip
  * @see modules/extension/offload_coordination/README.md
  */
@@ -36,7 +36,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <map>
-#include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -44,130 +43,80 @@
 #include <vector>
 
 #include <SushiRuntime/core/export.hpp>
-#include <SushiRuntime/core/span.hpp>
-#include <SushiRuntime/task/task_types.hpp>
+#include <SushiRuntime/core/operation_id.hpp>
 #include <SushiRuntime/cluster_load/cluster_statistics.hpp>
-#include <SushiRuntime/cluster_load/offload_policy.hpp>
-#include <SushiRuntime/machine/node_facts.hpp>
-#include <SushiRuntime/placement/placement_rule.hpp>
+#include <SushiRuntime/machine/device_facts.hpp>
 #include <SushiRuntime/transport/transport.hpp>
-#include <SushiRuntime/transport/message_type.hpp>
-#include <SushiRuntime/link_security/handshake.hpp>
-#include <SushiRuntime/link_security/sha256.hpp>
-#include <SushiRuntime/wire/wire_messages.hpp>
+#include <SushiRuntime/wire/worker_device_profile.hpp>
+#include <SushiRuntime/wire/worker_registration.hpp>
+
+#include <SushiRuntime/offload_coordination/worker_chooser.hpp>
 
 namespace SushiRuntime
 {
-    namespace Internal::Graph { struct Node; }
-
     namespace Distributed
     {
-        /**
-         * @brief Names what the directory decided about one handshake frame.
-         */
-        enum class HandshakeStep : std::uint8_t
+        /** @brief Names how far a peer has come. */
+        enum class PeerStanding : std::uint8_t
         {
-            Accepted,             /**< The frame was the one expected; send the reply. */
-            UnknownPeer,          /**< The peer is not in the directory; drop the frame. */
-            OutOfOrder,           /**< Not the frame this peer owes; drop it. */
-            AuthenticationFailed, /**< The worker's proof is wrong; send REJECT and close. */
-            AlreadyRegistered,    /**< HELLO from a registered worker; send WELCOME again. */
+            Unknown,    /**< The directory never knew the peer or has forgotten it. */
+            Connected,  /**< It is connected and has not registered. */
+            Registered, /**< It is a worker; it stays one until it is removed. */
         };
 
-        /**
-         * @brief Carries the outcome of accept_hello().
-         */
-        struct HelloReply
-        {
-            /** @brief What the directory decided. */
-            HandshakeStep step = HandshakeStep::UnknownPeer;
-
-            /** @brief Holds the proof CHALLENGE carries; meaningful when step is Accepted. */
-            Sha256Digest master_proof{};
-        };
-
-        /**
-         * @brief Describes a peer the directory has just forgotten.
-         */
+        /** @brief Describes a peer the directory has just forgotten. */
         struct RemovedPeer
         {
             /** @brief Tells whether the peer was in the directory at all. */
             bool known = false;
 
-            /** @brief Tells whether it had finished the handshake and counted as a worker. */
+            /** @brief Tells whether it had registered as a worker. */
             bool registered = false;
 
-            /** @brief Holds the name from HELLO; empty before HELLO. */
+            /** @brief Holds the worker's name; empty when it had not registered. */
             std::string name;
 
             /** @brief Holds the endpoint the transport reported. */
             std::string endpoint;
         };
 
-        /**
-         * @brief Describes who a registered worker is, for the line that logs its registration.
-         */
+        /** @brief Describes who a registered worker is, for the line that logs it. */
         struct WorkerIdentity
         {
-            /** @brief Holds the name from HELLO. */
+            /** @brief Holds the name it registered with. */
             std::string name;
 
             /** @brief Holds the endpoint the transport reported. */
             std::string endpoint;
 
-            /** @brief Holds the build identifier from HELLO. */
+            /** @brief Holds the build it registered with. */
             std::string build_id;
-        };
-
-        /**
-         * @brief Names what pick_target() found for the target of a rule.
-         */
-        enum class TargetStatus : std::uint8_t
-        {
-            Picked, /**< A matching worker with room took the task. */
-            Busy,   /**< Every matching worker is at its max_jobs. */
-            Absent, /**< No alive worker matches the target and has the kernel. */
-        };
-
-        /**
-         * @brief Carries the outcome of pick_target().
-         */
-        struct TargetPick
-        {
-            TargetStatus status = TargetStatus::Absent; /**< What the directory found. */
-            PeerID worker;                              /**< The worker; set when Picked. */
-            std::size_t device_index = 0;               /**< Its device; set when Picked. */
         };
 
         /** @brief Holds one device of an alive worker that runs parts, as list_devices() gives it. */
         struct WorkerDeviceEntry
         {
-            PeerID worker;                      /**< The worker. */
-            std::size_t device_index = 0;       /**< Index of the device in the worker's HELLO. */
-            DeviceFacts facts;                  /**< Kind, name, memory and key from that HELLO. */
-            Wire::HelloDeviceProfile profile;   /**< The static profile it reported; empty when it reported none. */
-            std::uint32_t rtt_micros = 0;       /**< Round trip of the worker's last PONG in microseconds. */
-            double bytes_per_second = 0.0;      /**< Weighted bandwidth of its output transfers; 0 before one. */
+            PeerID worker;                     /**< The worker. */
+            std::size_t device_index = 0;      /**< Index of the device in the worker's own list. */
+            DeviceFacts facts;                 /**< Kind, name, memory and key. */
+            Wire::WorkerDeviceProfile profile; /**< Its static profile; empty when none came. */
+            std::uint32_t rtt_micros = 0;      /**< Microseconds the worker's last PING took. */
+            double bytes_per_second = 0.0;     /**< Weighted bandwidth of its output transfers. */
         };
 
         /**
-         * @brief Keeps one session per connected peer: handshake state, kernels, liveness, load.
+         * @brief Keeps one session per connected peer: who it is, whether it lives, what it holds.
          *
          * A worker's id is the value of its PeerID. The directory owns one mutex, held only
          * inside its members; the single call it makes while holding it is
-         * OffloadPolicy::pick_worker(). It calls no other brick, no transport and no sink.
+         * WorkerChooser::choose(). It calls no other brick, no transport and no sink.
          * alive_count() reads an atomic. Any thread may call any member.
          */
         class SUSHIRUNTIME_API WorkerDirectory final
         {
             public:
-                /**
-                 * @brief Builds an open, empty directory.
-                 * @param secret The cluster's key, possibly empty; the bytes outlive this.
-                 * @param policy Not null; called under the directory's mutex.
-                 */
-                WorkerDirectory(SushiRuntime::span<const std::uint8_t> secret,
-                                std::shared_ptr<OffloadPolicy> policy);
+                /** @brief Builds an open, empty directory. */
+                WorkerDirectory();
 
                 /** @brief Destroys the directory. */
                 ~WorkerDirectory();
@@ -177,46 +126,30 @@ namespace SushiRuntime
                 WorkerDirectory(WorkerDirectory&&) = delete;
                 WorkerDirectory& operator=(WorkerDirectory&&) = delete;
 
-                /** @brief Adds a peer that owes HELLO; its handshake time starts at @p now. */
+                /** @brief Adds a peer that has just connected; its time to register starts now. */
                 void add_peer(PeerID peer, std::string endpoint,
                               std::chrono::steady_clock::time_point now);
 
                 /**
-                 * @brief Forgets a peer after on_peer_lost(); a worker stops counting as alive
-                 *        and its kernels stop counting toward supports().
+                 * @brief Registers a connected peer as a worker.
+                 *
+                 * The worker is alive from here, its kernels count toward supports() and
+                 * wait_for_workers() wakes.
+                 * @return False when the peer is not connected, is registered already or the
+                 *         directory is closed; nothing changed then.
+                 */
+                [[nodiscard]] bool
+                register_worker(PeerID peer, Wire::WorkerRegistration registration,
+                                std::chrono::steady_clock::time_point now);
+
+                /**
+                 * @brief Forgets a peer; a worker stops counting as alive and its kernels stop
+                 *        counting toward supports().
                  */
                 RemovedPeer remove_peer(PeerID peer);
 
-                /**
-                 * @brief Returns whether a frame of this type is to be handled for this peer.
-                 *
-                 * HELLO and GOODBYE pass for any known peer, PROOF for a peer that owes it,
-                 * every other type only for a registered worker. The rest is dropped unread.
-                 */
-                [[nodiscard]] bool admits(PeerID peer, MessageType type) const;
-
-                /**
-                 * @brief Records a HELLO and computes the master's proof for CHALLENGE.
-                 *
-                 * A second HELLO from a peer that is not registered restarts its handshake
-                 * with the new nonces and the new facts. From a registered worker, which lost
-                 * its WELCOME, it changes nothing and answers AlreadyRegistered.
-                 * @param master_nonce Fresh for this call; the caller sends the same bytes.
-                 */
-                [[nodiscard]] HelloReply accept_hello(PeerID peer, const Wire::HelloMessage& hello,
-                                                      const HandshakeNonce& master_nonce);
-
-                /**
-                 * @brief Verifies a PROOF and, when it holds, registers the peer as a worker.
-                 *
-                 * On Accepted the worker is alive, its kernels count toward supports(),
-                 * its facts from HELLO replace those kept under its name, and
-                 * wait_for_workers() wakes; the caller sends WELCOME with the peer's value.
-                 * A closed directory registers nobody and answers OutOfOrder.
-                 */
-                [[nodiscard]] HandshakeStep accept_proof(PeerID peer,
-                                                         const Wire::ProofMessage& proof,
-                                                         std::chrono::steady_clock::time_point now);
+                /** @brief Returns how far a peer has come. */
+                [[nodiscard]] PeerStanding standing(PeerID peer) const;
 
                 /** @brief Refreshes a peer's liveness; called for every frame it sends. */
                 void note_frame(PeerID peer, std::chrono::steady_clock::time_point now);
@@ -225,11 +158,11 @@ namespace SushiRuntime
                 void note_pong(PeerID peer, std::uint32_t rtt_micros, std::uint64_t free_mem);
 
                 /**
-                 * @brief Records one output chunk of bytes a worker sent at now; the last chunk of a transfer
-                 *        weighs the transfer's bandwidth into the worker's.
+                 * @brief Records an output chunk; the last one of a transfer weighs the transfer's
+                 *        bandwidth into the worker's.
                  *
-                 * The first chunk opens the transfer and its own bytes are not counted, since the time they
-                 * took to cross is not seen. A transfer of one chunk measures nothing.
+                 * The first chunk opens the transfer and its own bytes are not counted, since the
+                 * time they took to cross is not seen. A transfer of one chunk measures nothing.
                  */
                 void note_output_chunk(PeerID peer, std::uint64_t bytes, bool last,
                                        std::chrono::steady_clock::time_point now);
@@ -239,54 +172,42 @@ namespace SushiRuntime
                                     std::uint64_t cache_bytes);
 
                 /**
-                 * @brief Asks the policy for a worker and counts the task against it.
+                 * @brief Shows @p chooser the alive workers and counts one task or part on the
+                 *        worker it chooses.
                  *
-                 * The policy sees the alive workers whose inflight count is below the max_jobs
-                 * they sent in PROOF. On a pick that worker's inflight count rises by one.
-                 * @return Nothing when the directory is closed, no worker has room or the
-                 *         policy keeps the task local.
+                 * A closed directory shows none.
+                 * @return Nothing when it chose none or one that is at its max_jobs.
                  */
-                [[nodiscard]] std::optional<PeerID> pick(const Internal::Graph::Node& node,
-                                                         std::uint64_t estimated_bytes);
+                [[nodiscard]] std::optional<PeerID> take_slot(WorkerChooser& chooser);
 
                 /**
-                 * @brief Finds an alive worker a rule's target names and counts the task on it.
+                 * @brief Counts one task or part less on a worker, never below 0.
                  *
-                 * A worker matches when its facts match the machine part, it has the kernel of
-                 * @p operation and the device part picks one of its devices. The first match
-                 * with room, by rising id, is picked. A closed directory answers Absent.
+                 * Called once for each slot taken, when the task or part has ended or did not
+                 * leave.
                  */
-                [[nodiscard]] TargetPick pick_target(const PlacementTarget& target,
-                                                     OperationID operation);
+                void free_slot(PeerID worker) noexcept;
 
                 /**
-                 * @brief Lowers a worker's inflight count by one, never below 0.
-                 *
-                 * Called once per PendingTask a removal returned, and for nothing else.
-                 */
-                void release_inflight(PeerID worker) noexcept;
-
-                /**
-                 * @brief Lists the workers silent for longer than @p liveness and marks each
-                 *        not alive, so pick() skips it; remove_peer() follows the close.
+                 * @brief Lists the workers silent for longer than @p liveness and marks each not
+                 *        alive, so no slot of it is taken; remove_peer() follows the close.
                  * @param out Receives the peers, appended; each is listed once.
                  */
                 void take_silent(std::chrono::steady_clock::time_point now,
                                  std::chrono::milliseconds liveness, std::vector<PeerID>& out);
 
                 /**
-                 * @brief Lists the peers that connected more than @p limit ago and are still
-                 *        not registered.
+                 * @brief Lists the peers that connected more than @p limit ago and have not
+                 *        registered.
                  * @param out Receives the peers, appended; each is listed once.
                  */
-                void take_handshake_overdue(std::chrono::steady_clock::time_point now,
-                                            std::chrono::milliseconds limit,
-                                            std::vector<PeerID>& out);
+                void take_unregistered(std::chrono::steady_clock::time_point now,
+                                       std::chrono::milliseconds limit, std::vector<PeerID>& out);
 
                 /** @brief Appends every alive worker, for a PING or a BUFFER_RELEASE to each. */
                 void list_workers(std::vector<PeerID>& out) const;
 
-                /** @brief Returns whether an alive worker sent this operation in PROOF. */
+                /** @brief Returns whether an alive worker has a kernel for this operation. */
                 [[nodiscard]] bool supports(OperationID op) const;
 
                 /** @brief Returns the number of alive workers; reads an atomic. */
@@ -307,97 +228,52 @@ namespace SushiRuntime
                 void snapshot(std::chrono::steady_clock::time_point now,
                               std::vector<WorkerSnapshot>& out) const;
 
-                /**
-                 * @brief Appends one entry per device of every alive worker that still runs parts.
-                 */
+                /** @brief Appends one entry per device of every alive worker that runs parts. */
                 void list_devices(std::vector<WorkerDeviceEntry>& out) const;
 
-                /** @brief Returns the index in @p worker's HELLO of the device @p key names, or nothing. */
-                [[nodiscard]] std::optional<std::size_t> device_index(PeerID worker, const DeviceKey& key) const;
-
                 /**
-                 * @brief Stops listing @p worker's devices in list_devices() until it registers again; a worker
-                 *        whose engine runs no part is refused parts for the rest of its session.
+                 * @brief Stops offering a worker for parts and listing its devices until it is
+                 *        removed: its engine runs no part.
                  */
                 void refuse_parts(PeerID worker);
-
-                /** @brief Returns whether @p worker is registered, alive and not refused parts. */
-                [[nodiscard]] bool runs_parts(PeerID worker) const;
 
                 /**
                  * @brief Marks every worker not alive, as a lost peer is, and wakes every waiter.
                  *
-                 * From here on pick() returns nothing, supports() is false for every operation
-                 * and no peer registers. The sessions stay until remove_peer() forgets them.
+                 * From here on no slot is taken, supports() is false for every operation and no
+                 * peer registers. The sessions stay until remove_peer() forgets them.
                  */
                 void close() noexcept;
 
             private:
-                /** @brief Names how far the handshake of a peer has come. */
-                enum class Phase : std::uint8_t
-                {
-                    AwaitsHello, /**< Connected; owes HELLO. */
-                    AwaitsProof, /**< Sent HELLO; owes PROOF. */
-                    Registered,  /**< Proved the secret; a worker. */
-                };
-
                 /** @brief Holds the session of one peer. */
                 struct Session
                 {
-                    /** @brief How far the handshake has come. */
-                    Phase phase = Phase::AwaitsHello;
+                    /** @brief Whether the peer registered as a worker. */
+                    bool is_registered = false;
 
-                    /** @brief Whether the peer is a worker that pick() may offer. */
-                    bool alive = false;
+                    /** @brief Whether the peer is a worker that takes tasks. */
+                    bool is_alive = false;
 
-                    /** @brief Whether take_handshake_overdue() listed the peer. */
-                    bool handshake_overdue_listed = false;
+                    /** @brief Whether take_unregistered() listed the peer. */
+                    bool is_overdue_listed = false;
 
-                    /** @brief The name from HELLO. */
-                    std::string name;
+                    /** @brief Whether the worker is given parts; refuse_parts() clears it. */
+                    bool runs_parts = true;
 
                     /** @brief The endpoint the transport reported. */
                     std::string endpoint;
 
-                    /** @brief The build identifier from HELLO. */
-                    std::string build_id;
+                    /** @brief What the worker said of itself when it registered. */
+                    Wire::WorkerRegistration worker;
 
-                    /** @brief The facts from the last HELLO; kept by name once the peer proves. */
-                    NodeFacts pending_facts;
-
-                    /**
-                     * @brief The entry of facts_by_name_ for this worker; null before it proves.
-                     */
-                    const NodeFacts* facts = nullptr;
-
-                    /** @brief The nonce of the last HELLO. */
-                    HandshakeNonce worker_nonce{};
-
-                    /** @brief The nonce the master answered that HELLO with. */
-                    HandshakeNonce master_nonce{};
-
-                    /** @brief The device profiles of the last HELLO, in device order. */
-                    std::vector<Wire::HelloDeviceProfile> pending_profiles;
-
-                    /** @brief The device profiles of the proven HELLO, in device order. */
-                    std::vector<Wire::HelloDeviceProfile> profiles;
-
-                    /** @brief Whether list_devices() lists the worker's devices; refuse_parts() clears it. */
-                    bool runs_parts = true;
-
-                    /** @brief The operations from PROOF. */
-                    std::vector<OperationID> operations;
-
-                    /** @brief The task limit from PROOF. */
-                    std::uint32_t max_jobs = 0;
-
-                    /** @brief Tasks picked for the worker and not released. */
+                    /** @brief Tasks and parts counted on the worker and not freed. */
                     std::uint32_t inflight = 0;
 
                     /** @brief The round trip of the last PONG in microseconds. */
                     std::uint32_t rtt_micros = 0;
 
-                    /** @brief The weighted bandwidth of the transfers the worker sent; 0 before one. */
+                    /** @brief The weighted bandwidth of its output transfers; 0 before one. */
                     double bytes_per_second = 0.0;
 
                     /** @brief When the output transfer in progress opened; empty when none is. */
@@ -422,23 +298,21 @@ namespace SushiRuntime
                     std::chrono::steady_clock::time_point last_frame;
                 };
 
-                /** @brief Returns whether pick() may offer the worker of a session. */
-                [[nodiscard]] static bool has_room(const Session& session) noexcept;
+                /** @brief Returns what a chooser sees of an alive worker. */
+                [[nodiscard]] static WorkerOffer offer_of(std::uint32_t id,
+                                                          const Session& session) noexcept;
+
+                /** @brief Returns the session of a registered worker, or null; needs the mutex. */
+                [[nodiscard]] Session* worker_session(PeerID worker) noexcept;
 
                 /** @brief Marks a worker not alive and uncounts it; called under the mutex. */
                 void retire(Session& session) noexcept;
 
-                /// @brief Guards the sessions; held across OffloadPolicy::pick_worker() only.
+                /// @brief Guards the sessions; held across WorkerChooser::choose() only.
                 mutable std::mutex mutex_;
 
                 /// @brief Wakes wait_for_workers() on a registration and on close().
                 std::condition_variable registered_;
-
-                /// @brief The cluster's key, borrowed.
-                SushiRuntime::span<const std::uint8_t> secret_;
-
-                /// @brief Chooses the worker in pick().
-                std::shared_ptr<OffloadPolicy> policy_;
 
                 /// @brief The number of alive workers, for alive_count().
                 std::atomic<std::size_t> alive_count_{0};
@@ -452,13 +326,8 @@ namespace SushiRuntime
                 /// @brief The number of alive workers per operation id value.
                 std::unordered_map<std::uint32_t, std::size_t> workers_per_operation_;
 
-                /// @brief The facts of each worker name that proved itself, kept after it leaves;
-                ///        entries are replaced in place, never erased, so pointers stay valid.
-                std::map<std::string, NodeFacts> facts_by_name_;
-
-                /// @brief The workers offered to the policy; reused by every pick().
-                std::vector<WorkerLoad> candidates_;
+                /// @brief The workers shown to a chooser; reused by every take_slot().
+                std::vector<WorkerOffer> offers_;
         };
-
     } // namespace Distributed
 } // namespace SushiRuntime

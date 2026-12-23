@@ -94,6 +94,7 @@ namespace SushiRuntime
             Ok,              /**< The transport runs; events may arrive from this point. */
             AlreadyStarted,  /**< start() was called before; a transport starts once. */
             InvalidArgument, /**< An option rules the start out; the message says which. */
+            SecretMissing,   /**< Other machines can reach the address and the secret is empty. */
             BindFailed,      /**< The master could not listen on its address. */
             Failed,          /**< The platform refused something else; the message says what. */
         };
@@ -121,12 +122,36 @@ namespace SushiRuntime
         };
 
         /**
-         * @brief Names who can reach a transport, which decides whether a secret is required.
+         * @brief Names why a connection ended before its other end was a peer.
          */
-        enum class TransportExposure : std::uint8_t
+        enum class PeerRefusalCause : std::uint8_t
         {
-            Loopback, /**< Only this machine: an in-process fabric or a loopback address. */
-            Network,  /**< Other machines can connect, or this end connects to one. */
+            WrongProof,      /**< The other end holds another secret. */
+            VersionMismatch, /**< The other end speaks another protocol version. */
+            NotAHandshake,   /**< The bytes are not the frame of the handshake that was due. */
+            TimedOut,        /**< The other end proved nothing within the handshake's limit. */
+            PlaceTaken,      /**< A newer connection took its place among the unproved ones. */
+            Busy,            /**< It proved the secret while the most peers allowed were open. */
+            ConnectionEnded, /**< The connection closed or failed; the text says how. */
+            NoKey,           /**< This side has no random numbers to draw its key from. */
+        };
+
+        /**
+         * @brief Describes a connection that ended before its other end was a peer.
+         */
+        struct PeerRefusal
+        {
+            /** @brief Holds the cause. */
+            PeerRefusalCause cause = PeerRefusalCause::ConnectionEnded;
+
+            /** @brief Holds the numeric `address:port` of the other end. */
+            std::string endpoint;
+
+            /** @brief Holds the other end's protocol version after VersionMismatch, otherwise 0. */
+            std::uint16_t peer_version = 0;
+
+            /** @brief Holds the OS reason or the offending bytes in words; may be empty. */
+            std::string text;
         };
 
         /**
@@ -134,14 +159,13 @@ namespace SushiRuntime
          */
         enum class PeerLossCause : std::uint8_t
         {
-            ClosedByPeer,    /**< The other end closed the connection. */
-            ClosedLocally,   /**< close_peer() was called for it. */
-            IOFailed,        /**< A read or a write failed; the text carries the OS reason. */
-            WriteStalled,    /**< No byte left for the transport's write idle timeout. */
-            BadMagic,        /**< The peer sent bytes that are not a frame. */
-            VersionMismatch, /**< The peer's frames carry another protocol version. */
-            MalformedFrame,  /**< A header named no type, a reserved flag or too long a payload. */
-            HandlerFailed,   /**< TransportEvents::on_frame() let an exception escape. */
+            ClosedByPeer,   /**< The other end closed the connection. */
+            ClosedLocally,  /**< close_peer() was called for it. */
+            IOFailed,       /**< A read or a write failed; the text carries the OS reason. */
+            WriteStalled,   /**< No byte left for the transport's write idle timeout. */
+            MalformedFrame, /**< The bytes are no header, or one with a refused field. */
+            BadSeal,        /**< A frame was changed, dropped, repeated or moved on its way. */
+            HandlerFailed,  /**< TransportEvents::on_frame() let an exception escape. */
         };
 
         /**
@@ -160,9 +184,6 @@ namespace SushiRuntime
         {
             /** @brief Holds the cause. */
             PeerLossCause cause = PeerLossCause::ClosedByPeer;
-
-            /** @brief Holds the peer's protocol version after VersionMismatch, otherwise 0. */
-            std::uint16_t peer_version = 0;
 
             /** @brief Holds the OS reason or the offending bytes in words; may be empty. */
             std::string text;
@@ -240,7 +261,7 @@ namespace SushiRuntime
         {
             public:
                 /**
-                 * @brief Hears that a connection opened and may be sent to.
+                 * @brief Hears that the other end is a peer: it is admitted and may be sent to.
                  * @param peer A number this transport has not used before.
                  */
                 virtual void on_peer_connected(PeerID peer, const PeerDescription& info) = 0;
@@ -264,11 +285,19 @@ namespace SushiRuntime
                 virtual void on_peer_lost(PeerID peer, const PeerLoss& loss) = 0;
 
                 /**
+                 * @brief Hears of a connection that ended before its other end was a peer.
+                 *
+                 * It has no PeerID and may overlap the calls for a peer. The transport does not
+                 * log the refusal; the receiver does.
+                 */
+                virtual void on_peer_refused(const PeerRefusal& refusal) = 0;
+
+                /**
                  * @brief Hears that a worker-side transport will not try to connect again.
                  *
-                 * Called once: when the time allowed for the first connection ran out, or after
-                 * on_peer_lost() when reconnecting is off. No call follows it, and a
-                 * master-side transport never makes it.
+                 * Called once: when the time allowed for a connection ran out, after a refusal
+                 * that no later attempt would change, or after a loss when reconnecting is off.
+                 * No call follows it, and a master-side transport never makes it.
                  * @param cause The last failure, with the endpoint, for a log line.
                  */
                 virtual void on_connect_abandoned(const std::string& cause) = 0;
@@ -279,7 +308,7 @@ namespace SushiRuntime
         };
 
         /**
-         * @brief Moves frames of protocol version 5 between this process and its peers.
+         * @brief Moves frames of the wire protocol between this process and its peers.
          *
          * One object serves one session: it is started once, by the coordinator or the worker
          * agent that is its only event receiver. send(), send_stream(), close_peer() and
@@ -295,8 +324,7 @@ namespace SushiRuntime
                 /**
                  * @brief Opens the transport and starts its threads.
                  *
-                 * A master binds and listens before this returns, so BindFailed is reported
-                 * here. A worker returns Ok at once and connects on its own thread.
+                 * A master listens before this returns; a worker connects on its own thread.
                  * @param events Outlives stop(). Calls begin before this returns Ok.
                  * @return AlreadyStarted on every call after the first, with nothing changed.
                  */
@@ -341,11 +369,6 @@ namespace SushiRuntime
                  * later, as WriteStalled. An unknown id is ignored.
                  */
                 virtual void close_peer(PeerID peer) noexcept = 0;
-
-                /**
-                 * @brief Returns who can reach this transport; valid before start().
-                 */
-                [[nodiscard]] virtual TransportExposure exposure() const noexcept = 0;
 
                 /**
                  * @brief Returns the bytes moved so far; it may take a short lock.

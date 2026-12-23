@@ -32,6 +32,7 @@
 
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 
 #include <SushiRuntime/core/export.hpp>
@@ -49,9 +50,13 @@
 #include <SushiRuntime/transport/transport.hpp>
 #include <SushiRuntime/buffer_exchange/shared_buffers.hpp>
 
-
 namespace SushiRuntime
 {
+    namespace Internal::Graph
+    {
+        class PlacementMemory;
+    }
+
     namespace Distributed
     {
         /**
@@ -67,26 +72,27 @@ namespace SushiRuntime
         };
 
         /**
-         * @brief Implements Internal::Graph::OffloadCoordinator by wiring the master's bricks together.
+         * @brief Implements the engine's OffloadCoordinator by wiring the master's bricks together.
          *
-         * It builds the directory, the pending table, the exchange, the dispatcher and the
-         * monitor, is the transport's only event receiver, and routes each frame through a
-         * MessageRouter to a handler that calls bricks in turn. It owns no mutex and holds no
-         * `switch` over message types; every lock belongs to a brick.
+         * It builds the bricks of offload_coordination and the monitor, is the transport's only
+         * event receiver, and routes each frame through a FrameRouter to the brick it is for. It
+         * owns no mutex and holds no `switch` over message types; every lock belongs to a brick.
          */
-        class SUSHIRUNTIME_API DistributedCoordinator final : public Internal::Graph::OffloadCoordinator,
-                                                              public Internal::Memory::RetireObserver
+        class SUSHIRUNTIME_API DistributedCoordinator final
+            : public Internal::Graph::OffloadCoordinator,
+              public Internal::Memory::RetireObserver
         {
             public:
                 /**
                  * @brief Builds the bricks; nothing runs until start().
-                 * @param buffers Outlives the coordinator; Cluster::State owns both.
+                 * @param buffers,memory Outlive the coordinator; Cluster::State owns all three.
                  * @param transport A master-side transport that was never started; not null.
                  * @param options Moved in; the secret stays here for the directory to read.
                  * @param session_id Names this master to its workers; drawn at random.
                  * @param master This machine's facts; copied.
                  */
                 DistributedCoordinator(SharedBuffers& buffers,
+                                       const Internal::Graph::PlacementMemory& memory,
                                        std::shared_ptr<Transport> transport,
                                        ClusterOptions options, std::uint64_t session_id,
                                        NodeFacts master);
@@ -122,7 +128,7 @@ namespace SushiRuntime
                  */
                 void stop() noexcept override;
 
-                /** @brief Forwards to OffloadDispatcher::prepare() with the compile's rules. */
+                /** @brief Forwards to OffloadMarker::mark() with the compile's rules. */
                 void prepare(span<const sushi_ptr<Internal::Graph::Node>> nodes,
                              const std::shared_ptr<const PlacementRules>& rules) override;
 
@@ -132,15 +138,10 @@ namespace SushiRuntime
                  */
                 [[nodiscard]] bool try_offload(Internal::Graph::Node& node) override;
 
-                /** @brief Forwards to OffloadDispatcher::complete_local(). */
+                /** @brief Forwards to LocalCompletion::complete(). */
                 void on_local_completion(Internal::Graph::Node& node) noexcept override;
 
-                /**
-                 * @brief Shares a buffer this machine owns through SharedBuffers::share().
-                 *
-                 * A handle another machine minted is refused with a WARN and not shared, so its
-                 * nodes stay with their owner.
-                 */
+                /** @brief Forwards to BufferSharing::share(). */
                 void share(GlobalHandle handle, std::size_t bytes);
 
                 /**
@@ -150,23 +151,17 @@ namespace SushiRuntime
                  */
                 [[nodiscard]] CoordinatorStatistics statistics() const noexcept;
 
-                /**
-                 * @brief Unshares the buffer of a retired handle, forgets its owner and producer,
-                 *        and tells each worker to drop it.
-                 *
-                 * A handle that was never shared sends nothing. BUFFER_RELEASE goes out as a
-                 * control frame per alive worker, in the directory's worker order; a failure to
-                 * queue one is swallowed, since the worker's budget evicts the buffer later.
-                 */
+                /** @brief Forwards to BufferSharing::retire(). */
                 void on_retire(GlobalHandle handle) noexcept override;
 
                 /** @brief Returns every counter, the two gauges and one entry per worker. */
                 [[nodiscard]] ClusterStatistics cluster_statistics() const;
 
-                /** @brief Returns the devices of the alive workers as executors a plan may cut parts onto. */
-                [[nodiscard]] const Internal::Coherence::LinkedExecutorSource& linked_executors() const noexcept;
+                /** @brief Returns the alive workers' devices as executors a plan may cut onto. */
+                [[nodiscard]] const Internal::Coherence::LinkedExecutorSource&
+                linked_executors() const noexcept;
 
-                /** @brief Returns the runner that sends a part to a worker's device, for the scheduler to bind. */
+                /** @brief Returns the runner that sends a part to a worker's device. */
                 [[nodiscard]] Internal::Graph::RemotePartRunner& part_runner() noexcept;
 
                 /** @brief Reports whether an alive worker has a kernel for an operation. */
@@ -185,13 +180,8 @@ namespace SushiRuntime
             private:
                 struct Impl;
 
-                /**
-                 * @brief Holds the options, the transport and the bricks, declared in the
-                 *        order they are built: directory, pending, held, exchange, dispatcher,
-                 *        monitor.
-                 */
+                /** @brief Holds the options, the transport and the bricks, in the order built. */
                 std::unique_ptr<Impl> impl_;
         };
-
     } // namespace Distributed
 } // namespace SushiRuntime

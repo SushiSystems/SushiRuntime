@@ -56,10 +56,9 @@ namespace SushiRuntime
          */
         enum class JobVerdict : std::uint8_t
         {
-            Run,                      /**< The kernel and the device are usable. */
-            UnknownOperation,         /**< The worker has no kernel for the operation. */
-            DeviceMissing,            /**< The dispatch names a device the worker does not have. */
-            DeviceOutsideCacheContext /**< The device does not share the cache's context. */
+            Run,              /**< The kernel and the device are usable. */
+            UnknownOperation, /**< The worker has no kernel for the operation. */
+            DeviceMissing     /**< The dispatch names a device the worker does not have. */
         };
 
         /**
@@ -76,11 +75,9 @@ namespace SushiRuntime
          * @param kernel_known Whether the registry has the job's operation.
          * @param device_index The device the dispatch names.
          * @param device_count The devices the worker has.
-         * @param shares_cache_context Whether that device shares the context of the cache.
          */
         [[nodiscard]] SUSHIRUNTIME_API JobVerdict judge_job(
-            bool kernel_known, std::uint32_t device_index, std::size_t device_count,
-            bool shares_cache_context) noexcept;
+            bool kernel_known, std::uint32_t device_index, std::size_t device_count) noexcept;
 
         /**
          * @brief Tells whether a job reads a buffer that a job of the running batch writes.

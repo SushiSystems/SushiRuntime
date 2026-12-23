@@ -37,6 +37,7 @@
 #include <SushiRuntime/handle/global_handle.hpp>
 #include <SushiRuntime/transport/buffer_handle.hpp>
 
+#include "fake_instance_memory.hpp"
 #include "handle_table.hpp"
 
 namespace TestSupport
@@ -47,13 +48,17 @@ namespace TestSupport
  *
  * The rig mints one handle per address in its own handle table, with the instance on device 0,
  * and shares the handle. The address is only the test's way to name memory; the SharedBuffers
- * knows handles.
+ * knows handles. memory() makes each copy, so a test can give a buffer the memory of a device
+ * there, or have a copy wait or fail.
  */
 class SharedBufferRig
 {
     public:
+        /** @brief Holds the devices an instance may lie on. */
+        static constexpr std::size_t K_DEVICES = 2;
+
         /** @brief Builds a rig with an empty handle table and no shared buffer. */
-        SharedBufferRig() : buffers_(table_.resolver(), 1)
+        SharedBufferRig() : buffers_(table_.resolver(), memory_, K_DEVICES)
         {
         }
 
@@ -103,11 +108,20 @@ class SharedBufferRig
             return table_;
         }
 
+        /** @brief Returns the memory every copy goes through. */
+        [[nodiscard]] FakeInstanceMemory& memory() noexcept
+        {
+            return memory_;
+        }
+
     private:
         /// @brief Mints and resolves the handles of the rig.
         HandleTable table_;
 
-        /// @brief The set under test; declared after the table it resolves through.
+        /// @brief Makes the copies of the set.
+        FakeInstanceMemory memory_;
+
+        /// @brief The set under test; declared after the table and the memory it works on.
         SushiRuntime::Distributed::SharedBuffers buffers_;
 };
 

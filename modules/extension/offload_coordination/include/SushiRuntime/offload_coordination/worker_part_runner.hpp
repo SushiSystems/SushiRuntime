@@ -23,7 +23,7 @@
 
 /**
  * @file worker_part_runner.hpp
- * @brief Declares WorkerPartRunner, the RemotePartRunner that sends a part of a split node to a worker.
+ * @brief Declares WorkerPartRunner, the RemotePartRunner that sends a part to a worker.
  * @see modules/extension/offload_coordination/README.md
  * @author Mustafa Garip
  */
@@ -31,50 +31,55 @@
 #pragma once
 
 #include <atomic>
+#include <cstddef>
 #include <cstdint>
 
 #include <SushiRuntime/core/export.hpp>
 #include <SushiRuntime/task/remote_part_runner.hpp>
-#include <SushiRuntime/transport/transport.hpp>
-#include <SushiRuntime/buffer_exchange/buffer_exchange.hpp>
-#include <SushiRuntime/buffer_exchange/shared_buffers.hpp>
-#include <SushiRuntime/pending_tasks/pending_tasks.hpp>
+
 #include <SushiRuntime/offload_coordination/sink_part_end.hpp>
-#include <SushiRuntime/offload_coordination/worker_directory.hpp>
 
 namespace SushiRuntime
 {
     namespace Distributed
     {
+        class NodeReturn;
+        class SharedBuffers;
+        class TaskSender;
+        class WorkerDirectory;
+
         /**
-         * @brief Sends one part of a split node to the worker device it is placed on, as a TASK_DISPATCH that names
-         *        the part's range and the runs it writes of each output.
-         * run() counts a share on the node and takes a node reference before anything can end the part; the
-         * pending table then owns both until the coordinator returns the part through its SinkPartEnd. A part it
-         * cannot send (worker gone or refused, buffer not shared, no join device) goes back through
-         * PartSink::rerun_part() at once. It owns no lock and no thread.
+         * @brief Sends one part of a split node to the worker device it is placed on.
+         *
+         * run() counts a share on the node and takes a node reference before anything can end the
+         * part; the pending table then owns both until the coordinator returns the part through its
+         * SinkPartEnd. A part it cannot send (worker gone, refused or full, buffer not shared, no
+         * join device) goes back through PartSink::rerun_part() at once. It owns no lock.
          */
         class SUSHIRUNTIME_API WorkerPartRunner final : public Internal::Graph::RemotePartRunner
         {
             public:
                 /** @brief Builds a runner over bricks that outlive it. */
-                WorkerPartRunner(SharedBuffers& buffers, BufferExchange& exchange, WorkerDirectory& directory,
-                                 PendingTasks& pending, Transport& transport) noexcept;
+                WorkerPartRunner(const SharedBuffers& buffers, WorkerDirectory& directory,
+                                 TaskSender& sender, NodeReturn& returned) noexcept;
 
                 /** @brief Stores the sink each part's end goes to. */
                 void bind(Internal::Graph::PartSink& sink) override;
 
-                /** @brief Returns nothing for a worker's device, InvalidArgument for a device of this machine. */
+                /** @brief Refuses a device of this machine with InvalidArgument. */
                 [[nodiscard]] Result<void> reaches(const PartExecutor& executor) const override;
 
                 /**
-                 * @brief Sends @p order to its worker, or hands it back when it cannot, and answers a counted start.
+                 * @brief Sends @p order to its worker, or hands it back when it cannot; the start
+                 *        is counted either way.
                  * @return InvalidArgument for an order with no node, no split, or no sink bound.
                  */
-                [[nodiscard]] Result<Internal::Graph::PartStart> run(const Internal::Graph::PartOrder& order) override;
+                [[nodiscard]] Result<Internal::Graph::PartStart>
+                run(const Internal::Graph::PartOrder& order) override;
 
                 /** @brief Refuses: a join runs on this machine. */
-                [[nodiscard]] Result<sycl::event> join(const PartExecutor& at, span<const sycl::event> events) override;
+                [[nodiscard]] Result<sycl::event>
+                join(const PartExecutor& at, span<const sycl::event> events) override;
 
                 /** @brief Returns the bound sink, or null before bind(). */
                 [[nodiscard]] Internal::Graph::PartSink* sink() const noexcept;
@@ -83,20 +88,25 @@ namespace SushiRuntime
                 [[nodiscard]] std::uint64_t sent() const noexcept;
 
             private:
+                /**
+                 * @brief Sends the part of @p order to a device of its worker, which counts it.
+                 * @return False when the part is not out; the caller then still holds its share and
+                 *         its reference.
+                 */
+                [[nodiscard]] bool dispatch(const Internal::Graph::PartOrder& order,
+                                            std::size_t index, std::size_t device);
+
                 /// @brief Names and versions of the shared buffers.
-                SharedBuffers& buffers_;
+                const SharedBuffers& buffers_;
 
-                /// @brief Learns each part's device and runs before its first chunk.
-                BufferExchange& exchange_;
-
-                /// @brief Says whether a worker takes parts and which device a key names.
+                /// @brief Counts each part on its worker and says which device a key names.
                 WorkerDirectory& directory_;
 
-                /// @brief Owns each sent part until its end.
-                PendingTasks& pending_;
+                /// @brief Sends the dispatch and owns each sent part until its end.
+                TaskSender& sender_;
 
-                /// @brief Carries the dispatch.
-                Transport& transport_;
+                /// @brief Frees the slot of a part that did not leave.
+                NodeReturn& returned_;
 
                 /// @brief The end each sent part returns through; forwards to the sink bound last.
                 SinkPartEnd end_;

@@ -30,6 +30,8 @@
 
 #include <SushiRuntime/offload_coordination/sink_part_end.hpp>
 
+#include <utility>
+
 namespace SushiRuntime
 {
     namespace Distributed
@@ -52,6 +54,11 @@ namespace SushiRuntime
         void SinkPartEnd::rerun(Internal::Graph::Node& node, std::size_t part)
         {
             sink()->rerun_part(node, part);
+        }
+
+        void SinkPartEnd::fail(Internal::Graph::Node& node, Error error)
+        {
+            sink()->fail_part(node, std::move(error));
         }
     } // namespace Distributed
 } // namespace SushiRuntime

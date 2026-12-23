@@ -53,6 +53,12 @@ namespace SushiRuntime
             idle_value_ = std::max(idle_value_, task_id + 1);
         }
 
+        bool HeldTasks::is_held(std::uint64_t task_id, std::uint64_t generation) const noexcept
+        {
+            const std::lock_guard<std::mutex> lock(mutex_);
+            return generation == generation_ && held_.count(task_id) > 0;
+        }
+
         void HeldTasks::reset() noexcept
         {
             const std::lock_guard<std::mutex> lock(mutex_);

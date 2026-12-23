@@ -6,11 +6,16 @@
 sushiruntime_add_module(
     NAME buffer_exchange TIER extension INTERNAL
     SOURCES
+        block_output.cpp
         buffer_exchange.cpp
-        output_landing.cpp
-        part_output_landing.cpp
-        part_transfer_table.cpp
+        copy_blocks.cpp
+        held_output.cpp
+        output_progress.cpp
+        output_route.cpp
+        pull_source.cpp
+        pulled_bytes.cpp
         shared_buffers.cpp
-        whole_output_landing.cpp
-    DEPENDS core handle machine transport wire
-    PRIVATE_DEPENDS task)
+        task_route.cpp
+        task_routes.cpp
+    DEPENDS core handle log machine transport wire
+    PRIVATE_DEPENDS memory task)

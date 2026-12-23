@@ -31,6 +31,7 @@
 
 #include <SushiRuntime/device_profile/default_profile.hpp>
 #include <SushiRuntime/offload_coordination/device_profile_wire.hpp>
+#include <SushiRuntime/wire/worker_device_profile.hpp>
 
 using namespace SushiRuntime;
 using namespace SushiRuntime::Distributed;
@@ -54,7 +55,8 @@ namespace
 
     TEST(Small_DeviceProfileWire, ADeviceThatReportedNoProfileGetsTheDefaultOfItsKind)
     {
-        const DeviceProfile profile = profile_of(DeviceFacts{DeviceKind::GPU, "gpu", 4096, DeviceKey{}}, Wire::HelloDeviceProfile{});
+        const DeviceProfile profile = profile_of(
+            DeviceFacts{DeviceKind::GPU, "gpu", 4096, DeviceKey{}}, Wire::WorkerDeviceProfile{});
         EXPECT_EQ(profile.base_throughput, default_profile(DeviceKind::GPU, 4096).base_throughput);
     }
 } // namespace

@@ -1,0 +1,96 @@
+/**************************************************************************/
+/* test_control_frame.cpp                                                 */
+/**************************************************************************/
+/*                          This file is part of:                         */
+/*                              SushiRuntime                              */
+/*              https://github.com/SushiSystems/SushiRuntime              */
+/*                         https://sushisystems.io                        */
+/**************************************************************************/
+/* Copyright (c) 2026-present Mustafa Garip & Sushi Systems               */
+/*                                                                        */
+/* Licensed under the Apache License, Version 2.0 (the "License"); you    */
+/* may not use this file except in compliance with the License. You may   */
+/* obtain a copy of the License at                                        */
+/*                                                                        */
+/*     https://www.apache.org/licenses/LICENSE-2.0                        */
+/*                                                                        */
+/* Unless required by applicable law or agreed to in writing, software    */
+/* distributed under the License is distributed on an "AS IS" BASIS,      */
+/* WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or        */
+/* implied. See the License for the specific language governing           */
+/* permissions and limitations under the License.                         */
+/**************************************************************************/
+
+/**
+ * @file test_control_frame.cpp
+ * @brief Tests send_control(): a frame that is queued logs nothing, a refused one logs one line.
+ * @see tests/extension/frame_transport/README.md
+ * @author Mustafa Garip
+ */
+
+#include <set>
+#include <string>
+
+#include <gtest/gtest.h>
+
+#include <SushiLog/log/log_level.hpp>
+
+#include <SushiRuntime/log/sushiruntime_log_project.hpp>
+#include <SushiRuntime/test_runner/log_capture.hpp>
+#include <SushiRuntime/transport/message_type.hpp>
+#include <SushiRuntime/transport/transport.hpp>
+#include <SushiRuntime/wire/wire_messages.hpp>
+
+#include <SushiRuntime/frame_transport/control_frame.hpp>
+
+#include "support/executor_fabric.hpp"
+
+using namespace SushiRuntime;
+using namespace SushiRuntime::Distributed;
+
+namespace
+{
+    /** @brief Names a peer the master endpoint never saw. */
+    constexpr PeerID K_STRANGER{7};
+} // namespace
+
+/** @brief Tests that a frame the transport queued arrives, and that nothing is logged. */
+TEST(Small_ControlFrame, AQueuedFrameArrivesAndLogsNothing)
+{
+    TestSupport::ExecutorFabric fabric;
+    fabric.start_master();
+    fabric.start_worker_recording();
+    TestRunner::LogCapture log(K_SUSHIRUNTIME_LOG_PROJECT, SushiLog::LogLevel::Debug);
+
+    send_control(*fabric.master(), fabric.master_peer(), Wire::PingMessage());
+    fabric.settle();
+
+    EXPECT_EQ(fabric.worker_events().frame_count(MessageType::Ping), 1u);
+    EXPECT_EQ(log.count_in("frame_transport"), 0u);
+}
+
+/** @brief Tests that a refused frame logs one DEBUG with the frame, the peer and the reason. */
+TEST(Small_ControlFrame, ARefusedFrameLogsOneDebugLine)
+{
+    TestSupport::ExecutorFabric fabric;
+    fabric.start_master();
+    TestRunner::LogCapture log(K_SUSHIRUNTIME_LOG_PROJECT, SushiLog::LogLevel::Debug);
+
+    send_control(*fabric.master(), K_STRANGER, Wire::GoodbyeMessage());
+
+    EXPECT_EQ(log.count_in("frame_transport"), 1u);
+    EXPECT_TRUE(log.has_message(SushiLog::LogLevel::Debug,
+                                "GOODBYE to peer 7 was not queued: the peer has no open "
+                                "connection"));
+}
+
+/** @brief Tests that a log line tells every outcome of a send apart. */
+TEST(Small_ControlFrame, EverySendStatusHasWordsOfItsOwn)
+{
+    const std::set<std::string> words{
+        send_status_words(SendStatus::Queued), send_status_words(SendStatus::QueueFull),
+        send_status_words(SendStatus::UnknownPeer), send_status_words(SendStatus::TooLong),
+        send_status_words(SendStatus::Stopped)};
+
+    EXPECT_EQ(words.size(), 5u);
+}

@@ -131,6 +131,8 @@ set(SUSHIRUNTIME_SAME_TIER_EDGES
     profiling       api
     profiling       context_access
     wire            transport
+    link_security   transport
+    link_security   wire
     network_socket  transport
     frame_transport transport
     frame_transport wire
@@ -140,21 +142,19 @@ set(SUSHIRUNTIME_SAME_TIER_EDGES
     scripted_worker transport
     scripted_worker wire
     scripted_worker frame_transport
-    scripted_worker link_security
     scripted_worker in_process_transport
     buffer_exchange transport
     buffer_exchange wire
     pending_tasks   transport
     offload_coordination transport
     offload_coordination wire
-    offload_coordination link_security
+    offload_coordination frame_transport
     offload_coordination cluster_load
     offload_coordination buffer_exchange
     offload_coordination pending_tasks
     cluster_monitor transport
     cluster_monitor wire
     cluster_monitor frame_transport
-    cluster_monitor buffer_exchange
     cluster_monitor pending_tasks
     cluster_monitor offload_coordination
     dispatch_executor transport
@@ -163,7 +163,6 @@ set(SUSHIRUNTIME_SAME_TIER_EDGES
     dispatch_executor frame_transport
     master_link transport
     master_link wire
-    master_link link_security
     master_link frame_transport
     distributed     cluster_load
     distributed     cluster_monitor

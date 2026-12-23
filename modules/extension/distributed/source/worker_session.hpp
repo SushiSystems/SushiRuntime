@@ -57,8 +57,8 @@ namespace SushiRuntime
          *        agent ends; the agent is stopped when this returns.
          * @param runtime The runtime the kernels run on; it outlives the call.
          * @param transport A worker transport that was not started.
-         * @param stop_signal The flag the loop reads every 100 ms.
-         * @return InternalError when the agent does not start, else the code of its end.
+         * @return The code of the agent's end; BadArguments when an option or a missing secret
+         *         kept it from starting, InternalError when something else did.
          */
         [[nodiscard]] SUSHIRUNTIME_API WorkerExitCode
         serve_worker(Runtime& runtime, std::shared_ptr<Transport> transport,

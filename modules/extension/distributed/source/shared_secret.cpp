@@ -36,7 +36,7 @@
 
 #include <SushiRuntime/core/error.hpp>
 #include <SushiRuntime/core/result.hpp>
-#include <SushiRuntime/link_security/hmac_sha256.hpp>
+#include <SushiRuntime/link_security/secret_bytes.hpp>
 #include <SushiRuntime/process_environment/environment.hpp>
 
 

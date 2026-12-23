@@ -6,5 +6,7 @@
 sushiruntime_add_module(
     NAME frame_transport TIER extension INTERNAL
     SOURCES
+        connect_schedule.cpp
+        guarded_events.cpp
         outbox.cpp
-    DEPENDS core transport wire)
+    DEPENDS core log transport wire)

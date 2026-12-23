@@ -121,26 +121,23 @@ TEST(Small_LinkTick, AClosingLinkTakesNoSecondAction)
     EXPECT_FALSE(tick.wake.has_value());
 }
 
-/** @brief Tests that a handshake with no WELCOME in an interval sends HELLO again. */
-TEST(Small_LinkTick, AHandshakeWithNoWelcomeRestarts)
+/** @brief Tests that a link that gets no WELCOME within an interval sends REGISTER again. */
+TEST(Small_LinkTick, ALinkWithNoWelcomeRegistersAgainAfterAnInterval)
 {
     LinkTickInput input;
     input.running = true;
-    input.phase = LinkPhase::HelloSent;
-    input.hello_at = at(milliseconds(0));
+    input.phase = LinkPhase::Registering;
+    input.register_at = at(milliseconds(0));
     input.heartbeat_interval = milliseconds(10);
 
     const LinkTick waiting = plan_link_tick(input, at(milliseconds(9)));
     EXPECT_EQ(waiting.action, LinkAction::Wait);
     EXPECT_EQ(waiting.wake, at(milliseconds(10)));
 
-    const LinkTick restart = plan_link_tick(input, at(milliseconds(10)));
-    EXPECT_EQ(restart.action, LinkAction::Restart);
-    EXPECT_EQ(restart.hello_at, at(milliseconds(10)));
-
-    input.phase = LinkPhase::ProofSent;
-    EXPECT_EQ(plan_link_tick(input, at(milliseconds(10))).action, LinkAction::Restart)
-        << "a PROOF with no WELCOME restarts too";
+    const LinkTick again = plan_link_tick(input, at(milliseconds(10)));
+    EXPECT_EQ(again.action, LinkAction::Register);
+    EXPECT_EQ(again.register_at, at(milliseconds(10)));
+    EXPECT_EQ(again.phase, LinkPhase::Registering);
 }
 
 /** @brief Tests that an ended link stops its transport once. */

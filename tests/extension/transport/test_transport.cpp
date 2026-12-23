@@ -58,6 +58,7 @@ namespace
         {"AlreadyStarted", TransportStatus::AlreadyStarted, false},
         {"InvalidArgument", TransportStatus::InvalidArgument, false},
         {"BindFailed", TransportStatus::BindFailed, false},
+        {"SecretMissing", TransportStatus::SecretMissing, false},
         {"Failed", TransportStatus::Failed, false},
     };
 } // namespace

@@ -64,6 +64,15 @@ namespace SushiRuntime
                 {WorkerEnd::ProtocolMismatch, WorkerExitCode::ProtocolMismatch},
                 {WorkerEnd::MasterLost, WorkerExitCode::MasterLost},
             }};
+
+            /** @brief Returns the exit code of a worker whose agent did not start. */
+            WorkerExitCode exit_code_of_failed_start(TransportStatus status) noexcept
+            {
+                const bool blames_an_option = status == TransportStatus::InvalidArgument ||
+                                              status == TransportStatus::SecretMissing;
+                return blames_an_option ? WorkerExitCode::BadArguments
+                                        : WorkerExitCode::InternalError;
+            }
         } // namespace
 
         WorkerExitCode exit_code_of(WorkerEnd end) noexcept
@@ -86,9 +95,11 @@ namespace SushiRuntime
             const TransportResult started = agent.start();
             if (!started.is_ok())
             {
-                SR_LOG_ERROR(K_DISTRIBUTED_LOG_CATEGORY, "worker did not start: {}; exiting with code {}", started.message,
-                             static_cast<int>(WorkerExitCode::InternalError));
-                return WorkerExitCode::InternalError;
+                const WorkerExitCode code = exit_code_of_failed_start(started.status);
+                SR_LOG_ERROR(K_DISTRIBUTED_LOG_CATEGORY,
+                             "worker did not start: {}; exiting with code {}", started.message,
+                             static_cast<int>(code));
+                return code;
             }
 
             WorkerEnd end = WorkerEnd::Running;

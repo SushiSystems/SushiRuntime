@@ -23,7 +23,7 @@
 
 /**
  * @file master_link.cpp
- * @brief Implements MasterLink: the worker's handshake, its heartbeat and the master watch.
+ * @brief Implements MasterLink: the registration, the heartbeat and the master watch.
  * @author Mustafa Garip
  * @see modules/extension/master_link/README.md
  */
@@ -31,19 +31,17 @@
 #include <SushiRuntime/master_link/master_link.hpp>
 
 #include <algorithm>
-#include <array>
-#include <cstddef>
-#include <cstring>
 #include <exception>
-#include <string>
 #include <optional>
+#include <string>
 #include <utility>
 
 #include <SushiRuntime/log/logger.hpp>
+#include <SushiRuntime/wire/departure_words.hpp>
+#include <SushiRuntime/frame_transport/control_frame.hpp>
+#include <SushiRuntime/frame_transport/logged_attempt.hpp>
+
 #include <SushiRuntime/master_link/master_link_log_category.hpp>
-#include <SushiRuntime/frame_transport/frame_sending.hpp>
-#include <SushiRuntime/wire/wire_codec.hpp>
-#include <SushiRuntime/wire/wire_frame.hpp>
 
 namespace SushiRuntime
 {
@@ -51,83 +49,34 @@ namespace SushiRuntime
     {
         namespace
         {
-            /** @brief Returns a nonce as the handshake functions take it. */
-            HandshakeNonce to_handshake(const std::array<std::byte, Wire::K_NONCE_BYTES>& wire)
+            /** @brief Returns what an operator does about a link that has ended this way. */
+            constexpr const char* remedy_of(LinkEnd end) noexcept
             {
-                HandshakeNonce nonce{};
-                std::memcpy(nonce.bytes.data(), wire.data(), nonce.bytes.size());
-                return nonce;
-            }
-
-            /** @brief Returns 32 bytes of a nonce or a proof as the wire carries them. */
-            std::array<std::byte, Wire::K_NONCE_BYTES> to_wire(
-                const std::array<std::uint8_t, Wire::K_NONCE_BYTES>& bytes)
-            {
-                std::array<std::byte, Wire::K_NONCE_BYTES> wire{};
-                std::memcpy(wire.data(), bytes.data(), wire.size());
-                return wire;
-            }
-
-            /** @brief Returns the refusal of a text HELLO cannot carry, naming its field. */
-            std::optional<std::string> oversized(const std::string& field, const std::string& text)
-            {
-                if (text.size() <= Wire::K_MAX_STRING_BYTES)
-                    return std::nullopt;
-                return field + " holds " + std::to_string(text.size()) +
-                       " bytes; HELLO carries at most " +
-                       std::to_string(Wire::K_MAX_STRING_BYTES);
-            }
-
-            /** @brief Returns the words a log line uses for a loss cause. */
-            const char* loss_cause_name(PeerLossCause cause) noexcept
-            {
-                switch (cause)
+                switch (end)
                 {
-                    case PeerLossCause::ClosedByPeer:
-                        return "closed by the master";
-                    case PeerLossCause::ClosedLocally:
-                        return "closed by this worker";
-                    case PeerLossCause::IOFailed:
-                        return "read or write failed";
-                    case PeerLossCause::WriteStalled:
-                        return "write stalled";
-                    case PeerLossCause::BadMagic:
-                        return "not a SushiRuntime frame";
-                    case PeerLossCause::VersionMismatch:
-                        return "protocol version mismatch";
-                    case PeerLossCause::MalformedFrame:
-                        return "malformed frame";
-                    case PeerLossCause::HandlerFailed:
-                        return "a frame handler failed";
+                    case LinkEnd::RejectedAuthentication:
+                        return "give both machines the same secret file";
+                    case LinkEnd::ProtocolMismatch:
+                        return "build both from one commit and check the master's address";
+                    case LinkEnd::MasterUnreachable:
+                        return "check that the master runs and its port is open";
+                    case LinkEnd::MasterLost:
+                    case LinkEnd::Stopped:
+                    case LinkEnd::Running:
+                        break;
                 }
-                return "unknown cause";
-            }
-
-            /** @brief Returns the words a log line uses for a goodbye reason. */
-            const char* goodbye_reason_name(Wire::GoodbyeReason reason) noexcept
-            {
-                switch (reason)
-                {
-                    case Wire::GoodbyeReason::Shutdown:
-                        return "shutdown";
-                    case Wire::GoodbyeReason::Liveness:
-                        return "liveness";
-                    case Wire::GoodbyeReason::Detach:
-                        return "detach";
-                }
-                return "unknown reason";
+                return "start the worker again once the master runs";
             }
         } // namespace
 
-        bool MasterLink::is_handshaking() const noexcept
+        LinkEnd MasterLink::end_of_search() const noexcept
         {
-            return phase_ == Phase::HelloSent || phase_ == Phase::ProofSent;
-        }
-
-        MasterLink::TimePoint MasterLink::now() const noexcept
-        {
-            return TimePoint(std::chrono::duration_cast<std::chrono::steady_clock::duration>(
-                std::chrono::nanoseconds(clock_.now_ns())));
+            if (last_refusal_ == PeerRefusalCause::WrongProof)
+                return LinkEnd::RejectedAuthentication;
+            if (last_refusal_ == PeerRefusalCause::VersionMismatch ||
+                last_refusal_ == PeerRefusalCause::NotAHandshake)
+                return LinkEnd::ProtocolMismatch;
+            return ever_registered_ ? LinkEnd::MasterLost : LinkEnd::MasterUnreachable;
         }
 
         MasterLink::TimePoint MasterLink::last_frame() const noexcept
@@ -138,16 +87,15 @@ namespace SushiRuntime
 
         void MasterLink::stamp_frame() noexcept
         {
-            last_frame_ticks_.store(now().time_since_epoch().count(), std::memory_order_relaxed);
+            last_frame_ticks_.store(steady_time(clock_).time_since_epoch().count(),
+                                    std::memory_order_relaxed);
         }
 
         void MasterLink::forget_connection() noexcept
         {
             peer_ = PeerID{};
             phase_ = Phase::Idle;
-            sent_nonce_count_ = 0;
-            hello_count_ = 0;
-            proof_sent_ = false;
+            rejection_.clear();
             watched_peer_.store(0, std::memory_order_relaxed);
         }
 
@@ -163,59 +111,9 @@ namespace SushiRuntime
             return true;
         }
 
-        void MasterLink::send_hello(PeerID peer)
-        {
-            const Result<HandshakeNonce> drawn = nonces_();
-            if (!drawn)
-            {
-                SR_LOG_ERROR(K_MASTER_LINK_LOG_CATEGORY, "cannot draw a handshake nonce for master (peer {}): {}; closing "
-                             "the connection",
-                             peer.value, drawn.error().message);
-                transport_.close_peer(peer);
-                return;
-            }
-            const HandshakeNonce nonce = *drawn;
-
-            {
-                const std::lock_guard<std::mutex> lock(mutex_);
-                if (peer_ != peer || !is_handshaking())
-                    return;
-
-                std::rotate(sent_nonces_.rbegin(), sent_nonces_.rbegin() + 1,
-                            sent_nonces_.rend());
-                sent_nonces_[0] = nonce;
-                sent_nonce_count_ = std::min(sent_nonce_count_ + 1, K_NONCE_HISTORY);
-                ++hello_count_;
-                phase_ = Phase::HelloSent;
-                hello_at_ = now();
-            }
-
-            Wire::HelloMessage hello;
-            hello.worker_nonce = to_wire(nonce.bytes);
-            hello.build_id = options_.build_id;
-            hello.node_name = options_.name;
-            hello.operating_system = options_.operating_system;
-            for (std::size_t index = 0; index < options_.devices.size(); ++index)
-            {
-                const DeviceFacts& device = options_.devices[index];
-                Wire::HelloDevice entry{device.kind, device.name, device.memory_bytes, device.key, {}};
-                if (index < options_.device_profiles.size())
-                    entry.profile = options_.device_profiles[index];
-                hello.devices.push_back(std::move(entry));
-            }
-            for (const NodeLabel& label : options_.labels)
-                hello.labels.push_back(Wire::HelloLabel{label.key, label.value});
-            const SendStatus status = send_message(transport_, peer, hello);
-            if (status != SendStatus::Queued)
-                SR_LOG_DEBUG(K_MASTER_LINK_LOG_CATEGORY, "HELLO to master (peer {}) was not queued (status {})", peer.value,
-                             static_cast<int>(status));
-        }
-
-        MasterLink::MasterLink(Transport& transport,
-                               SushiRuntime::span<const std::uint8_t> secret,
-                               MasterLinkOptions options, NonceSource nonces, const Clock& clock)
-            : transport_(transport), secret_(secret), options_(std::move(options)),
-              nonces_(std::move(nonces)), clock_(clock)
+        MasterLink::MasterLink(Transport& transport, const Wire::WorkerRegistration& worker,
+                               MasterLinkOptions options, const Clock& clock)
+            : transport_(transport), worker_(worker), options_(std::move(options)), clock_(clock)
         {
             options_.heartbeat_interval =
                 std::max(options_.heartbeat_interval, std::chrono::milliseconds(1));
@@ -224,26 +122,6 @@ namespace SushiRuntime
         MasterLink::~MasterLink()
         {
             stop();
-        }
-
-        std::optional<std::string> MasterLink::unsendable_fact() const
-        {
-            std::optional<std::string> problem = oversized("the worker name", options_.name);
-            if (!problem)
-                problem = oversized("the build id", options_.build_id);
-            for (std::size_t index = 0; !problem && index < options_.devices.size(); ++index)
-                problem = oversized("the name of device " + std::to_string(index),
-                                    options_.devices[index].name);
-            for (const NodeLabel& label : options_.labels)
-            {
-                if (!problem)
-                    problem = oversized("the key of label '" + label.key.substr(0, 32) + "'",
-                                        label.key);
-                if (!problem)
-                    problem = oversized("the value of label '" + label.key.substr(0, 32) + "'",
-                                        label.value);
-            }
-            return problem;
         }
 
         void MasterLink::start()
@@ -276,93 +154,14 @@ namespace SushiRuntime
                 const std::lock_guard<std::mutex> lock(mutex_);
                 forget_connection();
                 peer_ = peer;
-                phase_ = Phase::HelloSent;
-                hello_at_ = now();
+                phase_ = Phase::Registering;
+                last_refusal_.reset();
+                register_at_ = steady_time(clock_);
                 watched_peer_.store(peer.value, std::memory_order_relaxed);
                 stamp_frame();
             }
             changed_.notify_all();
-            send_hello(peer);
-        }
-
-        LinkChange MasterLink::on_challenge(PeerID peer, const Wire::ChallengeMessage& challenge)
-        {
-            Nonces nonces{};
-            std::size_t nonce_count = 0;
-            bool has_forgotten_nonce = false;
-            {
-                const std::lock_guard<std::mutex> lock(mutex_);
-                if (end() != LinkEnd::Running || peer_ != peer ||
-                    !is_handshaking() || sent_nonce_count_ == 0)
-                    return LinkChange::None;
-
-                nonces = sent_nonces_;
-                nonce_count = sent_nonce_count_;
-                has_forgotten_nonce = hello_count_ > sent_nonce_count_;
-            }
-
-            const HandshakeNonce master_nonce = to_handshake(challenge.master_nonce);
-            Sha256Digest master_proof{};
-            std::memcpy(master_proof.data(), challenge.master_proof.data(), master_proof.size());
-
-            std::size_t answered = nonce_count;
-            for (std::size_t index = 0; index < nonce_count && answered == nonce_count; ++index)
-            {
-                if (verify_proof(HandshakeRole::Master, secret_, nonces[index], master_nonce,
-                                 master_proof))
-                    answered = index;
-            }
-
-            if (answered == nonce_count && has_forgotten_nonce)
-            {
-                // The proof may answer a HELLO whose nonce is forgotten, so it proves nothing.
-                SR_LOG_DEBUG(K_MASTER_LINK_LOG_CATEGORY, "CHALLENGE from master (peer {}) matches none of the last {} "
-                             "HELLOs and earlier ones are forgotten; ignored, the next HELLO "
-                             "runs the handshake",
-                             peer.value, nonce_count);
-                return LinkChange::None;
-            }
-
-            if (answered == nonce_count)
-            {
-                if (finish(LinkEnd::RejectedAuthentication))
-                    SR_LOG_ERROR(K_MASTER_LINK_LOG_CATEGORY, "master (peer {}) did not prove the cluster secret; the secret "
-                                 "files of the two machines differ; closed, not reconnecting",
-                                 peer.value);
-                transport_.close_peer(peer);
-                return LinkChange::Ended;
-            }
-
-            if (answered != 0)
-            {
-                SR_LOG_DEBUG(K_MASTER_LINK_LOG_CATEGORY, "CHALLENGE from master (peer {}) answers an earlier HELLO; ignored",
-                             peer.value);
-                return LinkChange::None;
-            }
-
-            Wire::ProofMessage proof;
-            proof.worker_proof = to_wire(
-                compute_proof(HandshakeRole::Worker, secret_, nonces[0], master_nonce));
-            proof.ops = options_.ops;
-            proof.max_jobs = options_.max_jobs;
-            proof.cache_budget = options_.cache_budget;
-
-            {
-                const std::lock_guard<std::mutex> lock(mutex_);
-                if (peer_ != peer || !is_handshaking() ||
-                    sent_nonces_[0].bytes != nonces[0].bytes)
-                    return LinkChange::None;
-
-                phase_ = Phase::ProofSent;
-                proof_sent_ = true;
-                offered_session_ = challenge.session_id;
-            }
-
-            const SendStatus status = send_message(transport_, peer, proof);
-            if (status != SendStatus::Queued)
-                SR_LOG_DEBUG(K_MASTER_LINK_LOG_CATEGORY, "PROOF to master (peer {}) was not queued (status {})", peer.value,
-                             static_cast<int>(status));
-            return LinkChange::None;
+            send_control(transport_, peer, worker_);
         }
 
         LinkChange MasterLink::on_welcome(PeerID peer, const Wire::WelcomeMessage& welcome)
@@ -370,66 +169,39 @@ namespace SushiRuntime
             bool new_session = false;
             {
                 const std::lock_guard<std::mutex> lock(mutex_);
-                if (end() != LinkEnd::Running || peer_ != peer || !proof_sent_ ||
-                    !is_handshaking())
+                if (end() != LinkEnd::Running || peer_ != peer || phase_ != Phase::Registering)
                     return LinkChange::None;
 
-                new_session = !ever_registered_ || session_ != offered_session_;
+                new_session = !ever_registered_ || session_ != welcome.session_id;
                 registrations_.fetch_add(1, std::memory_order_relaxed);
 
                 phase_ = Phase::Registered;
-                session_ = offered_session_;
+                failures_ = 0;
+                session_ = welcome.session_id;
                 ever_registered_ = true;
                 liveness_ = std::chrono::milliseconds(welcome.liveness_timeout_ms);
-                heartbeat_at_ = now() + options_.heartbeat_interval;
+                heartbeat_at_ = steady_time(clock_) + options_.heartbeat_interval;
                 stamp_frame();
                 chunk_bytes_.store(welcome.chunk_bytes, std::memory_order_relaxed);
             }
             changed_.notify_all();
 
-            SR_LOG_INFO(K_MASTER_LINK_LOG_CATEGORY, "registered with master (peer {}) as worker {}: liveness {} ms, chunks "
+            SR_LOG_INFO(K_MASTER_LINK_LOG_CATEGORY,
+                        "registered with master (peer {}) as worker {}: liveness {} ms, chunks "
                         "of {} bytes, {} session",
                         peer.value, welcome.worker_id, welcome.liveness_timeout_ms,
                         welcome.chunk_bytes, new_session ? "new" : "known");
             return new_session ? LinkChange::RegisteredNewSession : LinkChange::Registered;
         }
 
-        LinkChange MasterLink::on_reject(PeerID peer, const Wire::RejectMessage& reject)
+        void MasterLink::on_reject(PeerID peer, const Wire::RejectMessage& reject)
         {
-            {
-                const std::lock_guard<std::mutex> lock(mutex_);
-                if (peer_ != peer)
-                    return LinkChange::None;
-            }
-
-            const std::string text(reject.text);
-            switch (reject.reason)
-            {
-                case Wire::RejectReason::Authentication:
-                    if (finish(LinkEnd::RejectedAuthentication))
-                        SR_LOG_ERROR(K_MASTER_LINK_LOG_CATEGORY, "master (peer {}) rejected this worker's secret: {}; the "
-                                     "secret files of the two machines differ; not reconnecting",
-                                     peer.value, text);
-                    return LinkChange::Ended;
-                case Wire::RejectReason::Version:
-                    if (finish(LinkEnd::ProtocolMismatch))
-                        SR_LOG_ERROR(K_MASTER_LINK_LOG_CATEGORY, "master (peer {}) speaks protocol v{}, this worker v{}; "
-                                     "build both from one commit; not reconnecting",
-                                     peer.value, reject.sender_version,
-                                     Wire::K_PROTOCOL_VERSION);
-                    return LinkChange::Ended;
-                case Wire::RejectReason::Busy:
-                    SR_LOG_WARN(K_MASTER_LINK_LOG_CATEGORY, "master (peer {}) takes no more workers: {}; the next "
-                                "connection tries again",
-                                peer.value, text);
-                    return LinkChange::None;
-                case Wire::RejectReason::Malformed:
-                    SR_LOG_WARN(K_MASTER_LINK_LOG_CATEGORY, "master (peer {}) could not read this worker's handshake: {}; "
-                                "the next connection tries again",
-                                peer.value, text);
-                    return LinkChange::None;
-            }
-            return LinkChange::None;
+            const std::lock_guard<std::mutex> lock(mutex_);
+            if (peer_ != peer)
+                return;
+            rejection_ = Wire::reject_reason_words(reject.reason);
+            if (!reject.text.empty())
+                rejection_.append(" (").append(reject.text).append(")");
         }
 
         void MasterLink::on_ping(PeerID peer, const Wire::PingMessage& ping)
@@ -446,16 +218,14 @@ namespace SushiRuntime
             if (options_.free_memory_probe)
                 pong.free_mem = options_.free_memory_probe();
 
-            const SendStatus status = send_message(transport_, peer, pong);
-            if (status != SendStatus::Queued)
-                SR_LOG_DEBUG(K_MASTER_LINK_LOG_CATEGORY, "PONG to master (peer {}) was not queued (status {})", peer.value,
-                             static_cast<int>(status));
+            send_control(transport_, peer, pong);
         }
 
         void MasterLink::on_goodbye(PeerID peer, const Wire::GoodbyeMessage& goodbye)
         {
-            SR_LOG_INFO(K_MASTER_LINK_LOG_CATEGORY, "master (peer {}) is leaving ({}): {}", peer.value,
-                        goodbye_reason_name(goodbye.reason), std::string(goodbye.text));
+            SR_LOG_INFO(K_MASTER_LINK_LOG_CATEGORY,
+                        "master (peer {}) is leaving ({}): {}", peer.value,
+                        Wire::goodbye_reason_words(goodbye.reason), std::string(goodbye.text));
         }
 
         void MasterLink::note_frame(PeerID peer) noexcept
@@ -466,81 +236,88 @@ namespace SushiRuntime
 
         LinkChange MasterLink::on_lost(PeerID peer, const PeerLoss& loss)
         {
+            std::string why = Wire::loss_cause_words(loss.cause);
+            if (!loss.text.empty())
+                why.append(" (").append(loss.text).append(")");
+
             bool was_registered = false;
+            std::uint64_t failure = 0;
             {
                 const std::lock_guard<std::mutex> lock(mutex_);
                 if (peer_ != peer)
                     return LinkChange::None;
 
-                was_registered = phase_ == Phase::Registered ||
-                                 phase_ == Phase::Closing;
+                was_registered = phase_ == Phase::Registered || phase_ == Phase::Closing;
+                if (!was_registered)
+                    failure = ++failures_;
+                if (!rejection_.empty())
+                    why = rejection_;
                 forget_connection();
             }
             changed_.notify_all();
 
             if (leaving_.load(std::memory_order_acquire))
             {
-                SR_LOG_DEBUG(K_MASTER_LINK_LOG_CATEGORY, "connection to the master (peer {}) ended while this worker "
-                             "leaves: {} {}",
-                             peer.value, loss_cause_name(loss.cause), loss.text);
+                SR_LOG_DEBUG(K_MASTER_LINK_LOG_CATEGORY,
+                             "connection to the master (peer {}) ended while this worker "
+                             "leaves: {}",
+                             peer.value, why);
                 return LinkChange::None;
-            }
-
-            if (loss.cause == PeerLossCause::VersionMismatch)
-            {
-                if (finish(LinkEnd::ProtocolMismatch))
-                    SR_LOG_ERROR(K_MASTER_LINK_LOG_CATEGORY, "master (peer {}) speaks protocol v{}, this worker v{}; build "
-                                 "both from one commit; not reconnecting",
-                                 peer.value, loss.peer_version, Wire::K_PROTOCOL_VERSION);
-                return LinkChange::Ended;
-            }
-
-            if (loss.cause == PeerLossCause::BadMagic)
-            {
-                if (finish(LinkEnd::ProtocolMismatch))
-                    SR_LOG_ERROR(K_MASTER_LINK_LOG_CATEGORY, "peer {} is not a SushiRuntime master: {}; not reconnecting",
-                                 peer.value, loss.text);
-                return LinkChange::Ended;
             }
 
             if (was_registered)
             {
-                SR_LOG_WARN(K_MASTER_LINK_LOG_CATEGORY, "master (peer {}) lost: {}{}{}; queued jobs are dropped and the "
+                SR_LOG_WARN(K_MASTER_LINK_LOG_CATEGORY,
+                            "master (peer {}) lost: {}; queued jobs are dropped and the "
                             "transport decides whether to reconnect",
-                            peer.value, loss_cause_name(loss.cause),
-                            loss.text.empty() ? "" : " ", loss.text);
+                            peer.value, why);
                 return LinkChange::Disconnected;
             }
 
-            if (end() == LinkEnd::Running)
-                SR_LOG_WARN(K_MASTER_LINK_LOG_CATEGORY, "master (peer {}) connection ended during the handshake: {}{}{}; a "
-                            "protocol or secret mismatch is likely",
-                            peer.value, loss_cause_name(loss.cause),
-                            loss.text.empty() ? "" : " ", loss.text);
+            if (is_logged_attempt(failure))
+                SR_LOG_WARN(K_MASTER_LINK_LOG_CATEGORY,
+                            "master (peer {}) did not register this worker: {}; failure {}, the "
+                            "transport decides whether to reconnect",
+                            peer.value, why, failure);
             return LinkChange::None;
         }
 
-        LinkChange MasterLink::on_connect_abandoned()
+        void MasterLink::on_refused(const PeerRefusal& refusal)
+        {
+            std::uint64_t failure = 0;
+            {
+                const std::lock_guard<std::mutex> lock(mutex_);
+                last_refusal_ = refusal.cause;
+                failure = ++failures_;
+            }
+
+            if (is_logged_attempt(failure))
+                SR_LOG_WARN(K_MASTER_LINK_LOG_CATEGORY,
+                            "no session with the master at {}: {}{}{}; failure {}",
+                            refusal.endpoint, Wire::refusal_cause_words(refusal.cause),
+                            refusal.text.empty() ? "" : ": ", refusal.text, failure);
+        }
+
+        LinkChange MasterLink::on_connect_abandoned(const std::string& cause)
         {
             if (leaving_.load(std::memory_order_acquire))
             {
-                SR_LOG_DEBUG(K_MASTER_LINK_LOG_CATEGORY, "the transport stopped connecting to the master while this worker "
-                             "leaves");
+                SR_LOG_DEBUG(K_MASTER_LINK_LOG_CATEGORY,
+                             "the transport stopped connecting to the master while this worker "
+                             "leaves: {}",
+                             cause);
                 return LinkChange::None;
             }
 
-            bool ever_registered = false;
+            LinkEnd end = LinkEnd::MasterUnreachable;
             {
                 const std::lock_guard<std::mutex> lock(mutex_);
-                ever_registered = ever_registered_;
+                end = end_of_search();
             }
-
-            const LinkEnd end =
-                ever_registered ? LinkEnd::MasterLost : LinkEnd::MasterUnreachable;
             if (finish(end))
-                SR_LOG_ERROR(K_MASTER_LINK_LOG_CATEGORY, "the transport stopped connecting to the master {}; this worker "
-                             "serves no one from here on",
-                             ever_registered ? "after losing it" : "before reaching it once");
+                SR_LOG_ERROR(K_MASTER_LINK_LOG_CATEGORY,
+                             "{}; {}; this worker serves no one from here on", cause,
+                             remedy_of(end));
             return LinkChange::Ended;
         }
 
@@ -557,20 +334,19 @@ namespace SushiRuntime
                 Wire::GoodbyeMessage goodbye;
                 goodbye.reason = Wire::GoodbyeReason::Shutdown;
                 goodbye.text = "worker stopping";
-                const SendStatus status = send_message(transport_, *peer, goodbye);
-                if (status != SendStatus::Queued)
-                    SR_LOG_DEBUG(K_MASTER_LINK_LOG_CATEGORY, "GOODBYE to master (peer {}) was not queued (status {})",
-                                 peer->value, static_cast<int>(status));
+                send_control(transport_, *peer, goodbye);
             }
             catch (const std::exception& error)
             {
-                SR_LOG_WARN(K_MASTER_LINK_LOG_CATEGORY, "GOODBYE to the master was not sent: {}; the master finds the "
+                SR_LOG_WARN(K_MASTER_LINK_LOG_CATEGORY,
+                            "GOODBYE to the master was not sent: {}; the master finds the "
                             "worker gone when the connection closes",
                             error.what());
             }
             catch (...)
             {
-                SR_LOG_WARN(K_MASTER_LINK_LOG_CATEGORY, "GOODBYE to the master was not sent: unknown exception; the master "
+                SR_LOG_WARN(K_MASTER_LINK_LOG_CATEGORY,
+                            "GOODBYE to the master was not sent: unknown exception; the master "
                             "finds the worker gone when the connection closes");
             }
         }
@@ -632,16 +408,16 @@ namespace SushiRuntime
             input.last_frame = last_frame();
             input.liveness = liveness_;
             input.heartbeat_at = heartbeat_at_;
-            input.hello_at = hello_at_;
+            input.register_at = register_at_;
             input.heartbeat_interval = options_.heartbeat_interval;
 
-            const TimePoint at = now();
+            const TimePoint at = steady_time(clock_);
             const PeerID peer = peer_;
             const LinkTick plan = plan_link_tick(input, at);
             transport_stopped_ = plan.transport_stopped;
             phase_ = plan.phase;
             heartbeat_at_ = plan.heartbeat_at;
-            hello_at_ = plan.hello_at;
+            register_at_ = plan.register_at;
             if (plan.action == LinkAction::Wait)
                 return {plan.wake, false};
 
@@ -650,45 +426,46 @@ namespace SushiRuntime
             {
                 if (plan.action == LinkAction::StopTransport)
                 {
-                    SR_LOG_DEBUG(K_MASTER_LINK_LOG_CATEGORY, "the link to the master ended; stopping its transport, "
+                    SR_LOG_DEBUG(K_MASTER_LINK_LOG_CATEGORY,
+                                 "the link to the master ended; stopping its transport, "
                                  "which connects no more");
                     transport_.stop();
                 }
                 else if (plan.action == LinkAction::CloseSilent)
                 {
-                    SR_LOG_WARN(K_MASTER_LINK_LOG_CATEGORY, "no frame from master (peer {}) for {} ms (limit {} ms); "
+                    SR_LOG_WARN(K_MASTER_LINK_LOG_CATEGORY,
+                                "no frame from master (peer {}) for {} ms (limit {} ms); "
                                 "closing the connection so the transport can reconnect",
                                 peer.value, plan.silence.count(), plan.limit.count());
                     transport_.close_peer(peer);
                 }
-                else if (plan.action == LinkAction::Restart)
+                else if (plan.action == LinkAction::Register)
                 {
-                    SR_LOG_DEBUG(K_MASTER_LINK_LOG_CATEGORY, "no WELCOME from master (peer {}) within {} ms; sending "
-                                 "HELLO again with a fresh nonce",
+                    SR_LOG_DEBUG(K_MASTER_LINK_LOG_CATEGORY,
+                                 "no WELCOME from master (peer {}) within {} ms; REGISTER is "
+                                 "sent again",
                                  peer.value, options_.heartbeat_interval.count());
-                    send_hello(peer);
+                    send_control(transport_, peer, worker_);
                 }
                 else
                 {
                     const Wire::HeartbeatMessage heartbeat =
                         options_.heartbeat_probe ? options_.heartbeat_probe()
                                                  : Wire::HeartbeatMessage{};
-                    const SendStatus status = send_message(transport_, peer, heartbeat);
-                    if (status != SendStatus::Queued)
-                        SR_LOG_DEBUG(K_MASTER_LINK_LOG_CATEGORY, "HEARTBEAT to master (peer {}) was not queued (status "
-                                     "{})",
-                                     peer.value, static_cast<int>(status));
+                    send_control(transport_, peer, heartbeat);
                 }
             }
             catch (const std::exception& error)
             {
-                SR_LOG_ERROR(K_MASTER_LINK_LOG_CATEGORY, "the heartbeat thread failed a step toward master (peer {}): "
+                SR_LOG_ERROR(K_MASTER_LINK_LOG_CATEGORY,
+                             "the heartbeat thread failed a step toward master (peer {}): "
                              "{}; the thread keeps running",
                              peer.value, error.what());
             }
             catch (...)
             {
-                SR_LOG_ERROR(K_MASTER_LINK_LOG_CATEGORY, "the heartbeat thread failed a step toward master (peer {}): "
+                SR_LOG_ERROR(K_MASTER_LINK_LOG_CATEGORY,
+                             "the heartbeat thread failed a step toward master (peer {}): "
                              "unknown exception; the thread keeps running",
                              peer.value);
             }
@@ -710,7 +487,7 @@ namespace SushiRuntime
                     continue;
 
                 if (wake)
-                    changed_.wait_for(lock, *wake - now());
+                    changed_.wait_for(lock, *wake - steady_time(clock_));
                 else
                     changed_.wait(lock);
             }

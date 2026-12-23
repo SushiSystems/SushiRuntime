@@ -31,8 +31,11 @@
 #include <gtest/gtest.h>
 
 #include <cstddef>
+#include <string>
+#include <utility>
 #include <vector>
 
+#include <SushiRuntime/core/error.hpp>
 #include <SushiRuntime/core/sushi_ptr.hpp>
 #include <SushiRuntime/task/node.hpp>
 #include <SushiRuntime/task/part_sink.hpp>
@@ -45,7 +48,7 @@ namespace
 {
     using Internal::Graph::Node;
 
-    /** @brief Records the node of each completed part and the index of each part handed back. */
+    /** @brief Records the node of each completed part, each part handed back and each error. */
     class RecordingPartSink final : public Internal::Graph::PartSink
     {
         public:
@@ -59,11 +62,17 @@ namespace
                 reruns.push_back(part);
             }
 
+            void fail_part(Node&, Error error) override
+            {
+                failures.push_back(std::move(error.message));
+            }
+
             std::vector<Node*> completed;      /**< Nodes whose part ended whole. */
             std::vector<std::size_t> reruns;   /**< Parts handed back, by index. */
+            std::vector<std::string> failures; /**< The message each failed part ended with. */
     };
 
-    /** @brief Tests that complete() and rerun() reach the sink bound last and no other. */
+    /** @brief Tests that each end of a part reaches the sink bound last and no other. */
     TEST(Small_SinkPartEnd, EachCallReachesTheSinkBoundLast)
     {
         RecordingPartSink first;
@@ -77,12 +86,15 @@ namespace
         PartEnd& port = end;
         port.complete(*node);
         port.rerun(*node, 3);
+        port.fail(*node, Error{ErrorCode::DeviceLost, "torn"});
 
         EXPECT_EQ(end.sink(), &second);
         EXPECT_TRUE(first.completed.empty());
         EXPECT_TRUE(first.reruns.empty());
+        EXPECT_TRUE(first.failures.empty());
         ASSERT_EQ(second.completed.size(), 1u);
         EXPECT_EQ(second.completed[0], node.get());
         EXPECT_EQ(second.reruns, std::vector<std::size_t>{3});
+        EXPECT_EQ(second.failures, std::vector<std::string>{"torn"});
     }
 } // namespace

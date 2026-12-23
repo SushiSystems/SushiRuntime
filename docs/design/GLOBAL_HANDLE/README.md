@@ -1,6 +1,6 @@
 # Global handle
 
-**Status:** Open — phases 1 to 11 planned; the specification is in `docs/agent/2026_11_02_GLOBAL_HANDLE/`
+**Status:** Open — phases 1, 3, 5, 8-11 to be verified
 **About:** One identity for every buffer on every device and machine, resolved by the runtime, with the copies between devices planned as graph nodes.
 **Modules:** `modules/foundation/handle`, `modules/platform/memory`, `modules/platform/topology`, `modules/foundation/region`, `modules/extension/buffer_exchange`, `modules/engine/coherence`, `modules/engine/transfer`, `modules/engine/device_profile`, `modules/engine/partitioning`, `modules/engine/partition_session`
 
@@ -264,11 +264,13 @@ not grow with run length.
 
 ### Distributed
 
-The wire carries `GlobalHandle` in place of `BufferHandle`'s id, and the protocol moves to version 5.
-A remote machine's memory is one more memory space, reached by a `NetworkPath`. Each handle has one
-owner, the machine that minted it. When a worker dies, the owner rebuilds each lost instance by
-re-running the node that wrote its current version; the bytes match because the plan is
-deterministic.
+A `BufferHandle` on the wire names its buffer by `GlobalHandle`. Each handle has one owner, the
+machine that minted it, and a machine shares only what it owns. The directory holds the instances of
+its own machine: the master keeps the bytes of every shared buffer, and a worker caches the versions
+it pulled or wrote, as LAYERED_EXECUTION's
+[memory page](../LAYERED_EXECUTION/DISTRIBUTED_MEMORY.md) says. While a task is out, its worker alone
+holds the versions it writes. When that worker dies, the master runs the node that writes each of
+them again; the bytes match because the plan is deterministic.
 
 ### Units and their boundaries
 
@@ -326,23 +328,23 @@ deterministic.
 
 | Id | Phase | State |
 | --- | --- | --- |
-| 1 | Stable DeviceKey from backend and hardware id; discovery deduplicates one card seen under two backends | planned |
-| 2 | GlobalHandle replaces ResourceID void* in regions, edges, live IO and placement; one anchor rule | planned |
-| 3 | ResidencyDirectory replaces USMRegistry and BufferRegistry; lock-free resolve by slot | planned |
-| 4 | Logical buffers with per-device instances, interval coherence, and planned copy nodes | planned |
-| 5 | Transfer paths: same context, same-backend peer, host-staged across vendors | planned |
-| 6 | Copy plans recorded once and replayed through GRAPH_REPLAY; horizons bound directory state | planned |
-| 7 | The distributed wire carries GlobalHandle; owner per handle; recovery by re-running the producer | planned |
-| 8 | SushiBLAS moves to the handle and SushiEngine's runtime adapter follows it; a file-backed graph larger than any one device's memory runs across every device of the machine, the CPU included | planned |
+| 1 | Stable DeviceKey from backend and hardware id; discovery deduplicates one card seen under two backends | built |
+| 2 | GlobalHandle replaces ResourceID void* in regions, edges, live IO and placement; one anchor rule | verified |
+| 3 | ResidencyDirectory replaces USMRegistry and BufferRegistry; lock-free resolve by slot | built |
+| 4 | Logical buffers with per-device instances, interval coherence, and planned copy nodes | verified |
+| 5 | Transfer paths: same context, same-backend peer, host-staged across vendors | built |
+| 6 | Copy plans recorded once and replayed through GRAPH_REPLAY; horizons bound directory state | verified |
+| 7 | The distributed wire carries GlobalHandle; owner per handle; recovery by re-running the producer | verified |
+| 8 | SushiBLAS moves to the handle and SushiEngine's runtime adapter follows it; a file-backed graph larger than any one device's memory runs across every device of the machine, the CPU included | built |
 | 9 | Cross-vendor numeric reproducibility: the same kernel gives the same bytes on every device | planned |
-| 10 | The runtime places the whole nodes of any graph by declared node costs and measured device profiles so a step takes the least time within capacity, never above the floor plan's modelled time, and reports each device's share | planned |
-| 11 | The partitioner splits declared-splittable nodes, rebalances at horizons through the placement journal, and returns to the floor plan when a measured step is slower than it | planned |
-| 12 | A split is data (WORK_SHARING.md): range maps, a registered operation, a grain, a part cost and a join kind. Done when: two equal splits compare equal and a split node is reused by PlanCache. | planned |
-| 13 | Sharing is switched by Runtime::set_work_sharing and needs no profile file. Done when: a split node is shared between two devices with no file set, and runs whole with sharing off. | planned |
-| 14 | Speed by size, learned while running, and the break-even grain. Done when: a test feeds part times and the next plan's shares follow them, and a share below its launch cost is dropped. | planned |
-| 15 | The join is a node. Done when: a fold split runs its fold on the executor that holds the result and dispatch waits on nothing. | planned |
-| 16 | Executors: a worker's devices take parts. Done when: over the in-process transport a part runs on a worker through the kernel registry and the result equals the whole run. | planned |
-| 17 | The energy objective. Done when: with stated powers the Energy objective refuses a split that Time accepts and that raises the modelled energy. | planned |
+| 10 | The runtime places the whole nodes of any graph by declared node costs and measured device profiles so a step takes the least time within capacity, never above the floor plan's modelled time, and reports each device's share | built |
+| 11 | The partitioner splits declared-splittable nodes, rebalances at horizons through the placement journal, and returns to the floor plan when a measured step is slower than it | built |
+| 12 | A split is data (WORK_SHARING.md): range maps, a registered operation, a grain, a part cost and a join kind. Done when: two equal splits compare equal and a split node is reused by PlanCache. | verified |
+| 13 | Sharing is switched by Runtime::set_work_sharing and needs no profile file. Done when: a split node is shared between two devices with no file set, and runs whole with sharing off. | verified |
+| 14 | Speed by size, learned while running, and the break-even grain. Done when: a test feeds part times and the next plan's shares follow them, and a share below its launch cost is dropped. | verified |
+| 15 | The join is a node. Done when: a fold split runs its fold on the executor that holds the result and dispatch waits on nothing. | verified |
+| 16 | Executors: a worker's devices take parts. Done when: over the in-process transport a part runs on a worker through the kernel registry and the result equals the whole run. | verified |
+| 17 | The energy objective. Done when: with stated powers the Energy objective refuses a split that Time accepts and that raises the modelled energy. | verified |
 
 ## Open questions
 

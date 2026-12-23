@@ -765,25 +765,28 @@ not passed. What the coordinator does there is its own rule; see
 settles it itself before it calls `complete_remote()`.
 
 `resubmit()` takes back a node no worker finished, orphaned by a dead worker or failed
-remotely. `submit()` is the thread-safe injector, so calling it from a coordinator thread is
+remotely, or one a placement rule held. `submit()` is the thread-safe injector and only queues the
+node, so calling it from a coordinator thread, or from a pool worker inside `try_offload()`, is
 safe. The node still carries the scheduling reference that passed to the coordinator at
-offload time. `submit()` takes its own reference, so `resubmit()` drops the transferred one
-right after. Exactly one scheduling reference lives on, owned by the ready queue, and event
-polling releases it when the node completes. Successors are not released, because the node
-has not run.
+offload time. `submit()` takes its own, so `resubmit()` drops the transferred one, and event polling
+releases the other at the node's end. Successors are not released, because the node has not run.
 
 `complete_remote()` takes back a node a worker ran. It walks `Node::for_each_successor()`
 and satisfies one dependency on each successor, as `Node::on_complete()` does for a local
-node, but a ready successor goes through `submit()`, because this code runs on a coordinator
-thread and not on a worker. The walk covers the cross-region boundary successors of the
-dynamic region graph. Last, the scheduling reference that passed to the coordinator at
-offload is dropped.
+node, but a ready successor goes through `submit()`, because this code may run on a coordinator
+thread, which has no queue of its own. The walk covers the cross-region boundary successors of the
+dynamic region graph. Last, it drops the reference that passed to the coordinator at offload.
 
 `fail(node, error)` ends a run a coordinator cannot place a node in, such as a placement rule
 whose target is absent and whose `if_absent` is `Fail`. It logs the error, records it in the run's
 `RunOutcome` as a task that threw does, then completes the node as `complete_remote()` does: the
 run is aborting, so every successor is skipped, the run drains to its sentinel and returns the
 error. It may run on a pool worker, inside `try_offload()`.
+
+The scheduler is also the `PartSink` of a cut node's parts. `complete_part()` ends a share, and the
+last share completes the node as `complete_remote()` does, after `on_local_completion()`.
+`rerun_part()` queues the part here; its share stays out. `fail_part()` records an error as `fail()`
+does and ends the share, so the node's other parts still arrive.
 
 #### migrate_tasks
 

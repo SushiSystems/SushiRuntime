@@ -66,8 +66,8 @@ namespace SushiRuntime
             /** @brief Holds the workers that sent no frame within the liveness timeout. */
             std::vector<PeerID> silent;
 
-            /** @brief Holds the peers that did not finish the handshake in time. */
-            std::vector<PeerID> handshake_overdue;
+            /** @brief Holds the peers that did not register in time. */
+            std::vector<PeerID> unregistered;
 
             /** @brief Holds the tasks the table took back. */
             std::vector<ReapedTask> reaped;
@@ -114,9 +114,6 @@ namespace SushiRuntime
 
             /** @brief Holds the reaped tasks to log: at most one per worker per second. */
             std::vector<ReapWarning> warnings;
-
-            /** @brief Tells whether the nodes held for a busy worker are offered again. */
-            bool reoffer_held = false;
         };
 
         /**
@@ -132,9 +129,8 @@ namespace SushiRuntime
         /**
          * @brief Decides what one pass does with what it found.
          *
-         * Silent workers get a GOODBYE and a close, late handshakes a close; reaped tasks are
-         * counted by cause, and a reap offers the held nodes again. @p state drops warning
-         * times older than a second.
+         * Silent workers get a GOODBYE and a close, late registrations a close; reaped tasks are
+         * counted by cause. @p state drops warning times older than a second.
          */
         [[nodiscard]] SUSHIRUNTIME_API MonitorActions plan_pass(
             MonitorState& state, const MonitorFindings& findings,

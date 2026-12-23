@@ -23,31 +23,90 @@
 
 /**
  * @file test_worker_executor_source.cpp
- * @brief Tests that WorkerExecutorSource lists nothing over a directory with no worker.
+ * @brief Tests how WorkerExecutorSource names and prices the devices of the workers.
  * @author Mustafa Garip
  */
 
 #include <gtest/gtest.h>
 
-#include <cstdint>
-#include <memory>
+#include <chrono>
+#include <utility>
 #include <vector>
 
-#include <SushiRuntime/cluster_load/offload_policy.hpp>
+#include <SushiRuntime/machine/device_facts.hpp>
+#include <SushiRuntime/machine/part_executor.hpp>
+#include <SushiRuntime/partitioning/executor_link.hpp>
+#include <SushiRuntime/partitioning/partition_problem.hpp>
+#include <SushiRuntime/transport/transport.hpp>
+#include <SushiRuntime/wire/worker_registration.hpp>
 #include <SushiRuntime/offload_coordination/worker_directory.hpp>
 #include <SushiRuntime/offload_coordination/worker_executor_source.hpp>
+
+#include "support/registered_worker.hpp"
 
 using namespace SushiRuntime;
 using namespace SushiRuntime::Distributed;
 
 namespace
 {
+    /** @brief Names the worker of these tests. */
+    constexpr PeerID K_WORKER{3};
+
+    /** @brief Registers a worker with two devices, the second under ordinal 5. */
+    void add_worker(WorkerDirectory& directory)
+    {
+        Wire::WorkerRegistration registration;
+        registration.facts.devices.resize(2);
+        registration.facts.devices[1].key.ordinal = 5;
+        TestSupport::register_worker(directory, K_WORKER, std::move(registration),
+                                     std::chrono::steady_clock::time_point());
+    }
+
+    /** @brief Tests that a directory with no worker offers a plan nothing. */
     TEST(Small_WorkerExecutorSource, ADirectoryWithNoWorkerListsNoExecutor)
     {
-        const std::vector<std::uint8_t> secret(32, 1);
-        const WorkerDirectory directory(span<const std::uint8_t>(secret.data(), secret.size()),
-                                        std::make_shared<LeastLoadedOffloadPolicy>(512));
+        const WorkerDirectory directory;
         const WorkerExecutorSource source(directory);
         EXPECT_TRUE(source.linked_executors().empty());
+    }
+
+    /** @brief Tests that each device is named by worker and key and has a pool of its own. */
+    TEST(Small_WorkerExecutorSource, EachDeviceIsNamedByWorkerAndKeyWithAPoolOfItsOwn)
+    {
+        WorkerDirectory directory;
+        add_worker(directory);
+
+        const std::vector<Internal::Coherence::PartitionDevice> listed =
+            WorkerExecutorSource(directory).linked_executors();
+
+        ASSERT_EQ(listed.size(), 2u);
+        const WorkerDevice* const device = listed[1].executor.worker();
+        ASSERT_NE(device, nullptr);
+        EXPECT_EQ(device->worker, 3u);
+        EXPECT_EQ(device->device.ordinal, 5u);
+        EXPECT_EQ(listed[0].pool, K_WORKER_POOL_BASE + 768u);
+        EXPECT_EQ(listed[1].pool, K_WORKER_POOL_BASE + 769u);
+        EXPECT_NE(listed[1].profile, nullptr);
+    }
+
+    /**
+     * @brief Tests that a transfer costs half the round trip and its bytes over the bandwidth.
+     *
+     * Before a transfer the link counts as 1 Gbit/s: 1 250 000 bytes take 10 ms. The transfer
+     * then measures 1 000 000 bytes in 2 ms, so the same bytes take 2.5 ms.
+     */
+    TEST(Small_WorkerExecutorSource, ALinkIsPricedByItsRoundTripAndItsBandwidth)
+    {
+        WorkerDirectory directory;
+        add_worker(directory);
+        directory.note_pong(K_WORKER, 4000, 0);
+        const WorkerExecutorSource source(directory);
+
+        EXPECT_DOUBLE_EQ(source.linked_executors()[0].link->transfer_seconds(1250000), 0.012);
+
+        const std::chrono::steady_clock::time_point start;
+        directory.note_output_chunk(K_WORKER, 1, false, start);
+        directory.note_output_chunk(K_WORKER, 1000000, true, start + std::chrono::milliseconds(2));
+        EXPECT_DOUBLE_EQ(source.linked_executors()[0].link->transfer_seconds(1250000), 0.0045);
     }
 } // namespace

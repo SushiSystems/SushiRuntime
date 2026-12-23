@@ -67,10 +67,9 @@ namespace SushiRuntime
                 /**
                  * @brief Names a kernel: it submits work on @p queue and returns its event.
                  *
-                 * The views name the task's buffers in the order the task lists them and are
-                 * valid until the returned event completes. The options state the task's
-                 * name, operation and parameters and are valid during the call. A kernel may
-                 * throw; the worker then reports the task as failed.
+                 * The views name the task's buffers in its order until that event completes; only
+                 * work on @p queue touches their memory, which the host may not reach. The options
+                 * are valid during the call. A kernel that throws fails its task.
                  */
                 using Kernel = std::function<sycl::event(
                     sycl::queue& queue, SushiRuntime::span<const BufferView> inputs,
@@ -81,7 +80,7 @@ namespace SushiRuntime
                  * @brief Names a kernel that needs no queue: it reads its inputs and writes its
                  *        outputs on the thread that calls it, and may be run on a host runtime.
                  *
-                 * The views and options are valid as for Kernel.
+                 * A worker hands it host memory. A master's buffers for it have Residency::Host.
                  */
                 using HostKernel = std::function<void(SushiRuntime::span<const BufferView> inputs,
                                                       SushiRuntime::span<const BufferView> outputs,

@@ -41,6 +41,7 @@
 #include <vector>
 
 #include <SushiRuntime/process_environment/environment.hpp>
+#include <SushiRuntime/wire/wire_codec.hpp>
 
 namespace SushiRuntime
 {
@@ -48,9 +49,6 @@ namespace SushiRuntime
     {
         namespace
         {
-            /** @brief Holds the longest worker name HELLO can carry, in bytes. */
-            constexpr std::size_t K_MAXIMUM_NAME_BYTES = 255;
-
             /** @brief Holds the largest count of milliseconds or seconds a flag accepts. */
             constexpr std::uint64_t K_MAXIMUM_DURATION_COUNT =
                 static_cast<std::uint64_t>(std::numeric_limits<std::int32_t>::max());
@@ -107,15 +105,15 @@ namespace SushiRuntime
                 return true;
             }
 
-            /** @brief Stores the worker's name when HELLO can carry it. */
+            /** @brief Stores the worker's name when REGISTER can carry it. */
             [[nodiscard]] bool apply_name(std::string_view text, WorkerOptions& options,
                                           std::string& problem)
             {
-                if (text.size() > K_MAXIMUM_NAME_BYTES)
+                if (text.size() > Wire::K_MAX_STRING_BYTES)
                 {
                     problem = "the name holds " + std::to_string(text.size()) +
                               " bytes; a worker name holds at most " +
-                              std::to_string(K_MAXIMUM_NAME_BYTES);
+                              std::to_string(Wire::K_MAX_STRING_BYTES);
                     return false;
                 }
 
@@ -123,7 +121,7 @@ namespace SushiRuntime
                 return true;
             }
 
-            /** @brief Stores the job queue's bound, which PROOF carries in 32 bits. */
+            /** @brief Stores the job queue's bound, which REGISTER carries in 32 bits. */
             [[nodiscard]] bool apply_max_jobs(std::string_view text, WorkerOptions& options,
                                               std::string& problem)
             {
@@ -229,11 +227,12 @@ namespace SushiRuntime
                     return false;
                 }
 
-                if (key.size() > K_MAXIMUM_NAME_BYTES || value.size() > K_MAXIMUM_NAME_BYTES)
+                if (key.size() > Wire::K_MAX_STRING_BYTES ||
+                    value.size() > Wire::K_MAX_STRING_BYTES)
                 {
                     problem = "label '" + std::string(key) +
                               "' holds a key or a value longer than " +
-                              std::to_string(K_MAXIMUM_NAME_BYTES) + " bytes";
+                              std::to_string(Wire::K_MAX_STRING_BYTES) + " bytes";
                     return false;
                 }
 

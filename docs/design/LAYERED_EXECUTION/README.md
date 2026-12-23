@@ -1,8 +1,8 @@
 # Layered execution
 
-**Status:** Open — phases 1 to 12 and 15 building, not yet compiled or run; 16 to 23 and 25 built; 13, 14 and 24 planned
+**Status:** Open — phases 13, 14, 17, 24, 27, 30, 33 to be verified
 **About:** What SushiRuntime adds so that SushiBLAS, SushiAI and SushiEngine can say where their work runs without writing it into their code: a placement vocabulary on every node, a description of...
-**Modules:** `modules/engine/scheduler`, `modules/engine/task`, `modules/surface/api`
+**Modules:** `modules/engine/scheduler`, `modules/engine/task`, `modules/surface/api`, `modules/extension/cluster_load`, `modules/extension/cluster_monitor`, `modules/extension/dispatch_deduplication`, `modules/extension/dispatch_executor`, `modules/extension/distributed`, `modules/extension/frame_transport`, `modules/extension/in_process_transport`, `modules/extension/link_security`, `modules/extension/master_link`, `modules/extension/network_socket`, `modules/extension/offload_coordination`, `modules/extension/pending_tasks`, `modules/extension/process_environment`, `modules/extension/scripted_worker`, `modules/extension/transport`, `modules/extension/wire`, `modules/extension/worker_types`
 
 ## Problem
 
@@ -20,16 +20,14 @@ Each repository of the stack holds its own share of this work in a document of t
 | SushiAI | `docs/design/LAYERED_EXECUTION/README.md`: data-parallel training over five machines; it also holds the programme's backlog entry |
 | SushiEngine | `docs/design/LAYERED_EXECUTION/README.md`: two lanes behind one contract (SushiRuntime with SushiBLAS, or the engine's own native runtime and BLAS), placement scopes, physics islands on several machines in the runtime lane |
 
-The runtime today, read from the source on 2026-10-19 and 2026-10-20:
-
-Read from the source on 2026-10-19 and 2026-10-20.
+The runtime as the source stood on 2026-10-19 and 2026-10-20:
 
 ### One machine
 
 A tracked node (`kernel()`, `task()`) runs on the device that owns the buffer of
-A buffer belongs to the device it was made on; a copy a plan adds on another device does not move it.
 its first write region, else of its first read region; a node that names no buffer runs on device
 0 (`modules/engine/task/source/node_placement.cpp`, `placement_of()`; `K_DEFAULT_PLACEMENT = 0`).
+A buffer belongs to the device it was made on; a copy a plan adds on another device does not move it.
 A node whose buffers span two devices runs with the copies the coherence planner adds
 (`modules/engine/coherence`, GLOBAL_HANDLE). Only the untracked verbs take an `On`,
 whose default is `On(DeviceIndex{0})` (`api/graph/recorder.hpp`). `Runtime::buffer<T>(count,
@@ -115,7 +113,6 @@ Made on 2026-11-07, in the test review.
 - Moving data between two devices or two machines on the caller's behalf. The planned copies
   belong to [GLOBAL_HANDLE](../GLOBAL_HANDLE/README.md), which owns that decision.
 - A rule file format. Each application reads its own.
-- Encryption of frames after the handshake (RW-18). Rules change nothing in the trust model.
 
 ## Literature review
 
@@ -181,8 +178,9 @@ since `api`, `wire` and `cluster_load` all read them and `machine` sits below th
 mean nothing on another machine, so it can cross the wire between two builds.
 `OperatingSystem` is a closed enumeration (`Unknown`, `Linux`, `Windows`).
 
-A worker sends its own facts in `HELLO`, and the master keeps one per worker, so a
-policy sees names and labels that survive a reconnect, where a `PeerID` does not.
+A worker sends its own facts in `REGISTER` each time it connects, and the master keeps them with
+that connection. A policy that goes by names and labels therefore finds the same worker after a
+reconnect, when its `PeerID` is a new one.
 
 Labels are `key=value` pairs. A worker takes them from `--label` (repeatable) and from
 `SR_WORKER_LABELS`; a master takes them from its `RuntimeConfig`, which also names the machine
@@ -244,8 +242,8 @@ machine name or label that is not this machine's makes the target absent here. I
 picks the device of that index, the first device of that kind, or the first with at least that
 much memory. A scope no rule matches, or a rule with no device part, gives device 0, as today.
 When the target is absent, `Local` gives device 0, `Fail` returns `ErrorCode::InvalidArgument`
-naming the rule and the device, and `Wait` gives device 0 after its bound has passed: a local
-device never appears during a run, and the bound is the rule writer's to keep short.
+naming the rule and the device, and `Wait` gives device 0 at once, whatever its bound: a local
+device never appears during a run.
 
 ### Several machines
 
@@ -278,22 +276,18 @@ kernel that runs a whole compiled step:
   pool, and one outer pool thread held for each kernel in flight; so a replica runs its compiled
   step on a `Runtime` of its own, on the worker and on the master;
 - a shared buffer that a task on the master writes gets a new version, so a worker's cache does
-  not serve stale parameters. Phase 12 answered yes: `OffloadDispatcher::complete_local()` raises the
+  not serve stale parameters. Phase 12 answered yes: `LocalCompletion::complete()` raises the
   version of what a local node wrote when it completes, so the next dispatch carries the new
   version and a worker holding the old one pulls; two local writes before one dispatch raise it
   twice and cost one pull;
 - a rule's `deadline`, so a replica of a large model is not taken back while it works.
 
-### Wire version 4
+### What the wire carries
 
-| Message | Gains |
-| --- | --- |
-| `HELLO` | the operating system, the device list (kind, name, memory), the labels |
-| `TASK_DISPATCH` | the target device index |
-
-The header and the first three fields of `REJECT` and `GOODBYE` stay frozen, so a version 3 peer
-is refused in words. The golden bytes of the two messages and the version table of the module
-README change in the same commit.
+`REGISTER` holds the operating system, the device list (kind, name, memory) and the labels.
+`TASK_DISPATCH` holds the target device index. The header and the first three fields of `REJECT`
+and `GOODBYE` are frozen, so a peer of another version is refused in words. The golden bytes of a
+message and the version table of the module README change in the same commit as its layout.
 
 ### The scheduler's submit funnel
 
@@ -314,25 +308,18 @@ replay's recordings and marks the plan rebound are designed on
 
 ### Release at submit
 
-On the scheduler path, a worker that submits a kernel node claims each successor whose only
-outstanding predecessor is that node, with a compare-and-swap of `in_degree` from 1 to 0. The
-successor takes the node's event, goes to the worker's own deque, and its submit adds `depends_on`
-on that event. The device orders the edge, so the host launches the next kernel without first
-reacting to the completion. `Node::on_complete()` takes the claimed successor to -1 and does not
-report it again. The owner approved this on 2026-11-25. The mechanism is on
-[a page of the scheduler](../../../modules/engine/scheduler/source/submit_release.md); the plan and
-the SushiAI RW-102 trace that motivate it are in `docs/agent/2026_11_25_DISPATCH_IDLE/PLAN.md`.
+A worker that submits a kernel node claims each successor that waits on that node alone and submits
+it at once, ordered by the node's event. The rulings D1 to D6 are on [its page](RELEASE_AT_SUBMIT.md).
 
-| Id | Ruling | Reason |
-| --- | --- | --- |
-| D1 | Release at submit as above, for each successor with one outstanding predecessor | The launch overlaps the predecessor; the chain layer already submits ahead of completion on the same plans |
-| D2 | `submit_task()` takes a trailing `const sycl::event* after = nullptr` | A defaulted parameter leaves `chain_run.cpp` and `chain_replay.cpp` unchanged; a pointer keeps a heap vector off the hot path |
-| D3 | Only whole kernel nodes on one device, the successor neither sentinel nor offloadable | A host body could read data its predecessor has not written; a split node submits several command groups; an offloadable node may move to a queue outside the event's context |
-| D4 | A worker with 16 events in flight releases nothing | Each poll round queries every event the worker holds; 16 is a first choice, not a measured optimum |
-| D5 | A failed kernel's released successor may already be on the device; the run still records the failure and aborts | RW-27 asked for a failed event to be recorded before its successors run; release at submit gives that up for the released edges, as the chain path already does |
-| D6 | A host node that submits device work counts as a kernel node for D3 when its recorder set `NodeOptions::orders_after_dependencies`. Ruled on 2026-12-05 | Every SushiBLAS node is a `task()` body, so D3 alone released none of them; the body is already handed the predecessor's event, and only the caller can promise that the body waits for it |
+### Memory of the distributed layer
 
-A dispatch handed to a submit funnel releases its successors at completion, not at submit.
+Where the bytes of a task are while it is away from its master, which thread may touch them, and
+when, is designed on [its page](DISTRIBUTED_MEMORY.md).
+
+### Security of the link
+
+How a master and a worker prove the secret, how every later frame is sealed, and what a connection
+that has proved nothing may cost the master, is designed on [its page](LINK_SECURITY.md).
 
 ### Run placement
 
@@ -348,32 +335,40 @@ the task's own commit.
 
 | Id | Phase | State |
 | --- | --- | --- |
-| 1 | Placement class and key in `NodeOptions`; a node keeps them. Done when: a test records a node with a class and a key and reads both back from the plan. | building |
-| 2 | `Runtime::placement_scope()`, `Recorder::within()`, inner scope wins, explicit options win. Done when: a test records nodes in two nested scopes and outside them and reads the class and key of each. Waits on phase 1. | building |
-| 3 | `NodeFacts`, `DeviceFacts`, `Runtime::topology()`, labels from `RuntimeConfig`. Done when: a test reads the local machine's facts: device count, kinds, memory, the labels it was given. | building |
-| 4 | `PlacementRule`, `PlacementRules` with its checks, the match by class, prefix, key and operation, priority and insertion order. Done when: a table test resolves a set of nodes against a rule set, including two conflicting rules and every refusal. Waits on phases 1 and 3. | building |
-| 5 | `Runtime::set_placement_rules()` between runs; the compile resolves each node once. Done when: a test changes the rules between two runs and sees the second compile place differently; a call during a run is refused. Waits on phases 2 and 4. | building |
-| 6 | Local placement: a scope's buffer on its rule's device; `On(scope)`; `if_absent` for an absent device. Done when: a test on a one-device machine sees a rule for device 1 apply `local`, `fail` and a bounded `wait`; on a two-device machine a scope's buffer and its nodes land on device 1. Waits on phase 5. | building |
-| 7 | Wire version 4: `HELLO` with operating system, devices and labels; `TASK_DISPATCH` with a device; `--label` and `SR_WORKER_LABELS`. Done when: the golden bytes of every message pass at version 4, and the worker options parser takes three labels from flags and the variable. Waits on phase 3. | building |
-| 8 | The master keeps each worker's facts; `WorkerLoad` names the worker and holds its facts. Done when: a test on `InProcessFabric` reads a worker's name, labels and devices from the load a policy receives, before and after a reconnect. Waits on phase 7. | building |
-| 9 | A worker runs its kernels through its scheduler on the device a dispatch names. Done when: a worker with two devices runs two dispatches on the devices they name; KI-6 and RW-17 close. Waits on phase 7. | building |
-| 10 | `RulePlacement`: the decision a policy returns becomes worker and device, local, wait or fail; a rule's `deadline`. Done when: on `InProcessFabric` a rule pins a class and key to a named worker, its `wait` holds a node until the worker returns, its `fail` ends the run with a `Status` naming the rule. Waits on phases 5, 8 and 9. | building |
-| 11 | Probe: a registered kernel runs a compiled graph on the worker's runtime, and its local fallback runs one inside a master run. Done when: the test answers yes or no for each of the two, and the answer is written in "What a training run over several machines needs". | building |
-| 12 | Probe and, if needed, fix: a local task's write to a shared buffer moves its version. Done when: a test writes a shared buffer from a local task and sees a worker pull the new version. | building |
-| 13 | Measure the TCP transport between two of the owner's machines: 4 MiB, 64 MiB and 256 MiB, throughput and latency; restore the offload benchmark under `applications/probes/`. Done when: the guide holds the measured numbers with the two machines named; RW-21 and RW-22 close. Waits on phase 10. | planned |
+| 1 | Placement class and key in `NodeOptions`; a node keeps them. Done when: a test records a node with a class and a key and reads both back from the plan. | verified |
+| 2 | `Runtime::placement_scope()`, `Recorder::within()`, inner scope wins, explicit options win. Done when: a test records nodes in two nested scopes and outside them and reads the class and key of each. Waits on phase 1. | verified |
+| 3 | `NodeFacts`, `DeviceFacts`, `Runtime::topology()`, labels from `RuntimeConfig`. Done when: a test reads the local machine's facts: device count, kinds, memory, the labels it was given. | verified |
+| 4 | `PlacementRule`, `PlacementRules` with its checks, the match by class, prefix, key and operation, priority and insertion order. Done when: a table test resolves a set of nodes against a rule set, including two conflicting rules and every refusal. Waits on phases 1 and 3. | verified |
+| 5 | `Runtime::set_placement_rules()` between runs; the compile resolves each node once. Done when: a test changes the rules between two runs and sees the second compile place differently; a call during a run is refused. Waits on phases 2 and 4. | verified |
+| 6 | Local placement: a scope's buffer on its rule's device; `On(scope)`; `if_absent` for an absent device. Done when: a test on a one-device machine sees a rule for device 1 apply `local`, `fail` and a bounded `wait`; on a two-device machine a scope's buffer and its nodes land on device 1. Waits on phase 5. | verified |
+| 7 | Wire version 4: `HELLO` with operating system, devices and labels; `TASK_DISPATCH` with a device; `--label` and `SR_WORKER_LABELS`. Done when: the golden bytes of every message pass at version 4, and the worker options parser takes three labels from flags and the variable. Waits on phase 3. | verified |
+| 8 | The master keeps each worker's facts; `WorkerLoad` names the worker and holds its facts. Done when: a test on `InProcessFabric` reads a worker's name, labels and devices from the load a policy receives, before and after a reconnect. Waits on phase 7. | verified |
+| 9 | A worker runs its kernels through its scheduler on the device a dispatch names. Done when: a worker with two devices runs two dispatches on the devices they name; KI-6 and RW-17 close. Waits on phase 7. | verified |
+| 10 | `RulePlacement`: the decision a policy returns becomes worker and device, local, wait or fail; a rule's `deadline`. Done when: on `InProcessFabric` a rule pins a class and key to a named worker, its `wait` holds a node until the worker returns, its `fail` ends the run with a `Status` naming the rule. Waits on phases 5, 8 and 9. | verified |
+| 11 | Probe: a registered kernel runs a compiled graph on the worker's runtime, and its local fallback runs one inside a master run. Done when: the test answers yes or no for each of the two, and the answer is written in "What a training run over several machines needs". | verified |
+| 12 | Probe and, if needed, fix: a local task's write to a shared buffer moves its version. Done when: a test writes a shared buffer from a local task and sees a worker pull the new version. | verified |
+| 13 | Measure the TCP transport between two of the owner's machines with `sr bench cluster_transfer`: 4 MiB, 64 MiB and 256 MiB, throughput and latency, with sealed frames and without. Done when: `BENCHMARKS.md` holds the measured numbers with the two machines named. Waits on phase 10. | built |
 | 14 | Worker-to-worker links and a ring all-reduce. Done when: designed only if SushiAI's five-machine measurement shows the master's link bounds the step (RW-14). Waits on SushiAI's LAYERED_EXECUTION phase 8. | planned |
-| 15 | A node's determinism class: `NodeOptions::determinism` (`Unstated`, `Bitwise`, `Tolerant`, `Cosmetic`), kept in the node and reported by `PlanNode`; the runtime carries it and decides nothing by it. Ruled by the owner on 2026-10-24, for SushiBLAS's `IndexOps` and SushiEngine's nodes. Done when: a test records a node with `Bitwise` and one without and reads `Bitwise` and `Unstated` back from the plan. | building |
-| 16 | Device-driven iteration count | built |
+| 15 | A node's determinism class: `NodeOptions::determinism` (`Unstated`, `Bitwise`, `Tolerant`, `Cosmetic`), kept in the node and reported by `PlanNode`; the runtime carries it and decides nothing by it. Ruled by the owner on 2026-10-24, for SushiBLAS's `IndexOps` and SushiEngine's nodes. Done when: a test records a node with `Bitwise` and one without and reads `Bitwise` and `Unstated` back from the plan. | verified |
+| 16 | Device-driven iteration count | verified |
 | 17 | Fixed-order deterministic reductions | built |
-| 18 | Sub-range ordering at the region boundary | built |
-| 19 | Asynchronous step | built |
-| 20 | Dependency tracking on every overload | built |
-| 21 | Late-bound base offset | built |
-| 22 | `ThreadLocalMagazine` teardown | built |
-| 23 | A node label on the ordinary `add()` overloads | built |
+| 18 | Sub-range ordering at the region boundary | verified |
+| 19 | Asynchronous step | verified |
+| 20 | Dependency tracking on every overload | verified |
+| 21 | Late-bound base offset | verified |
+| 22 | Teardown of a thread that outlives its runtime | verified |
+| 23 | A node label on the ordinary `add()` overloads | verified |
 | 24 | A multi-colour (or persistent-kernel) dispatch node | planned |
-| 25 | Run placement: a client RunPlacementPolicy answers Host or Device per blocking run of a Graph or DynamicGraph; Host runs the steps through HostStepRun and Node::run_on_host(), RUN_PLACEMENT.md. Done when: a small test sees no policy keep today's layer, a Host answer run as ExecutionLayer::Host with the bytes of the engine's run, and a refused plan stay on the device | built |
-| 26 | Plan reuse for a recording of equal shape (PLAN_REUSE.md). Done when: a cleared and re-recorded graph of equal shape runs the new work without a compile, and one of another shape compiles. | planned |
+| 25 | Run placement: a client RunPlacementPolicy answers Host or Device per blocking run of a Graph or DynamicGraph; Host runs the steps through HostStepRun and Node::run_on_host(), RUN_PLACEMENT.md. Done when: a small test sees no policy keep today's layer, a Host answer run as ExecutionLayer::Host with the bytes of the engine's run, and a refused plan stay on the device | verified |
+| 26 | Plan reuse for a recording of equal shape (PLAN_REUSE.md). Done when: a cleared and re-recorded graph of equal shape runs the new work without a compile, and one of another shape compiles. | verified |
+| 27 | The layer copies a buffer's bytes through HostAccess and never by address: a worker keeps device memory for queue kernels and pinned memory for host kernels, within a budget per space (DISTRIBUTED_MEMORY.md). Done when: SushiAI's Medium_ClusterRun passes 50 runs in a row under sa test -j 5, and B-135 closes. | built |
+| 28 | The master moves bytes only for a task in flight, on the instances of its node's device, holds an updated buffer until its task ends, and shares device buffers. Done when: the regression tests of buffer_exchange, offload_coordination and distributed that name these faults pass. Waits on phase 27. | verified |
+| 29 | A job asks for every input it lacks before it waits for the first, so its pulls overlap. Done when: a test sees both requests of a two-input job sent before either answer. Waits on phase 27. | verified |
+| 30 | A worker pulls the inputs of the jobs it has queued while a batch runs. Done when: a test sees the pull of a queued job end before the running batch does, and a benchmark over TCP gives both times. Waits on phases 13 and 29. | planned |
+| 31 | Every frame after the handshake is sealed, and a frame that was altered, dropped or repeated ends the connection (LINK_SECURITY.md). Done when: a relay between the two ends of a TCP link does each of the three, the connection ends each time, and B-18 closes. | verified |
+| 32 | The handshake runs in the link, and connections that have not proved the secret have a cap of their own below max_peers and a deadline (LINK_SECURITY.md). Done when: a test fills the cap with silent connections and a worker still joins, and B-19 closes. Comes before phase 31, which needs its keys. | verified |
+| 33 | A part pulls only the ranges of an operand it reads. Done when: a test counts the bytes a part's worker asked for and finds the size of its ranges. Waits on phase 13. | planned |
+| 34 | The end of a task on a worker wakes one idle scheduler thread from its 100 us pause, which on Windows lasts until the timer tick. The nodes a run releases on this machine wake none ([REPLAY_COST_MODEL.md](../GRAPH_REPLAY/REPLAY_COST_MODEL.md#windows)). Done when: the `latency` of `cluster_transfer` is under 1 ms at the median on a quiet Windows machine, and no layer-0 row of `graph_runtimes` moves past the gap between two runs of one build. | verified |
 
 Phase 13 is a measurement and comes after the labels and the rules, as the owner ordered on
 2026-10-20: it is taken once the placement it is measured under exists.

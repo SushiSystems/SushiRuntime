@@ -63,16 +63,15 @@ TEST(Small_ClusterMonitorStep, APassThatFoundNothingDoesNothing)
     EXPECT_TRUE(actions.goodbye_and_close.empty());
     EXPECT_TRUE(actions.close.empty());
     EXPECT_TRUE(actions.warnings.empty());
-    EXPECT_FALSE(actions.reoffer_held);
 }
 
-/** @brief Tests that a silent worker gets a GOODBYE and a close, and a late handshake only a close. */
-TEST(Small_ClusterMonitorStep, ASilentWorkerGetsAGoodbyeAndALateHandshakeOnlyAClose)
+/** @brief Tests that of the two only a silent worker gets a GOODBYE before the close. */
+TEST(Small_ClusterMonitorStep, ASilentWorkerGetsAGoodbyeAndAnUnregisteredPeerOnlyAClose)
 {
     MonitorState state;
     MonitorFindings findings;
     findings.silent = {PeerID{3}, PeerID{4}};
-    findings.handshake_overdue = {PeerID{9}};
+    findings.unregistered = {PeerID{9}};
 
     const MonitorActions actions = plan_pass(state, findings, at(milliseconds(0)));
 
@@ -81,7 +80,6 @@ TEST(Small_ClusterMonitorStep, ASilentWorkerGetsAGoodbyeAndALateHandshakeOnlyACl
     EXPECT_EQ(actions.goodbye_and_close[1], PeerID{4});
     ASSERT_EQ(actions.close.size(), 1u);
     EXPECT_EQ(actions.close[0], PeerID{9});
-    EXPECT_FALSE(actions.reoffer_held) << "no task was reaped";
 }
 
 /** @brief Tests that every reaped task is counted under its own cause. */
@@ -97,7 +95,6 @@ TEST(Small_ClusterMonitorStep, EveryReapedTaskIsCountedUnderItsCause)
     EXPECT_EQ(actions.reaped.deadline, 1u);
     EXPECT_EQ(actions.reaped.unacknowledged, 2u);
     EXPECT_EQ(actions.reaped.lost_result, 1u);
-    EXPECT_TRUE(actions.reoffer_held) << "the reaped tasks freed slots a held node may take";
 }
 
 /** @brief Tests that one worker gets one warning for all its reaped tasks in a pass. */

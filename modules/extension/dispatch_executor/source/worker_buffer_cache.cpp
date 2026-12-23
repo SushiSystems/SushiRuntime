@@ -23,401 +23,242 @@
 
 /**
  * @file worker_buffer_cache.cpp
- * @brief Implements WorkerBufferCache: chunk assembly, pins, the byte budget and eviction.
+ * @brief Implements WorkerBufferCache: the pulls, the copies between spaces and the leases.
  * @author Mustafa Garip
+ * @see modules/extension/dispatch_executor/README.md
  */
 
 #include <SushiRuntime/dispatch_executor/worker_buffer_cache.hpp>
 
-#include <cstring>
-#include <limits>
+#include <algorithm>
+#include <optional>
+#include <string>
 #include <utility>
+#include <vector>
 
-#include <SushiRuntime/log/logger.hpp>
+#include <SushiRuntime/core/clock.hpp>
 #include <SushiRuntime/dispatch_executor/dispatch_executor_log_category.hpp>
+#include <SushiRuntime/log/logger.hpp>
+#include <SushiRuntime/memory/host_access.hpp>
+#include <SushiRuntime/task/handle_location.hpp>
+
+#include "cached_instance.hpp"
+#include "instance_store.hpp"
 
 namespace SushiRuntime
 {
     namespace Distributed
     {
-        void WorkerBufferCache::touch(Entry& entry)
+        namespace
         {
-            recency_.splice(recency_.end(), recency_, entry.recency);
-        }
+            /**
+             * @brief Holds the bytes that pass through the host at once on the way between two
+             *        devices.
+             */
+            constexpr std::size_t K_STAGING_BYTES = 4u * 1024u * 1024u;
 
-        void WorkerBufferCache::free_memory(Entry& entry)
-        {
-            if (entry.data != nullptr)
-                allocator_.release(entry.data);
-            bytes_.fetch_sub(entry.size_bytes, std::memory_order_relaxed);
-            entry.data = nullptr;
-        }
-
-        void WorkerBufferCache::retire(Live::iterator position)
-        {
-            Entry& entry = position->second;
-            recency_.erase(entry.recency);
-            if (entry.pins > 0)
+            /**
+             * @brief Returns the device that copies an instance's bytes; any serves for host
+             *        memory.
+             */
+            [[nodiscard]] std::size_t device_of(const CachedInstance& instance) noexcept
             {
-                entry.detached = true;
-                detached_.push_back(std::move(entry));
-            }
-            else
-            {
-                free_memory(entry);
-            }
-            live_.erase(position);
-        }
-
-        bool WorkerBufferCache::evict_one()
-        {
-            for (const GlobalHandle id : recency_)
-            {
-                const Live::iterator position = live_.find(id);
-                if (position->second.pins > 0)
-                    continue;
-
-                retire(position);
-                evictions_.fetch_add(1, std::memory_order_relaxed);
-                return true;
-            }
-            return false;
-        }
-
-        WorkerBufferCache::Entry* WorkerBufferCache::create(const BufferHandle& handle)
-        {
-            const std::uint64_t size = handle.size_bytes;
-            if (size > budget_bytes_ || size > std::numeric_limits<std::size_t>::max())
-                return nullptr;
-
-            while (bytes_.load(std::memory_order_relaxed) + size > budget_bytes_)
-            {
-                if (!evict_one())
-                    return nullptr;
+                return Internal::Graph::device_of_space(instance.space).value_or(0);
             }
 
-            void* data = nullptr;
-            while (size > 0 && data == nullptr)
+            /** @brief Returns the answer to a waiter whose instance no pull writes any more. */
+            [[nodiscard]] CacheStatus status_of(InstanceContent content) noexcept
             {
-                data = allocator_.allocate(static_cast<std::size_t>(size));
-                if (data == nullptr && !evict_one())
-                    return nullptr;
-            }
-
-            Entry entry;
-            entry.id = handle.id;
-            entry.data = data;
-            entry.size_bytes = size;
-            entry.version = handle.version;
-            entry.recency = recency_.insert(recency_.end(), handle.id);
-            bytes_.fetch_add(size, std::memory_order_relaxed);
-            return &live_.insert_or_assign(handle.id, std::move(entry)).first->second;
-        }
-
-        WorkerBufferCache::Entry* WorkerBufferCache::find_transfer(GlobalHandle id,
-                                                                   std::uint32_t version)
-        {
-            const Live::iterator position = live_.find(id);
-            if (position != live_.end() && position->second.version == version &&
-                position->second.transfer != Transfer::None)
-                return &position->second;
-
-            for (Entry& entry : detached_)
-            {
-                if (entry.id == id && entry.version == version &&
-                    entry.transfer != Transfer::None)
-                    return &entry;
-            }
-            return nullptr;
-        }
-
-        WorkerBufferCache::Entry* WorkerBufferCache::find_detached(GlobalHandle id)
-        {
-            for (Entry& entry : detached_)
-            {
-                if (entry.id == id && entry.pins > 0)
-                    return &entry;
-            }
-            return nullptr;
-        }
-
-        void WorkerBufferCache::drop_pin(Entry& entry)
-        {
-            if (entry.pins > 0)
-                --entry.pins;
-            if (entry.pins > 0)
-                return;
-
-            if (entry.detached)
-            {
-                free_memory(entry);
-                detached_.remove_if([&entry](const Entry& candidate)
-                                    {
-                                        return &candidate == &entry;
-                                    });
-            }
-            else if (!entry.valid && entry.transfer == Transfer::None)
-            {
-                retire(live_.find(entry.id));
-            }
-        }
-
-        void WorkerBufferCache::fill(const Entry& entry, BufferView& view) noexcept
-        {
-            view.data = entry.data;
-            view.size_bytes = static_cast<std::size_t>(entry.size_bytes);
-        }
-
-        WorkerBufferCache::WorkerBufferCache(CacheAllocator allocator, std::uint64_t budget_bytes)
-            : allocator_(std::move(allocator)), budget_bytes_(budget_bytes)
-        {
-
-        }
-
-        WorkerBufferCache::~WorkerBufferCache()
-        {
-            const std::lock_guard<std::mutex> lock(mutex_);
-            for (auto& [id, entry] : live_)
-                free_memory(entry);
-            for (Entry& entry : detached_)
-                free_memory(entry);
-        }
-
-        CacheStatus WorkerBufferCache::begin_input(const BufferHandle& handle, BufferView& view)
-        {
-            const std::lock_guard<std::mutex> lock(mutex_);
-            Entry* entry = nullptr;
-
-            const Live::iterator position = live_.find(handle.id);
-            if (position != live_.end())
-            {
-                Entry& found = position->second;
-                if (found.size_bytes != handle.size_bytes)
+                switch (content)
                 {
-                    retire(position);
+                    case InstanceContent::Valid:
+                        return CacheStatus::Ready;
+                    case InstanceContent::TimedOut:
+                        return CacheStatus::TimedOut;
+                    case InstanceContent::Cancelled:
+                        return CacheStatus::Cancelled;
+                    case InstanceContent::Unwritten:
+                    case InstanceContent::Pulling:
+                    case InstanceContent::Aborted:
+                        break;
                 }
-                else if (found.valid && found.version == handle.version &&
-                         found.transfer == Transfer::None)
+                return CacheStatus::Aborted;
+            }
+
+            /**
+             * @brief Returns whether the next chunk of a pull ends inside its buffer, and the last
+             *        one at its end.
+             */
+            [[nodiscard]] bool fits(const CachedInstance& pull,
+                                    const Wire::BufferChunkMessage& chunk, bool last_chunk) noexcept
+            {
+                const std::uint64_t left = pull.size_bytes - pull.next_offset;
+                const bool ends_well = !last_chunk || chunk.data.size() == left;
+                return chunk.handle.size_bytes == pull.size_bytes && chunk.data.size() <= left &&
+                       ends_well;
+            }
+
+            /**
+             * @brief Copies every byte of an instance into one of the same size in another space.
+             */
+            [[nodiscard]] Result<void> copy_instance(Internal::Memory::HostAccess& access,
+                                                     const CachedInstance& source,
+                                                     const CachedInstance& target)
+            {
+                const std::size_t bytes = static_cast<std::size_t>(target.size_bytes);
+                if (source.space == Internal::Graph::host_memory_space())
+                    return access.write(device_of(target), target.data, source.data, bytes);
+                if (target.space == Internal::Graph::host_memory_space())
+                    return access.read(device_of(source), target.data, source.data, bytes);
+
+                std::vector<std::byte> staging(std::min(bytes, K_STAGING_BYTES));
+                for (std::size_t offset = 0; offset < bytes; offset += staging.size())
                 {
-                    ++found.pins;
-                    touch(found);
-                    fill(found, view);
+                    const std::size_t length = std::min(staging.size(), bytes - offset);
+                    Result<void> moved =
+                        access.read(device_of(source), staging.data(),
+                                    static_cast<const std::byte*>(source.data) + offset, length);
+                    if (moved)
+                        moved = access.write(device_of(target),
+                                             static_cast<std::byte*>(target.data) + offset,
+                                             staging.data(), length);
+                    if (!moved)
+                        return moved;
+                }
+                return {};
+            }
+        } // namespace
+
+        WorkerBufferCache::WorkerBufferCache(Internal::Coherence::InstanceAllocator& allocator,
+                                             Internal::Memory::HostAccess& access,
+                                             CacheBudget budget, const Clock& clock)
+            : access_(access),
+              clock_(clock),
+              store_(std::make_unique<InstanceStore>(allocator, std::move(budget)))
+        {
+
+        }
+
+        WorkerBufferCache::~WorkerBufferCache() = default;
+
+        CacheStatus WorkerBufferCache::begin_input(const BufferHandle& handle, MemorySpaceID space,
+                                                   CacheLease& lease)
+        {
+            lease.reset();
+            CacheLease elsewhere;
+            {
+                const std::lock_guard<std::mutex> lock(mutex_);
+                CachedInstance* const held = store_->find(handle.id, space);
+                if (held != nullptr && held->holds(handle))
+                {
+                    lease = lease_of(*held);
                     return CacheStatus::Ready;
                 }
-                else
-                {
-                    entry = &found;
-                }
+
+                CachedInstance* const other =
+                    store_->find(handle.id, handle.version, InstanceContent::Valid);
+                if (other == nullptr || !other->holds(handle))
+                    return join_or_open_pull(handle, space, lease);
+                elsewhere = lease_of(*other);
             }
 
-            if (entry == nullptr)
-                entry = create(handle);
-            if (entry == nullptr)
-                return CacheStatus::AllocationFailed;
+            const CacheStatus copied = copy_to_space(elsewhere, space, lease);
+            if (copied != CacheStatus::Aborted)
+                return copied;
 
-            // This pin is the waiter's: wait_input() keeps it on Ready and drops it otherwise.
-            ++entry->pins;
-            entry->valid = false;
-            entry->version = handle.version;
-            entry->transfer = Transfer::Open;
-            entry->next_offset = 0;
-            entry->chunks = 0;
-            touch(*entry);
-            return CacheStatus::NeedsPull;
+            const std::lock_guard<std::mutex> lock(mutex_);
+            return join_or_open_pull(handle, space, lease);
         }
 
-        CacheStatus WorkerBufferCache::wait_input(const BufferHandle& handle,
+        CacheStatus WorkerBufferCache::wait_input(MemorySpaceID space,
                                                   std::chrono::milliseconds idle_timeout,
-                                                  BufferView& view)
+                                                  CacheLease& lease)
         {
-            std::unique_lock<std::mutex> lock(mutex_);
-            const bool bounded = idle_timeout > std::chrono::milliseconds::zero();
-            std::uint64_t chunks_seen = 0;
-            auto deadline = std::chrono::steady_clock::now() + idle_timeout;
-
-            for (;;)
+            const CacheStatus pulled = wait_for_pull(*lease.instance_, idle_timeout);
+            if (pulled != CacheStatus::Ready)
             {
-                Entry* entry = find_transfer(handle.id, handle.version);
-                if (entry == nullptr)
-                    return CacheStatus::Aborted;
-
-                if (entry->transfer == Transfer::Complete)
-                {
-                    entry->transfer = Transfer::None;
-                    entry->valid = true;
-                    fill(*entry, view);
-                    return CacheStatus::Ready;
-                }
-
-                if (entry->transfer != Transfer::Open)
-                {
-                    const CacheStatus status = entry->transfer == Transfer::Cancelled
-                                                   ? CacheStatus::Cancelled
-                                                   : CacheStatus::Aborted;
-                    entry->transfer = Transfer::None;
-                    drop_pin(*entry);
-                    return status;
-                }
-
-                if (entry->chunks != chunks_seen)
-                {
-                    chunks_seen = entry->chunks;
-                    deadline = std::chrono::steady_clock::now() + idle_timeout;
-                }
-
-                if (!bounded)
-                {
-                    progress_.wait(lock);
-                }
-                else if (std::chrono::steady_clock::now() >= deadline)
-                {
-                    entry->transfer = Transfer::None;
-                    drop_pin(*entry);
-                    return CacheStatus::TimedOut;
-                }
-                else
-                {
-                    progress_.wait_until(lock, deadline);
-                }
+                lease.reset();
+                return pulled;
             }
+            if (lease.space() == space)
+                return pulled;
+
+            // The pull that was open already went into another space.
+            const CacheLease elsewhere = std::move(lease);
+            return copy_to_space(elsewhere, space, lease);
         }
 
-        void WorkerBufferCache::accept_chunk(const Wire::BufferChunkMessage& chunk,
-                                             bool last_chunk)
+        void WorkerBufferCache::accept_chunk(const Wire::BufferChunkMessage& chunk, bool last_chunk)
         {
             if (chunk.purpose != Wire::ChunkPurpose::PullReply)
                 return;
 
-            bool discarded = false;
+            Result<void> taken;
             {
                 const std::lock_guard<std::mutex> lock(mutex_);
-                const Live::iterator position = live_.find(chunk.handle.id);
-                if (position == live_.end())
+                CachedInstance* const pull = store_->find(chunk.handle.id, chunk.handle.version,
+                                                          InstanceContent::Pulling);
+                if (pull == nullptr || chunk.offset != pull->next_offset)
                     return;
-
-                Entry& entry = position->second;
-                if (entry.transfer != Transfer::Open ||
-                    entry.version != chunk.handle.version)
-                    return;
-
-                if (chunk.offset == 0)
-                    entry.next_offset = 0;
-
-                const std::uint64_t length = chunk.data.size();
-                const bool fits = chunk.handle.size_bytes == entry.size_bytes &&
-                                  chunk.offset == entry.next_offset &&
-                                  length <= entry.size_bytes - entry.next_offset;
-                if (fits)
-                {
-                    if (length > 0)
-                        std::memcpy(static_cast<std::byte*>(entry.data) + chunk.offset,
-                                    chunk.data.data(), static_cast<std::size_t>(length));
-                    entry.next_offset += length;
-                    ++entry.chunks;
-                }
-
-                const bool whole = entry.next_offset == entry.size_bytes;
-                if (!fits || (last_chunk && !whole))
-                {
-                    entry.transfer = Transfer::Aborted;
-                    discarded = true;
-                }
-                else if (last_chunk)
-                {
-                    entry.transfer = Transfer::Complete;
-                }
+                taken = take_chunk(*pull, chunk, last_chunk);
+                if (!taken)
+                    store_->retire(*pull, InstanceContent::Aborted);
             }
 
             progress_.notify_all();
-            if (discarded)
-                SR_LOG_DEBUG(K_DISPATCH_EXECUTOR_LOG_CATEGORY, "pull of buffer {} version {} discarded: chunk at offset {} with {} "
-                             "bytes does not continue the transfer",
-                             chunk.handle.id.to_low_word(), chunk.handle.version, chunk.offset,
-                             chunk.data.size());
+            if (!taken)
+                SR_LOG_WARN(
+                    K_DISPATCH_EXECUTOR_LOG_CATEGORY,
+                    "pull of buffer {} version {} ended at offset {}: {}; a task that waits for "
+                    "it fails as input unavailable",
+                    chunk.handle.id.to_low_word(), chunk.handle.version, chunk.offset,
+                    taken.error().message);
         }
 
         void WorkerBufferCache::abort_transfer(GlobalHandle id, std::uint32_t version)
         {
             {
                 const std::lock_guard<std::mutex> lock(mutex_);
-                const Live::iterator position = live_.find(id);
-                if (position == live_.end())
+                CachedInstance* const pull = store_->find(id, version, InstanceContent::Pulling);
+                if (pull == nullptr)
                     return;
-
-                Entry& entry = position->second;
-                if (entry.transfer != Transfer::Open || entry.version != version)
-                    return;
-
-                entry.transfer = Transfer::Aborted;
+                store_->retire(*pull, InstanceContent::Aborted);
             }
             progress_.notify_all();
         }
 
-        CacheStatus WorkerBufferCache::pin_output(const BufferHandle& handle, BufferView& view)
+        void WorkerBufferCache::abort_transfers()
         {
-            const std::lock_guard<std::mutex> lock(mutex_);
-            Entry* entry = nullptr;
-
-            const Live::iterator position = live_.find(handle.id);
-            if (position != live_.end())
             {
-                if (position->second.size_bytes == handle.size_bytes)
-                    entry = &position->second;
-                else
-                    retire(position);
+                const std::lock_guard<std::mutex> lock(mutex_);
+                store_->retire_pulls(InstanceContent::Aborted);
             }
+            progress_.notify_all();
+        }
 
-            if (entry == nullptr)
-                entry = create(handle);
-            if (entry == nullptr)
+        CacheStatus WorkerBufferCache::pin_output(const BufferHandle& handle, MemorySpaceID space,
+                                                  CacheLease& lease)
+        {
+            lease.reset();
+            const std::lock_guard<std::mutex> lock(mutex_);
+            CachedInstance* output = store_->find(handle.id, space);
+            const bool usable = output != nullptr && output->size_bytes == handle.size_bytes &&
+                                output->content != InstanceContent::Pulling;
+            if (!usable)
+                output = store_->claim(handle, space);
+            if (output == nullptr)
                 return CacheStatus::AllocationFailed;
-
-            ++entry->pins;
-            touch(*entry);
-            fill(*entry, view);
+            lease = lease_of(*output);
             return CacheStatus::Ready;
-        }
-
-        void WorkerBufferCache::commit_output(const BufferHandle& handle)
-        {
-            const std::lock_guard<std::mutex> lock(mutex_);
-            const Live::iterator position = live_.find(handle.id);
-            if (position == live_.end())
-                return;
-
-            position->second.version = handle.version;
-            position->second.valid = true;
-            touch(position->second);
-        }
-
-        void WorkerBufferCache::unpin(GlobalHandle id) noexcept
-        {
-            const std::lock_guard<std::mutex> lock(mutex_);
-
-            // A detached buffer is the older holder of the id, so its pins are returned first.
-            if (Entry* detached = find_detached(id))
-            {
-                drop_pin(*detached);
-                return;
-            }
-
-            const Live::iterator position = live_.find(id);
-            if (position != live_.end())
-                drop_pin(position->second);
         }
 
         void WorkerBufferCache::release(GlobalHandle id)
         {
             {
                 const std::lock_guard<std::mutex> lock(mutex_);
-                const Live::iterator position = live_.find(id);
-                if (position == live_.end())
+                if (!store_->retire_buffer(id, InstanceContent::Aborted))
                     return;
-
-                if (position->second.transfer != Transfer::None)
-                    position->second.transfer = Transfer::Aborted;
-                retire(position);
-                evictions_.fetch_add(1, std::memory_order_relaxed);
+                store_->count_eviction();
             }
             progress_.notify_all();
         }
@@ -426,30 +267,169 @@ namespace SushiRuntime
         {
             {
                 const std::lock_guard<std::mutex> lock(mutex_);
-                while (!live_.empty())
-                {
-                    const Live::iterator position = live_.begin();
-                    if (position->second.transfer != Transfer::None)
-                        position->second.transfer = Transfer::Cancelled;
-                    retire(position);
-                }
+                store_->retire_all(InstanceContent::Cancelled);
             }
             progress_.notify_all();
         }
 
         std::uint64_t WorkerBufferCache::bytes() const noexcept
         {
-            return bytes_.load(std::memory_order_relaxed);
+            return store_->bytes();
         }
 
         std::uint64_t WorkerBufferCache::budget() const noexcept
         {
-            return budget_bytes_;
+            return store_->budget().total_bytes;
         }
 
         std::uint64_t WorkerBufferCache::evictions() const noexcept
         {
-            return evictions_.load(std::memory_order_relaxed);
+            return store_->evictions();
+        }
+
+        CacheLease WorkerBufferCache::lease_of(CachedInstance& instance) noexcept
+        {
+            store_->pin(instance);
+            return CacheLease(*this, instance);
+        }
+
+        CacheStatus WorkerBufferCache::join_or_open_pull(const BufferHandle& handle,
+                                                         MemorySpaceID space, CacheLease& lease)
+        {
+            CachedInstance* const open =
+                store_->find(handle.id, handle.version, InstanceContent::Pulling);
+            if (open != nullptr && open->size_bytes == handle.size_bytes)
+            {
+                lease = lease_of(*open);
+                return CacheStatus::PullOpen;
+            }
+
+            CachedInstance* const target = store_->claim(handle, space);
+            if (target == nullptr)
+                return CacheStatus::AllocationFailed;
+            target->version = handle.version;
+            target->content = InstanceContent::Pulling;
+            target->next_offset = 0;
+            progress_at_ = steady_time(clock_);
+            lease = lease_of(*target);
+            return CacheStatus::NeedsPull;
+        }
+
+        CacheStatus WorkerBufferCache::copy_to_space(const CacheLease& source, MemorySpaceID space,
+                                                     CacheLease& lease)
+        {
+            const CachedInstance& from = *source.instance_;
+            BufferHandle handle;
+            handle.id = from.id;
+            handle.size_bytes = from.size_bytes;
+            {
+                const std::lock_guard<std::mutex> lock(mutex_);
+                handle.version = from.version;
+                CachedInstance* const target = store_->claim(handle, space);
+                if (target == nullptr)
+                    return CacheStatus::AllocationFailed;
+                lease = lease_of(*target);
+            }
+
+            CachedInstance& target = *lease.instance_;
+            const Result<void> copied = copy_instance(access_, from, target);
+            if (!copied)
+            {
+                SR_LOG_WARN(
+                    K_DISPATCH_EXECUTOR_LOG_CATEGORY,
+                    "cannot copy buffer {} version {} from memory space {} to {}: {}; it is "
+                    "pulled from the master, or its task fails",
+                    handle.id.to_low_word(), handle.version, from.space.value(), space.value(),
+                    copied.error().message);
+                lease.reset();
+                return CacheStatus::Aborted;
+            }
+
+            const std::lock_guard<std::mutex> lock(mutex_);
+            target.version = handle.version;
+            target.content = InstanceContent::Valid;
+            return CacheStatus::Ready;
+        }
+
+        CacheStatus WorkerBufferCache::wait_for_pull(CachedInstance& instance,
+                                                     std::chrono::milliseconds idle_timeout)
+        {
+            const bool bounded = idle_timeout > std::chrono::milliseconds::zero();
+            std::unique_lock<std::mutex> lock(mutex_);
+            while (instance.content == InstanceContent::Pulling)
+            {
+                if (!bounded)
+                {
+                    progress_.wait(lock);
+                    continue;
+                }
+
+                const std::chrono::steady_clock::duration left =
+                    progress_at_ + idle_timeout - steady_time(clock_);
+                if (left > std::chrono::steady_clock::duration::zero())
+                {
+                    progress_.wait_for(lock, left);
+                    continue;
+                }
+
+                store_->retire(instance, InstanceContent::TimedOut);
+                progress_.notify_all();
+            }
+            return status_of(instance.content);
+        }
+
+        Result<void> WorkerBufferCache::take_chunk(CachedInstance& pull,
+                                                   const Wire::BufferChunkMessage& chunk,
+                                                   bool last_chunk)
+        {
+            if (!fits(pull, chunk, last_chunk))
+                return make_error(Error{ErrorCode::InvalidArgument,
+                                        "a chunk of " + std::to_string(chunk.data.size()) +
+                                            " bytes does not fit the buffer's " +
+                                            std::to_string(pull.size_bytes) + " bytes"});
+
+            Result<void> written = access_.write(
+                device_of(pull), static_cast<std::byte*>(pull.data) + pull.next_offset,
+                chunk.data.data(), chunk.data.size());
+            if (!written)
+                return written;
+            pull.next_offset += chunk.data.size();
+            if (last_chunk)
+                pull.content = InstanceContent::Valid;
+            progress_at_ = steady_time(clock_);
+            return written;
+        }
+
+        Result<void>
+        WorkerBufferCache::read(const CachedInstance& instance, std::uint64_t offset,
+                                SushiRuntime::span<std::byte> destination) const noexcept
+        {
+            return access_.read(device_of(instance), destination.data(),
+                                static_cast<const std::byte*>(instance.data) + offset,
+                                destination.size());
+        }
+
+        void WorkerBufferCache::commit(CachedInstance& instance, std::uint32_t version)
+        {
+            const std::lock_guard<std::mutex> lock(mutex_);
+            if (instance.retired)
+                return;
+            instance.version = version;
+            instance.content = InstanceContent::Valid;
+            store_->retire_older_than(instance);
+        }
+
+        void WorkerBufferCache::discard(CachedInstance& instance)
+        {
+            const std::lock_guard<std::mutex> lock(mutex_);
+            if (!instance.retired)
+                store_->retire(instance, InstanceContent::Aborted);
+        }
+
+        void WorkerBufferCache::unpin(CachedInstance& instance) noexcept
+        {
+            const std::lock_guard<std::mutex> lock(mutex_);
+            store_->unpin(instance);
         }
 
     } // namespace Distributed

@@ -8,5 +8,5 @@ sushiruntime_add_module(
     SOURCES
         cluster_monitor.cpp
         cluster_monitor_step.cpp
-    DEPENDS core log transport buffer_exchange pending_tasks offload_coordination
-    PRIVATE_DEPENDS task wire frame_transport)
+    DEPENDS core log transport pending_tasks
+    PRIVATE_DEPENDS wire frame_transport offload_coordination)

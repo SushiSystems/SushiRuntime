@@ -9,11 +9,18 @@ sushiruntime_add_module(
     SOURCES
         cluster.cpp
         distributed_coordinator.cpp
+        handshake_terms.cpp
         peer_connection.cpp
+        peer_table.cpp
         registered_task.cpp
         shared_secret.cpp
+        tcp_acceptor.cpp
+        tcp_connector.cpp
         tcp_transport.cpp
+        unproved_link.cpp
+        unproved_links.cpp
         worker_agent.cpp
+        worker_identity.cpp
         worker_main.cpp
         worker_options_parser.cpp
         worker_session.cpp
@@ -21,7 +28,9 @@ sushiruntime_add_module(
     PRIVATE_DEPENDS
         memory
         device
+        device_profile
         task
+        coherence
         execution
         region
         context_access
@@ -33,6 +42,7 @@ sushiruntime_add_module(
         pending_tasks
         dispatch_deduplication
         process_environment
+        topology
         offload_coordination
         partition_session
         cluster_monitor

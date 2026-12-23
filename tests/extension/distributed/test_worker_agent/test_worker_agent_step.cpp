@@ -45,8 +45,9 @@
 #include <SushiRuntime/api/runtime/runtime.hpp>
 #include <SushiRuntime/core/sushi_ptr.hpp>
 #include <SushiRuntime/distributed/kernel_registry.hpp>
-#include <SushiRuntime/distributed/shared_secret.hpp>
 #include <SushiRuntime/transport/message_type.hpp>
+#include <SushiRuntime/transport/recording_transport_events.hpp>
+#include <SushiRuntime/transport/transport.hpp>
 
 #include "support/executor_fabric.hpp"
 #include "support/host_runtime.hpp"
@@ -93,27 +94,19 @@ namespace
                 options.heartbeat_interval = K_HEARTBEAT;
                 options.own_threads = false;
                 options.clock = fabric_.shared_clock();
-                const std::vector<std::uint8_t> secret = secret_of(K_SECRET_BYTE);
-                options.secret =
-                    SharedSecret::from_bytes(span<const std::uint8_t>(secret.data(), secret.size()))
-                        .value();
                 agent_.emplace(runtime(), fabric_.worker(), kernels_, std::move(options));
                 fabric_.start_master();
                 ASSERT_TRUE(agent_->start().is_ok());
                 fabric_.settle();
             }
 
-            /** @brief Answers the newest HELLO with a good CHALLENGE and a WELCOME. */
+            /** @brief Answers the newest REGISTER with a WELCOME. */
             void register_master(std::uint64_t session_id)
             {
-                const std::vector<RecordedFrame> hellos =
-                    fabric_.master_events().frames_of(MessageType::Hello);
-                ASSERT_FALSE(hellos.empty());
+                ASSERT_GT(fabric_.master_events().frame_count(MessageType::Register), 0u);
                 const std::uint64_t registrations = agent_->statistics().registrations;
 
-                fabric_.deliver(challenge_of(secret_of(K_SECRET_BYTE), session_id,
-                                             nonce_in(decode<Wire::HelloMessage>(hellos.back()))));
-                fabric_.deliver(welcome_of(fabric_.master_peer(), 0, 4096));
+                fabric_.deliver(welcome_of(fabric_.master_peer(), session_id, 0, 4096));
 
                 ASSERT_EQ(agent_->statistics().registrations, registrations + 1);
             }
@@ -228,7 +221,7 @@ TEST_F(Small_WorkerAgentStep, Regression_StopEndsTheLinkAtOnceWhenTheAgentOwnsNo
     EXPECT_GT(fabric_.master_events().losses().size(), losses) << "the master never saw the link end";
 }
 
-/** @brief Tests that a worker name HELLO cannot carry is refused before the transport starts. */
+/** @brief Tests that a worker name REGISTER cannot carry is refused before the transport starts. */
 TEST(Small_WorkerAgentStart, Regression_ANameAbove255BytesIsRefusedBeforeConnecting)
 {
     Runtime runtime = Runtime::create_host().value();
@@ -246,7 +239,7 @@ TEST(Small_WorkerAgentStart, Regression_ANameAbove255BytesIsRefusedBeforeConnect
     EXPECT_TRUE(was_never_started(*fabric.worker())) << "the transport was started before the refusal";
 }
 
-/** @brief Tests that a label value HELLO cannot carry is refused, naming the label. */
+/** @brief Tests that a label value REGISTER cannot carry is refused, naming the label. */
 TEST(Small_WorkerAgentStart, Regression_ALabelValueAbove255BytesIsRefusedBeforeConnecting)
 {
     HostRuntimeConfig config;

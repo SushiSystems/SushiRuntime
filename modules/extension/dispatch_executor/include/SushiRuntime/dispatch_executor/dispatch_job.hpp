@@ -38,9 +38,11 @@
 
 #include <sycl/sycl.hpp>
 
-#include <SushiRuntime/distributed/buffer_view.hpp>
+#include <SushiRuntime/dispatch_executor/cache_lease.hpp>
 #include <SushiRuntime/dispatch_executor/dispatch_run.hpp>
+#include <SushiRuntime/distributed/buffer_view.hpp>
 #include <SushiRuntime/distributed/kernel_registry.hpp>
+#include <SushiRuntime/machine/byte_runs.hpp>
 #include <SushiRuntime/transport/buffer_handle.hpp>
 #include <SushiRuntime/transport/transport.hpp>
 #include <SushiRuntime/wire/wire_messages.hpp>
@@ -65,8 +67,30 @@ namespace SushiRuntime
             std::uint64_t generation = 0;
         };
 
+        /** @brief Holds one lease per buffer of a job, in the order its dispatch names them. */
+        struct PinnedOperands
+        {
+            /** @brief Pins the inputs, each at the version the dispatch names. */
+            std::vector<CacheLease> inputs;
+
+            /** @brief Pins the outputs; the bytes of one the job does not read are unspecified. */
+            std::vector<CacheLease> outputs;
+        };
+
+        /** @brief Holds the bytes of one output its task sends, taken when the kernel ended. */
+        struct OutputCopy
+        {
+            /** @brief The bytes of the buffer to send: all of them, or the runs a part wrote. */
+            ByteRuns runs;
+
+            /**
+             * @brief The buffer from the first run's start to the last run's end; null with no run.
+             */
+            std::unique_ptr<std::byte[]> bytes;
+        };
+
         /**
-         * @brief Holds one job of a batch from its pins to its outcome.
+         * @brief Holds one job of a batch from its leases to its outcome.
          *
          * Its task writes ran, failure and copies on a pool thread while the batch runs; the
          * exec thread reads them only after the run returned.
@@ -76,10 +100,10 @@ namespace SushiRuntime
             /**
              * @brief Builds the entry of a job whose buffers are pinned.
              * @param form How the job submits on a queue: a whole task or a part; not null.
+             * @param operands No lease in it is empty.
              */
             DispatchEntry(DispatchJob queued, std::unique_ptr<const DispatchRun> form,
-                          std::vector<BufferView> input_views,
-                          std::vector<BufferView> output_views) noexcept;
+                          PinnedOperands operands);
 
             /**
              * @brief Submits the job through its run form after the tasks before it, waits for it and copies
@@ -103,17 +127,17 @@ namespace SushiRuntime
             /// @brief The host form of the kernel; null when the operation has only a queue form.
             const KernelRegistry::HostKernel* host_kernel = nullptr;
 
-            /// @brief One cache pin per input and output; the batch drops them.
-            std::vector<GlobalHandle> pins;
+            /// @brief Pins the memory of every buffer until the entry goes.
+            PinnedOperands pinned;
 
-            /// @brief The memory of each input.
+            /// @brief The memory of each input, side by side as a kernel takes it.
             std::vector<BufferView> inputs;
 
-            /// @brief The memory of each output.
+            /// @brief The memory of each output, side by side as a kernel takes it.
             std::vector<BufferView> outputs;
 
-            /// @brief The bytes of each output once the kernel ended; the stream sends them.
-            std::vector<std::vector<std::byte>> copies;
+            /// @brief What each output's stream sends, once the kernel ended.
+            std::vector<OutputCopy> copies;
 
             /// @brief Why the task did not run to its end; empty when it did or never started.
             std::string failure;

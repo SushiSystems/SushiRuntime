@@ -9,4 +9,4 @@ sushiruntime_add_module_tests(
         compile_cluster_monitor_log_category.cpp
         test_cluster_monitor.cpp
         test_cluster_monitor_step.cpp
-        test_unsent_frame_log.cpp)
+        test_ping_clock.cpp)

@@ -71,11 +71,12 @@ namespace
     /** @brief Decodes a frame header after one of its bytes is replaced. */
     FrameStatus header_status_with_byte(std::size_t offset, unsigned value, FrameHeader& out)
     {
-        Bytes header = bytes_of({ 0x53, 0x52, 0x44, 0x50, 0x06, 0x00, 0x0E, 0x00, 0x08, 0x00,
+        Bytes header = bytes_of({ 0x53, 0x52, 0x44, 0x50, 0x07, 0x00, 0x0E, 0x00, 0x08, 0x00,
                                   0x00, 0x00 });
         header[offset] = static_cast<std::byte>(value);
         return decode_frame_header(view_of(header), out);
     }
+
     /** @brief Returns the first four bytes of a frame as a little-endian number. */
     std::uint32_t little_endian_u32(const Bytes& frame)
     {
@@ -120,7 +121,8 @@ TEST_P(Small_WireOlderPeer, IsRefusedWithProtocolMismatch)
         << refused.error().message;
 }
 
-INSTANTIATE_TEST_SUITE_P(Rows, Small_WireOlderPeer, ::testing::Values(2u, 3u, 4u, 5u), name_of_version);
+INSTANTIATE_TEST_SUITE_P(Rows, Small_WireOlderPeer, ::testing::Values(2u, 3u, 4u, 5u, 6u),
+                         name_of_version);
 
 /** @brief Tests that the version of this build is accepted. */
 TEST(Small_WireFormat, TheVersionOfThisBuildIsAccepted)
@@ -131,7 +133,7 @@ TEST(Small_WireFormat, TheVersionOfThisBuildIsAccepted)
 /** @brief Tests the 12-byte header layout in both directions. */
 TEST(Small_WireFormat, FrameHeaderGolden)
 {
-    const Bytes golden = bytes_of({ 0x53, 0x52, 0x44, 0x50, 0x06, 0x00, 0x07, 0x00, 0x0C, 0x0B,
+    const Bytes golden = bytes_of({ 0x53, 0x52, 0x44, 0x50, 0x07, 0x00, 0x07, 0x00, 0x0C, 0x0B,
                                     0x0A, 0x00 });
     Bytes encoded;
     append_frame_header(FrameHeader{ K_PROTOCOL_VERSION, MessageType::TaskDispatch, 0, 0x000A0B0C }, encoded);
@@ -139,7 +141,7 @@ TEST(Small_WireFormat, FrameHeaderGolden)
 
     FrameHeader header;
     ASSERT_EQ(decode_frame_header(view_of(golden), header), FrameStatus::Ok);
-    EXPECT_EQ(header.version, 6u);
+    EXPECT_EQ(header.version, 7u);
     EXPECT_EQ(header.type, MessageType::TaskDispatch);
     EXPECT_EQ(header.flags, 0u);
     EXPECT_EQ(header.payload_length, 0x000A0B0Cu);
@@ -148,7 +150,7 @@ TEST(Small_WireFormat, FrameHeaderGolden)
 /** @brief Tests that the last-chunk flag of a header decodes. */
 TEST(Small_WireFormat, TheLastChunkFlagDecodes)
 {
-    const Bytes last_chunk = bytes_of({ 0x53, 0x52, 0x44, 0x50, 0x06, 0x00, 0x0B, 0x01, 0x25,
+    const Bytes last_chunk = bytes_of({ 0x53, 0x52, 0x44, 0x50, 0x07, 0x00, 0x0B, 0x01, 0x25,
                                         0x00, 0x00, 0x00 });
     FrameHeader header;
 
@@ -162,7 +164,7 @@ TEST(Small_WireFormat, TheLastChunkFlagDecodes)
 /** @brief Tests the bytes of a whole PING frame. */
 TEST(Small_WireFormat, PingFrameGolden)
 {
-    const Bytes ping_frame = bytes_of({ 0x53, 0x52, 0x44, 0x50, 0x06, 0x00, 0x0E, 0x00, 0x08,
+    const Bytes ping_frame = bytes_of({ 0x53, 0x52, 0x44, 0x50, 0x07, 0x00, 0x0E, 0x00, 0x08,
                                         0x00, 0x00, 0x00, 0x88, 0x77, 0x66, 0x55, 0x44, 0x33,
                                         0x22, 0x11 });
     PingMessage ping;
@@ -182,3 +184,57 @@ TEST(Small_WireFormat, MagicReadsAsALittleEndianNumber)
 
     EXPECT_EQ(little_endian_u32(frame), 0x50445253u);
 }
+
+namespace
+{
+    /** @brief Holds a header that is refused and the bytes its description must name. */
+    struct DescriptionRow
+    {
+        const char* meaning; /**< Names the row in a test report. */
+        Bytes header;        /**< The bytes of the header. */
+        FrameStatus status;  /**< What decode_frame_header() returns for it. */
+        const char* named;   /**< The part of the text that names the fault. */
+    };
+
+    /** @brief Names a description row by its meaning in a test report. */
+    std::string name_of_description(const ::testing::TestParamInfo<DescriptionRow>& info)
+    {
+        return info.param.meaning;
+    }
+
+    const DescriptionRow K_DESCRIPTIONS[] = {
+        {"ShortHeader", bytes_of({ 0x53, 0x52, 0x44 }), FrameStatus::Truncated, "12 bytes"},
+        {"BytesOfAnotherProtocol",
+         bytes_of({ 0x47, 0x45, 0x54, 0x20, 0x2F, 0x20, 0x48, 0x54, 0x54, 0x50, 0x2F, 0x31 }),
+         FrameStatus::BadMagic, "0x47455420"},
+        {"TypeWithoutAMessage",
+         bytes_of({ 0x53, 0x52, 0x44, 0x50, 0x07, 0x00, 0xEE, 0x00, 0x00, 0x00, 0x00, 0x00 }),
+         FrameStatus::UnknownType, "0xee"},
+        {"ReservedFlag",
+         bytes_of({ 0x53, 0x52, 0x44, 0x50, 0x07, 0x00, 0x0E, 0x82, 0x00, 0x00, 0x00, 0x00 }),
+         FrameStatus::ReservedFlags, "0x82"},
+        {"PayloadAboveTheLimit",
+         bytes_of({ 0x53, 0x52, 0x44, 0x50, 0x07, 0x00, 0x0B, 0x00, 0x01, 0x00, 0x10, 0x00 }),
+         FrameStatus::PayloadTooLong, "1048577"},
+    };
+} // namespace
+
+/** @brief Runs a test once per way a header is refused. */
+class Small_WireRefusedHeader : public ::testing::TestWithParam<DescriptionRow>
+{
+};
+
+/** @brief Tests that the description of a refused header names the bytes at fault. */
+TEST_P(Small_WireRefusedHeader, DescribeRefusedHeaderNamesTheBytesAtFault)
+{
+    const DescriptionRow& row = GetParam();
+    FrameHeader header;
+    ASSERT_EQ(decode_frame_header(view_of(row.header), header), row.status);
+
+    const std::string text = describe_refused_header(row.status, view_of(row.header));
+
+    EXPECT_NE(text.find(row.named), std::string::npos) << text;
+}
+
+INSTANTIATE_TEST_SUITE_P(Rows, Small_WireRefusedHeader, ::testing::ValuesIn(K_DESCRIPTIONS),
+                         name_of_description);

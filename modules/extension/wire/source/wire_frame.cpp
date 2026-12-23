@@ -39,6 +39,12 @@ namespace SushiRuntime::Distributed::Wire
 {
     namespace
     {
+        /** @brief Holds the offset of the type byte inside a header. */
+        constexpr std::size_t K_TYPE_OFFSET = 6;
+
+        /** @brief Holds the offset of the flag byte inside a header. */
+        constexpr std::size_t K_FLAGS_OFFSET = 7;
+
         /** @brief Holds the offset of the payload length inside a header. */
         constexpr std::size_t K_PAYLOAD_LENGTH_OFFSET = 8;
 
@@ -46,6 +52,20 @@ namespace SushiRuntime::Distributed::Wire
         constexpr std::uint8_t allowed_flags(MessageType type) noexcept
         {
             return type == MessageType::BufferChunk ? K_FRAME_FLAG_LAST_CHUNK : std::uint8_t{0};
+        }
+
+        /** @brief Formats bytes as `0x` and two lower-case hex digits each. */
+        std::string to_hex(SushiRuntime::span<const std::byte> bytes)
+        {
+            constexpr char digits[] = "0123456789abcdef";
+            std::string text("0x");
+            for (const std::byte value : bytes)
+            {
+                const unsigned number = std::to_integer<unsigned>(value);
+                text.push_back(digits[number >> 4]);
+                text.push_back(digits[number & 0x0Fu]);
+            }
+            return text;
         }
     } // namespace
 
@@ -88,6 +108,39 @@ namespace SushiRuntime::Distributed::Wire
 
         out = FrameHeader{version, static_cast<MessageType>(type), flags, payload_length};
         return FrameStatus::Ok;
+    }
+
+    std::string describe_refused_header(FrameStatus status,
+                                        SushiRuntime::span<const std::byte> bytes)
+    {
+        if (status == FrameStatus::Truncated || bytes.size() < K_FRAME_HEADER_BYTES)
+            return "the header is shorter than " + std::to_string(K_FRAME_HEADER_BYTES) + " bytes";
+
+        const std::string type_byte = to_hex(bytes.subspan(K_TYPE_OFFSET, 1));
+        switch (status)
+        {
+            case FrameStatus::BadMagic:
+                return "the first four bytes " + to_hex(bytes.subspan(0, K_FRAME_MAGIC.size())) +
+                       " open no frame";
+            case FrameStatus::VersionMismatch:
+                return "the frame carries another protocol version";
+            case FrameStatus::UnknownType:
+                return "type byte " + type_byte + " names no message";
+            case FrameStatus::ReservedFlags:
+                return "flags " + to_hex(bytes.subspan(K_FLAGS_OFFSET, 1)) +
+                       " are reserved for type byte " + type_byte;
+            case FrameStatus::PayloadTooLong:
+            {
+                FieldReader reader(bytes.subspan(K_PAYLOAD_LENGTH_OFFSET, sizeof(std::uint32_t)));
+                return "payload length " + std::to_string(reader.read_u32()) + " exceeds " +
+                       std::to_string(K_MAX_FRAME_PAYLOAD) + " in a frame of type byte " +
+                       type_byte;
+            }
+            case FrameStatus::Ok:
+            case FrameStatus::Truncated:
+                break;
+        }
+        return "the header was accepted";
     }
 
     Result<void> check_protocol_version(std::uint16_t announced)

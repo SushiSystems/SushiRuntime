@@ -176,11 +176,11 @@ reversed range. All tests are deterministic.
 | --- | --- |
 | `CachesTheDefaultDeviceOfARegionlessNode` | A node with no region and nothing stated is cached on device 0 and marked placed. |
 | `CachesTheOwnerOfTheNodesRegion` | The device the placement rule picks, the owner of the written region, is the one cached. |
+| `Regression_ACopyOnALowerDeviceDoesNotMoveTheNode` | A node whose written buffer was made on device 1 stays on device 1 when a coherence plan has put a copy of the buffer on device 0. |
 | `APlacedNodeKeepsItsDeviceOnALaterDispatch` | A placed node is not placed again: after its region's owner changes, a second call keeps the first device. |
 | `RefusesAPlacementPastTheDeviceCount` | `place_on(2)` with two devices is refused with `InvalidGraph`, naming the index and the count, and nothing is cached. |
 | `PlacesARebindableNodeWhoseRegionsSpanTwoDevicesOnItsAnchor` | A rebindable node that writes on device 0 and reads on device 1 is placed on device 0, the owner of its written region, and marked placed; a fixed node over the two contexts is refused, as `tests/engine/task` checks. |
 
-| `Regression_ACopyOnALowerDeviceDoesNotMoveTheNode` | A node whose written buffer was made on device 1 stays on device 1 when a coherence plan has put a copy of the buffer on device 0. |
 ## test_task_scheduler.cpp
 
 The file builds each scheduler from a topology view over `InMemoryTopologyProvider` and
@@ -225,11 +225,11 @@ host nodes, so no test submits to a queue.
 | `ADeclinedOfferIsNotCounted` | `offloaded_task_count()` stays at zero for a declined offer, and the node runs on the pool. |
 | `AnAcceptedOfferIsCounted` | An accepted offer raises the count to one and the pool does not run the node. |
 | `ACompletedRemoteNodeStaysCounted` | `complete_remote()` drops the reference the coordinator held and leaves the count at one. |
+| `AFailedPartEndsItsNodeAndTheRun` | `fail_part()` on the last share fails the run with the error it was given, reports the node as completed, skips its successor and drops the reference the runner held. |
+| `AFailedPartLeavesTheNodeToItsOtherShares` | With another share out, the run fails and the node is not reported yet. |
 | `Regression_ARunDoesNotEndWhileANodeIsOut` | With its only node out at a worker the run makes no drain call; it makes one after `complete_remote()` has released the node that closes the run. |
 
 The poller calls `on_local_completion()` before it drops the in-flight count, so the recorded list is final when `wait_quiescent()` returns.
-
-### Execution and stop
 
 ### Medium_PausedPool
 
@@ -241,6 +241,8 @@ Each test starts once the worker has entered it, so a worker that goes on was wo
 | `Regression_TheEndOfARemoteNodeWaitsForNoPause` | `complete_remote()` wakes the worker, which runs the node's successor. |
 | `ABatchOfRootsEndsNoPause` | `submit_batch()` wakes no worker; `stop()` then runs the root. |
 | `StoppingThePoolEndsThePause` | `stop()` returns while its worker is in a pause. |
+
+### Execution and stop
 
 The `Small_` cases build the scheduler over a host context and call `set_executor()` with a
 `SeededExecutor`, so each worker round runs on the test's thread when the test settles the
@@ -359,8 +361,6 @@ clock and waits for its pause with `wait_for_pauses()`.
 | `Medium_ManualHeartbeatClock.AdvancingByOneBeatEndsOnePause` | `advance(1)` ends one pause, and the pause is counted. |
 | `Medium_ManualHeartbeatClock.ReleaseAllEndsAPauseNoBeatWasGrantedTo` | `release_all()` ends a pause that no beat was granted to. |
 
-## test_workload_coordinator.cpp
-
 ## test_timed_idle_pause.cpp and test_manual_idle_pause.cpp
 
 `IdlePauseContract` (`tests/support/idle_pause_contract.hpp`) runs on both adapters, the timed one with
@@ -372,6 +372,8 @@ told of no work, and `wake_all()` ends two pauses.
 | `Medium_TimedIdlePause.APauseNobodyEndsIsOverAfterItsTime` | A pause of 1 ms ends with no wake. |
 | `Medium_ManualIdlePause.WaitForPausesReturnsDuringThePause` | `wait_for_pauses(1)` returns while the worker is in the pause. |
 | `Small_ManualIdlePause.CountsEveryWake` | Both wakes are counted, though no worker pauses. |
+
+## test_workload_coordinator.cpp
 
 The file covers `WorkloadCoordinator` on `InMemoryTelemetry`, `RecordingTaskMigrator` and
 `RecordingRebalanceStrategy`. The four beat tests call `beat()`, the evaluation one heartbeat makes,

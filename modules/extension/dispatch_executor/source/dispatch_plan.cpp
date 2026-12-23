@@ -59,13 +59,11 @@ namespace SushiRuntime
         }
 
         JobVerdict judge_job(bool kernel_known, std::uint32_t device_index,
-                             std::size_t device_count, bool shares_cache_context) noexcept
+                             std::size_t device_count) noexcept
         {
             if (!kernel_known)
                 return JobVerdict::UnknownOperation;
-            if (device_index >= device_count)
-                return JobVerdict::DeviceMissing;
-            return shares_cache_context ? JobVerdict::Run : JobVerdict::DeviceOutsideCacheContext;
+            return device_index < device_count ? JobVerdict::Run : JobVerdict::DeviceMissing;
         }
 
         bool reads_a_written_buffer(SushiRuntime::span<const BufferHandle> inputs,

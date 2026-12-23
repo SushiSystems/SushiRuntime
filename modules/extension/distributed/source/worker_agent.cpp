@@ -29,12 +29,8 @@
 
 #include <SushiRuntime/distributed/worker_agent.hpp>
 
-#include <algorithm>
 #include <atomic>
-#include <condition_variable>
 #include <exception>
-#include <limits>
-#include <mutex>
 #include <optional>
 #include <string>
 #include <utility>
@@ -42,30 +38,33 @@
 
 #include <SushiRuntime/core/assert.hpp>
 #include <SushiRuntime/core/error.hpp>
-#include <SushiRuntime/core/version.hpp>
 #include <SushiRuntime/log/logger.hpp>
-#include <SushiRuntime/distributed/distributed_log_category.hpp>
-#include <SushiRuntime/memory/usm_allocator.hpp>
-#include <SushiRuntime/memory/usm_request.hpp>
+#include <SushiRuntime/coherence/usm_instance_allocator.hpp>
+#include <SushiRuntime/memory/system_memory_probe.hpp>
+#include <SushiRuntime/memory/usm_host_access.hpp>
 #include <SushiRuntime/device/device_queue_set.hpp>
+#include <SushiRuntime/device_profile/cost_model.hpp>
 #include <SushiRuntime/execution/runtime_context.hpp>
 #include <SushiRuntime/api/graph/graph.hpp>
 #include <SushiRuntime/api/interop/interop.hpp>
 #include <SushiRuntime/api/runtime/runtime.hpp>
 #include <SushiRuntime/context_access/context_access.hpp>
-#include <SushiRuntime/link_security/handshake.hpp>
 #include <SushiRuntime/machine/node_facts.hpp>
-#include <SushiRuntime/wire/message_router.hpp>
-#include <SushiRuntime/wire/wire_codec.hpp>
+#include <SushiRuntime/partition_session/partition_sessions.hpp>
+#include <SushiRuntime/wire/frame_router.hpp>
 #include <SushiRuntime/wire/wire_frame.hpp>
 #include <SushiRuntime/wire/wire_messages.hpp>
+#include <SushiRuntime/wire/worker_registration.hpp>
 #include <SushiRuntime/dispatch_deduplication/dispatch_deduplicator.hpp>
-
+#include <SushiRuntime/dispatch_executor/cache_budget.hpp>
 #include <SushiRuntime/dispatch_executor/dispatch_executor.hpp>
-#include <SushiRuntime/offload_coordination/device_profile_wire.hpp>
-#include <SushiRuntime/partition_session/partition_sessions.hpp>
-#include <SushiRuntime/master_link/master_link.hpp>
 #include <SushiRuntime/dispatch_executor/worker_buffer_cache.hpp>
+#include <SushiRuntime/master_link/master_connection.hpp>
+#include <SushiRuntime/master_link/master_link.hpp>
+
+#include <SushiRuntime/distributed/distributed_log_category.hpp>
+
+#include "worker_identity.hpp"
 
 namespace SushiRuntime
 {
@@ -73,19 +72,11 @@ namespace SushiRuntime
     {
         namespace
         {
-            /**
-             * @brief Holds the device the worker's cache lives on and its free memory is read from.
-             */
-            constexpr std::size_t K_DEVICE_INDEX = 0;
-
-            /** @brief Holds the cache budget of a device that reports no memory size. */
-            constexpr std::uint64_t K_FALLBACK_CACHE_BYTES = 1024ull * 1024ull * 1024ull;
+            /** @brief Holds the device whose free memory the worker reports. */
+            constexpr std::size_t K_REPORTED_DEVICE = 0;
 
             /** @brief Bounds the wait for the master's connection to drain in stop(). */
             constexpr std::chrono::milliseconds K_CLOSE_LIMIT{2000};
-
-            /** @brief Names the payload of a frame as a handler receives it. */
-            using Payload = SushiRuntime::span<const std::byte>;
 
             /** @brief Returns the end the agent reports for the end of its link. */
             WorkerEnd worker_end_of(LinkEnd end) noexcept
@@ -137,59 +128,29 @@ namespace SushiRuntime
                 return kernels;
             }
 
-            /** @brief Returns the cache budget: the one asked for, or half the device's memory. */
-            std::uint64_t resolve_cache_budget(Internal::Execution::RuntimeContext& context,
-                                               std::uint64_t requested)
-            {
-                if (requested != 0)
-                    return requested;
-
-                const std::vector<DeviceDescription>& devices = context.devices().devices();
-                const std::uint64_t half = devices.size() > K_DEVICE_INDEX
-                                               ? devices[K_DEVICE_INDEX].memory_bytes / 2
-                                               : 0;
-                if (half != 0)
-                    return half;
-
-                SR_LOG_WARN(K_DISTRIBUTED_LOG_CATEGORY, "device {} reports no memory size; the worker's buffer cache takes "
-                            "{} bytes",
-                            K_DEVICE_INDEX, K_FALLBACK_CACHE_BYTES);
-                return K_FALLBACK_CACHE_BYTES;
-            }
-
             /**
-             * @brief Returns an allocator that keeps cached buffers as recorded shared USM of
-             *        the runtime's allocator, on device K_DEVICE_INDEX.
-             * @param memory Outlives the allocator.
-             * @see modules/extension/distributed/README.md
+             * @brief Returns the budget of the worker's cache on the devices and the host of a
+             *        runtime.
+             * @param requested The bytes asked for in all; 0 for none.
              */
-            CacheAllocator make_cache_allocator(Internal::Memory::USMAllocator& memory)
+            CacheBudget cache_budget_of(Internal::Execution::RuntimeContext& context,
+                                        std::uint64_t requested)
             {
-                CacheAllocator allocator;
-                allocator.allocate = [&memory](std::size_t size_bytes) -> void*
+                std::vector<std::uint64_t> device_memory;
+                for (const DeviceDescription& device : context.devices().devices())
                 {
-                    try
-                    {
-                        return memory.allocate(Internal::Memory::USMRequest{Internal::Memory::USMKind::Shared,
-                                                                  size_bytes, 0, K_DEVICE_INDEX});
-                    }
-                    catch (const std::exception& error)
-                    {
-                        SR_LOG_ERROR(K_DISTRIBUTED_LOG_CATEGORY, "cannot allocate {} bytes of worker cache on device {}: {}; "
-                                     "the task that needs them fails",
-                                     size_bytes, K_DEVICE_INDEX, error.what());
-                        return nullptr;
-                    }
-                    catch (...)
-                    {
-                        SR_LOG_ERROR(K_DISTRIBUTED_LOG_CATEGORY, "cannot allocate {} bytes of worker cache on device {}: "
-                                     "unknown exception; the task that needs them fails",
-                                     size_bytes, K_DEVICE_INDEX);
-                        return nullptr;
-                    }
-                };
-                allocator.release = [&memory](void* address) { memory.release(address, K_DEVICE_INDEX); };
-                return allocator;
+                    if (device.memory_bytes == 0 && requested == 0)
+                        SR_LOG_WARN(
+                            K_DISTRIBUTED_LOG_CATEGORY,
+                            "device {} reports no memory size; the worker's buffer cache takes {} "
+                            "bytes on it",
+                            device_memory.size(), K_UNSIZED_DEVICE_CACHE_BYTES);
+                    device_memory.push_back(device.memory_bytes);
+                }
+                return plan_cache_budget(requested,
+                                         SushiRuntime::span<const std::uint64_t>(
+                                             device_memory.data(), device_memory.size()),
+                                         Internal::Memory::SystemMemoryProbe().probe().total_bytes);
             }
         } // namespace
 
@@ -202,7 +163,7 @@ namespace SushiRuntime
                 /**
                  * @brief Builds the bricks and the routing table; no thread runs yet.
                  * @param context Not null; shared, so it outlives the bricks built on it.
-                 * @param topology The facts of the runtime's machine; HELLO reports them.
+                 * @param topology The facts of the runtime's machine; REGISTER reports them.
                  * @param graph An empty graph of the runtime behind context.
                  * @param interop The interop facade of that runtime.
                  */
@@ -226,17 +187,20 @@ namespace SushiRuntime
                 /** @brief Returns the counters of the executor, the cache and the link. */
                 [[nodiscard]] WorkerStatistics statistics() const noexcept;
 
-                /** @brief Records the connection and opens the handshake on it. */
+                /** @brief Records the connection and registers on it. */
                 void on_peer_connected(PeerID peer, const PeerDescription& info) override;
 
                 /** @brief Refreshes the master watch, then routes the frame to its brick. */
                 void on_frame(PeerID peer, MessageType type, std::uint8_t flags,
-                              Payload payload) override;
+                              SushiRuntime::span<const std::byte> payload) override;
 
                 /** @brief Forgets the connection and acts on the link's answer. */
                 void on_peer_lost(PeerID peer, const PeerLoss& loss) override;
 
-                /** @brief Ends the link and logs the transport's cause when that ended it. */
+                /** @brief Tells the link of a connection whose other end proved nothing. */
+                void on_peer_refused(const PeerRefusal& refusal) override;
+
+                /** @brief Ends the link. */
                 void on_connect_abandoned(const std::string& cause) override;
 
             private:
@@ -248,35 +212,20 @@ namespace SushiRuntime
                     Stopped, /**< stop() ran, or start() failed. */
                 };
 
-                /** @brief Names the routing table: peer, flag byte and payload per frame. */
-                using Router = Wire::MessageRouter<PeerID, std::uint8_t, Payload>;
-
-                /** @brief Returns what the link tells the master and how it probes this worker. */
-                [[nodiscard]] MasterLinkOptions make_link_options(const KernelRegistry& kernels,
-                                                                  const NodeFacts& topology);
-
-                /**
-                 * @brief Routes one message type to a handler that receives it decoded.
-                 * @tparam Handle Callable as `void(PeerID, std::uint8_t flags, Message&)`.
-                 */
-                template <typename Message, typename Handle>
-                void route(Handle handle);
+                /** @brief Returns the link's timing and how it probes this worker. */
+                [[nodiscard]] MasterLinkOptions make_link_options();
 
                 /** @brief Fills the routing table, one row per message a worker receives. */
                 void build_routes();
 
                 /** @brief Logs a frame that did not decode and closes its connection. */
-                void refuse_malformed(PeerID peer, MessageType type, std::size_t length,
-                                      const Wire::DecodeResult& decoded);
+                void refuse_malformed(PeerID peer, const Wire::MalformedFrame& frame);
 
                 /** @brief Acts on the other bricks as a link change asks. */
                 void apply(LinkChange change);
 
                 /** @brief Queues a dispatch from the registered master unless it was seen. */
                 void accept_dispatch(PeerID peer, Wire::TaskDispatchMessage& dispatch);
-
-                /** @brief Returns the endpoint of a connection for a log line. */
-                [[nodiscard]] std::string endpoint_of(PeerID peer) const;
 
                 /**
                  * @brief Closes the registered connection; waits until its queue drained when the
@@ -287,30 +236,31 @@ namespace SushiRuntime
                 /** @brief Writes the counters as one INFO line. */
                 void log_statistics() const noexcept;
 
-                /// @brief Supplies the queues kernels run on and the cache's memory; first, so last
-                ///        gone.
+                /// @brief Supplies the queues kernels run on and the memory of the cache; first, so
+                ///        last gone.
                 std::shared_ptr<Internal::Execution::RuntimeContext> context_;
 
                 /// @brief Carries every frame; the agent is its only receiver.
                 std::shared_ptr<Transport> transport_;
 
-                /// @brief The settings; owns the secret the link borrows.
+                /// @brief The settings; owns the secret the transport borrows.
                 WorkerAgentOptions options_;
 
-                /// @brief Guards connected_ and endpoint_.
-                mutable std::mutex mutex_;
+                /// @brief The clock the cache and the link read.
+                std::shared_ptr<const Clock> clock_;
 
-                /// @brief Wakes close_master() when a connection ends.
-                std::condition_variable connection_changed_;
-
-                /// @brief The connection that is open; 0 for none.
-                PeerID connected_;
-
-                /// @brief The master's address and port on that connection.
-                std::string endpoint_;
+                /// @brief The connection to the master that is open.
+                MasterConnection connection_;
 
                 /// @brief How far the agent's life has come.
                 std::atomic<Phase> phase_{Phase::Built};
+
+                /// @brief Makes the cache's memory: device memory for queues, host memory for host
+                ///        kernels.
+                Internal::Coherence::USMInstanceAllocator cache_memory_;
+
+                /// @brief Copies bytes in and out of the cache's memory.
+                Internal::Memory::USMHostAccess cache_access_;
 
                 /// @brief The buffers of the tasks; destroyed after the transport stopped.
                 WorkerBufferCache cache_;
@@ -318,17 +268,17 @@ namespace SushiRuntime
                 /// @brief The task ids seen in the master's session.
                 DispatchDeduplicator deduplicator_;
 
-                /// @brief The clock the link and the executor read.
-                std::shared_ptr<const Clock> clock_;
+                /// @brief What the link tells the master of this worker.
+                const Wire::WorkerRegistration registration_;
 
-                /// @brief The handshake, the heartbeat and the master watch.
+                /// @brief The registration, the heartbeat and the master watch.
                 MasterLink link_;
 
                 /// @brief The job queue and the exec thread.
                 DispatchExecutor executor_;
 
                 /// @brief Maps each message type to the brick that owns it.
-                Router router_;
+                Wire::FrameRouter router_;
         };
 
         WorkerAgent::Impl::Impl(std::shared_ptr<Internal::Execution::RuntimeContext> context,
@@ -338,42 +288,28 @@ namespace SushiRuntime
             : context_(std::move(context)),
               transport_(require_transport(std::move(transport))),
               options_(std::move(options)),
-              cache_(make_cache_allocator(context_->memory()),
-                     resolve_cache_budget(*context_, options_.cache_bytes)),
               clock_(options_.clock != nullptr ? options_.clock : std::make_shared<SteadyClock>()),
-              link_(*transport_, options_.secret.bytes(),
-                    make_link_options(sealed(*require_kernels(kernels)), topology), make_nonce, *clock_),
-              executor_(kernels, cache_, *transport_, context_->devices(), std::move(graph),
+              cache_memory_(context_->shared_memory()),
+              cache_access_(context_->shared_memory()),
+              cache_(cache_memory_, cache_access_,
+                     cache_budget_of(*context_, options_.cache_bytes), *clock_),
+              registration_(describe_worker(
+                  options_, topology, context_->partitioning().profiles().model().get(),
+                  sealed(*require_kernels(kernels)), cache_.budget())),
+              link_(*transport_, registration_, make_link_options(), *clock_),
+              executor_(kernels, cache_, *transport_, context_->devices().count(), std::move(graph),
                         std::move(interop),
                         DispatchExecutorOptions{options_.max_jobs, options_.pull_idle_timeout,
-                                                K_DEVICE_INDEX, context_->execution_engine().runs_queue_bodies()})
+                                                context_->execution_engine().runs_queue_bodies()}),
+              router_([this](PeerID peer, const Wire::MalformedFrame& frame)
+                      { refuse_malformed(peer, frame); })
         {
             build_routes();
         }
 
-        MasterLinkOptions WorkerAgent::Impl::make_link_options(const KernelRegistry& kernels,
-                                                               const NodeFacts& topology)
+        MasterLinkOptions WorkerAgent::Impl::make_link_options()
         {
             MasterLinkOptions link;
-            link.name = options_.name;
-            link.operating_system = topology.operating_system;
-            link.devices = topology.devices;
-            // A worker reports the static profile its runtime prices each device by; one with none reports none.
-            const std::shared_ptr<const Internal::Coherence::CostModel> costs =
-                context_->partitioning().profiles().model();
-            for (const DeviceFacts& device : topology.devices)
-            {
-                const Internal::Coherence::DeviceProfile* profile =
-                    costs != nullptr ? costs->profile(device.key) : nullptr;
-                link.device_profiles.push_back(profile != nullptr ? reported_profile(*profile)
-                                                                  : Wire::HelloDeviceProfile{});
-            }
-            link.labels = topology.labels;
-            link.build_id = runtime_version_string();
-            link.ops = kernels.known_ops();
-            link.max_jobs = static_cast<std::uint32_t>(std::min<std::size_t>(
-                options_.max_jobs, std::numeric_limits<std::uint32_t>::max()));
-            link.cache_budget = cache_.budget();
             link.heartbeat_interval = options_.heartbeat_interval;
             link.heartbeat_probe = [this]
             {
@@ -385,88 +321,64 @@ namespace SushiRuntime
             };
             link.free_memory_probe = [this]
             {
-                return context_->devices().free_memory(K_DEVICE_INDEX);
+                return context_->devices().free_memory(K_REPORTED_DEVICE);
             };
             return link;
         }
 
-        template <typename Message, typename Handle>
-        void WorkerAgent::Impl::route(Handle handle)
-        {
-            router_.set_handler(
-                Message::K_TYPE,
-                [this, handle = std::move(handle)](PeerID peer, std::uint8_t flags,
-                                                   Payload payload)
-                {
-                    Message message;
-                    const Wire::DecodeResult decoded = Message::decode(payload, message);
-                    if (!decoded.ok())
-                    {
-                        refuse_malformed(peer, Message::K_TYPE, payload.size(), decoded);
-                        return;
-                    }
-                    handle(peer, flags, message);
-                });
-        }
-
         void WorkerAgent::Impl::build_routes()
         {
-            route<Wire::ChallengeMessage>(
-                [this](PeerID peer, std::uint8_t, Wire::ChallengeMessage& challenge)
-                {
-                    apply(link_.on_challenge(peer, challenge));
-                });
-            route<Wire::WelcomeMessage>(
+            router_.on<Wire::WelcomeMessage>(
                 [this](PeerID peer, std::uint8_t, Wire::WelcomeMessage& welcome)
                 {
                     apply(link_.on_welcome(peer, welcome));
                 });
-            route<Wire::RejectMessage>(
+            router_.on<Wire::RejectMessage>(
                 [this](PeerID peer, std::uint8_t, Wire::RejectMessage& reject)
                 {
-                    apply(link_.on_reject(peer, reject));
+                    link_.on_reject(peer, reject);
                 });
-            route<Wire::GoodbyeMessage>(
+            router_.on<Wire::GoodbyeMessage>(
                 [this](PeerID peer, std::uint8_t, Wire::GoodbyeMessage& goodbye)
                 {
                     link_.on_goodbye(peer, goodbye);
                 });
-            route<Wire::PingMessage>(
+            router_.on<Wire::PingMessage>(
                 [this](PeerID peer, std::uint8_t, Wire::PingMessage& ping)
                 {
                     link_.on_ping(peer, ping);
                 });
-            route<Wire::TaskDispatchMessage>(
+            router_.on<Wire::TaskDispatchMessage>(
                 [this](PeerID peer, std::uint8_t, Wire::TaskDispatchMessage& dispatch)
                 {
                     accept_dispatch(peer, dispatch);
                 });
-            route<Wire::BufferChunkMessage>(
+            router_.on<Wire::BufferChunkMessage>(
                 [this](PeerID, std::uint8_t flags, Wire::BufferChunkMessage& chunk)
                 {
                     if (chunk.purpose == Wire::ChunkPurpose::PullReply)
                         cache_.accept_chunk(chunk, (flags & Wire::K_FRAME_FLAG_LAST_CHUNK) != 0);
                 });
-            route<Wire::BufferAbortMessage>(
+            router_.on<Wire::BufferAbortMessage>(
                 [this](PeerID, std::uint8_t, Wire::BufferAbortMessage& abort)
                 {
                     cache_.abort_transfer(abort.id, abort.version);
                 });
-            route<Wire::BufferReleaseMessage>(
+            router_.on<Wire::BufferReleaseMessage>(
                 [this](PeerID, std::uint8_t, Wire::BufferReleaseMessage& release)
                 {
                     cache_.release(release.id);
                 });
         }
 
-        void WorkerAgent::Impl::refuse_malformed(PeerID peer, MessageType type,
-                                                 std::size_t length,
-                                                 const Wire::DecodeResult& decoded)
+        void WorkerAgent::Impl::refuse_malformed(PeerID peer, const Wire::MalformedFrame& frame)
         {
-            SR_LOG_WARN(K_DISTRIBUTED_LOG_CATEGORY, "master {} sent a malformed {} frame ({} bytes): the field at offset {} "
+            SR_LOG_WARN(K_DISTRIBUTED_LOG_CATEGORY,
+                        "master {} sent a malformed {} frame ({} bytes): the field at offset {} "
                         "did not decode (codec status {}); closing the connection",
-                        endpoint_of(peer), message_type_name(type), length, decoded.offset,
-                        static_cast<int>(decoded.status));
+                        connection_.endpoint_of(peer), message_type_name(frame.type),
+                        frame.length, frame.decoded.offset,
+                        static_cast<int>(frame.decoded.status));
             transport_->close_peer(peer);
         }
 
@@ -490,7 +402,8 @@ namespace SushiRuntime
             const std::optional<PeerID> master = link_.master();
             if (!master || *master != peer)
             {
-                SR_LOG_DEBUG(K_DISTRIBUTED_LOG_CATEGORY, "task {}: dispatched on peer {}, which is not registered; ignored",
+                SR_LOG_DEBUG(K_DISTRIBUTED_LOG_CATEGORY,
+                             "task {}: dispatched on peer {}, which is not registered; ignored",
                              task_id, peer.value);
                 return;
             }
@@ -501,17 +414,10 @@ namespace SushiRuntime
             const EnqueueStatus status =
                 executor_.enqueue(peer, std::move(dispatch), link_.chunk_bytes());
             if (status == EnqueueStatus::QueueFull)
-                SR_LOG_DEBUG(K_DISTRIBUTED_LOG_CATEGORY, "task {}: the job queue holds {} tasks, its bound; nothing is sent "
+                SR_LOG_DEBUG(K_DISTRIBUTED_LOG_CATEGORY,
+                             "task {}: the job queue holds {} tasks, its bound; nothing is sent "
                              "and the master takes the task back",
                              task_id, options_.max_jobs);
-        }
-
-        std::string WorkerAgent::Impl::endpoint_of(PeerID peer) const
-        {
-            const std::lock_guard<std::mutex> lock(mutex_);
-            if (connected_ == peer && !endpoint_.empty())
-                return endpoint_;
-            return "(peer " + std::to_string(peer.value) + ")";
         }
 
         TransportResult WorkerAgent::Impl::start()
@@ -521,12 +427,10 @@ namespace SushiRuntime
                 return TransportResult{TransportStatus::AlreadyStarted,
                                        "the worker agent was started before"};
 
-            // A fact HELLO cannot carry is refused before any thread runs or any peer is dialled.
-            if (std::optional<std::string> problem = link_.unsendable_fact())
+            // A fact REGISTER cannot carry is refused before a thread runs or a peer is dialled.
+            if (std::optional<std::string> problem = Wire::unsendable_fact(registration_))
             {
                 phase_.store(Phase::Stopped);
-                SR_LOG_ERROR(K_DISTRIBUTED_LOG_CATEGORY, "worker agent did not start: {}",
-                             *problem);
                 return TransportResult{TransportStatus::InvalidArgument, std::move(*problem)};
             }
 
@@ -553,9 +457,6 @@ namespace SushiRuntime
                 phase_.store(Phase::Stopped);
                 executor_.stop();
                 link_.stop();
-                SR_LOG_ERROR(K_DISTRIBUTED_LOG_CATEGORY, "worker agent did not start: {}; no thread of the agent is left "
-                             "running",
-                             result.message);
             }
             return result;
         }
@@ -573,18 +474,17 @@ namespace SushiRuntime
                 if (!options_.own_threads)
                     return;
 
-                std::unique_lock<std::mutex> lock(mutex_);
-                const bool closed = connection_changed_.wait_for(
-                    lock, K_CLOSE_LIMIT, [&] { return connected_ != *master; });
-                if (!closed)
-                    SR_LOG_WARN(K_DISTRIBUTED_LOG_CATEGORY, "master {} did not take the worker's last frames within {} ms; "
+                if (!connection_.wait_until_closed(*master, K_CLOSE_LIMIT))
+                    SR_LOG_WARN(K_DISTRIBUTED_LOG_CATEGORY,
+                                "master {} did not take the worker's last frames within {} ms; "
                                 "GOODBYE may be lost and the master then waits for its liveness "
                                 "timeout",
-                                endpoint_, K_CLOSE_LIMIT.count());
+                                connection_.endpoint_of(*master), K_CLOSE_LIMIT.count());
             }
             catch (const std::exception& error)
             {
-                SR_LOG_WARN(K_DISTRIBUTED_LOG_CATEGORY, "could not close the master's connection in order: {}; the "
+                SR_LOG_WARN(K_DISTRIBUTED_LOG_CATEGORY,
+                            "could not close the master's connection in order: {}; the "
                             "transport's stop closes it",
                             error.what());
             }
@@ -595,20 +495,23 @@ namespace SushiRuntime
             try
             {
                 const WorkerStatistics counters = statistics();
-                SR_LOG_INFO(K_DISTRIBUTED_LOG_CATEGORY, "worker stopped: {} tasks run; failed: {} kernel, {} output "
+                SR_LOG_INFO(K_DISTRIBUTED_LOG_CATEGORY,
+                            "worker stopped: {} tasks run; failed: {} kernel, {} output "
                             "allocation, {} input unavailable, {} unknown operation, {} shutting "
-                            "down, {} part unsupported; cache {} bytes, {} evictions; {} reconnects",
+                            "down, {} part unsupported; cache {} bytes, {} evictions; "
+                            "{} reconnects",
                             counters.tasks_run, counters.tasks_failed_kernel,
                             counters.tasks_failed_output_allocation,
                             counters.tasks_failed_input_unavailable,
                             counters.tasks_failed_unknown_operation,
-                            counters.tasks_failed_shutting_down, counters.tasks_failed_part_unsupported,
-                            counters.cache_bytes,
+                            counters.tasks_failed_shutting_down,
+                            counters.tasks_failed_part_unsupported, counters.cache_bytes,
                             counters.cache_evictions, counters.reconnects);
             }
             catch (const std::exception& error)
             {
-                SR_LOG_WARN(K_DISTRIBUTED_LOG_CATEGORY, "could not log the worker's statistics: {}", error.what());
+                SR_LOG_WARN(K_DISTRIBUTED_LOG_CATEGORY,
+                            "could not log the worker's statistics: {}", error.what());
             }
         }
 
@@ -659,47 +562,36 @@ namespace SushiRuntime
                 return;
             }
 
-            {
-                const std::lock_guard<std::mutex> lock(mutex_);
-                connected_ = peer;
-                endpoint_ = info.endpoint;
-            }
-
-            SR_LOG_INFO(K_DISTRIBUTED_LOG_CATEGORY, "connected to master {} (peer {})", info.endpoint, peer.value);
+            connection_.open(peer, info.endpoint);
+            SR_LOG_INFO(K_DISTRIBUTED_LOG_CATEGORY, "connected to master {} (peer {})",
+                        info.endpoint, peer.value);
             link_.on_connected(peer);
         }
 
         void WorkerAgent::Impl::on_frame(PeerID peer, MessageType type, std::uint8_t flags,
-                                         Payload payload)
+                                         SushiRuntime::span<const std::byte> payload)
         {
             link_.note_frame(peer);
-            if (router_.route(type, peer, flags, payload) == Wire::RouteStatus::Unhandled)
-                SR_LOG_DEBUG(K_DISTRIBUTED_LOG_CATEGORY, "master {} sent a {} frame, which a worker does not take; ignored",
-                             endpoint_of(peer), message_type_name(type));
+            if (router_.route(peer, type, flags, payload) == Wire::RouteStatus::Unhandled)
+                SR_LOG_DEBUG(K_DISTRIBUTED_LOG_CATEGORY,
+                             "master {} sent a {} frame, which a worker does not take; ignored",
+                             connection_.endpoint_of(peer), message_type_name(type));
         }
 
         void WorkerAgent::Impl::on_peer_lost(PeerID peer, const PeerLoss& loss)
         {
-            {
-                const std::lock_guard<std::mutex> lock(mutex_);
-                if (connected_ == peer)
-                    connected_ = PeerID{};
-            }
-            connection_changed_.notify_all();
-
+            connection_.close(peer);
             apply(link_.on_lost(peer, loss));
+        }
+
+        void WorkerAgent::Impl::on_peer_refused(const PeerRefusal& refusal)
+        {
+            link_.on_refused(refusal);
         }
 
         void WorkerAgent::Impl::on_connect_abandoned(const std::string& cause)
         {
-            const LinkChange change = link_.on_connect_abandoned();
-            if (change == LinkChange::Ended)
-                SR_LOG_WARN(K_DISTRIBUTED_LOG_CATEGORY, "the transport gave up on the master: {}; this worker stops serving",
-                            cause);
-            else
-                SR_LOG_DEBUG(K_DISTRIBUTED_LOG_CATEGORY, "the transport gave up on the master while this worker stops: {}",
-                             cause);
-            apply(change);
+            apply(link_.on_connect_abandoned(cause));
         }
 
         WorkerAgent::WorkerAgent(Runtime& runtime, std::shared_ptr<Transport> transport,

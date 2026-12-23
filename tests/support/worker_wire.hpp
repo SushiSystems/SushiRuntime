@@ -32,15 +32,12 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
 
 #include <SushiRuntime/core/span.hpp>
-#include <SushiRuntime/link_security/handshake.hpp>
-#include <SushiRuntime/link_security/sha256.hpp>
 #include <SushiRuntime/transport/buffer_handle.hpp>
 #include <SushiRuntime/transport/recording_transport_events.hpp>
 #include <SushiRuntime/wire/wire_codec.hpp>
@@ -52,9 +49,6 @@ namespace TestSupport::WorkerWire
 {
     using namespace SushiRuntime;
     using namespace SushiRuntime::Distributed;
-
-    /** @brief Holds the byte every key byte of a worker test holds. */
-    inline constexpr std::uint8_t K_SECRET_BYTE = 0x42;
 
     /** @brief Returns a handle. */
     inline BufferHandle handle_of(std::uint64_t id, std::uint32_t version,
@@ -121,59 +115,14 @@ namespace TestSupport::WorkerWire
         return release;
     }
 
-    /** @brief Returns a nonce whose bytes all hold @p value. */
-    inline HandshakeNonce nonce_of(std::uint8_t value)
-    {
-        HandshakeNonce nonce{};
-        nonce.bytes.fill(value);
-        return nonce;
-    }
-
-    /** @brief Returns the nonce the master of these tests answers with. */
-    inline HandshakeNonce master_nonce()
-    {
-        return nonce_of(0x22);
-    }
-
-    /** @brief Returns 32 key bytes that all hold @p value. */
-    inline std::vector<std::uint8_t> secret_of(std::uint8_t value)
-    {
-        return std::vector<std::uint8_t>(32, value);
-    }
-
-    /** @brief Returns the worker nonce a HELLO carries. */
-    inline HandshakeNonce nonce_in(const Wire::HelloMessage& hello)
-    {
-        HandshakeNonce nonce{};
-        std::memcpy(nonce.bytes.data(), hello.worker_nonce.data(), nonce.bytes.size());
-        return nonce;
-    }
-
-    /** @brief Returns the CHALLENGE a master holding @p secret sends for a worker's nonce. */
-    inline Wire::ChallengeMessage challenge_of(const std::vector<std::uint8_t>& secret,
-                                               std::uint64_t session_id,
-                                               const HandshakeNonce& worker_nonce)
-    {
-        const HandshakeNonce nonce = master_nonce();
-        const Sha256Digest proof =
-            compute_proof(HandshakeRole::Master,
-                          span<const std::uint8_t>(secret.data(), secret.size()), worker_nonce,
-                          nonce);
-
-        Wire::ChallengeMessage challenge;
-        std::memcpy(challenge.master_nonce.data(), nonce.bytes.data(),
-                    challenge.master_nonce.size());
-        std::memcpy(challenge.master_proof.data(), proof.data(), challenge.master_proof.size());
-        challenge.session_id = session_id;
-        return challenge;
-    }
-
-    /** @brief Returns a WELCOME with a liveness timeout and a chunk size. */
-    inline Wire::WelcomeMessage welcome_of(PeerID peer, std::uint32_t liveness_timeout_ms,
+    /** @brief Returns the WELCOME of a session with a liveness timeout and a chunk size. */
+    inline Wire::WelcomeMessage welcome_of(PeerID peer, std::uint64_t session_id,
+                                           std::uint32_t liveness_timeout_ms,
                                            std::uint32_t chunk_bytes)
     {
         Wire::WelcomeMessage welcome;
         welcome.worker_id = peer.value;
+        welcome.session_id = session_id;
         welcome.liveness_timeout_ms = liveness_timeout_ms;
         welcome.ping_interval_ms = 250;
         welcome.chunk_bytes = chunk_bytes;

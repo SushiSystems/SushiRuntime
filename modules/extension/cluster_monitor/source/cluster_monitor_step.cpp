@@ -61,7 +61,7 @@ namespace SushiRuntime
         {
             MonitorActions actions;
             actions.goodbye_and_close = findings.silent;
-            actions.close = findings.handshake_overdue;
+            actions.close = findings.unregistered;
 
             for (const ReapedTask& task : findings.reaped)
             {
@@ -78,7 +78,6 @@ namespace SushiRuntime
                         break;
                 }
             }
-            actions.reoffer_held = !findings.reaped.empty();
 
             for (auto entry = state.last_reap_warning.begin();
                  entry != state.last_reap_warning.end();)

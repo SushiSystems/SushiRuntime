@@ -45,7 +45,6 @@
 #include <SushiRuntime/api/interop/interop.hpp>
 #include <SushiRuntime/core/export.hpp>
 #include <SushiRuntime/core/sushi_ptr.hpp>
-#include <SushiRuntime/device/device_queue_set.hpp>
 #include <SushiRuntime/distributed/kernel_registry.hpp>
 #include <SushiRuntime/distributed/worker_statistics.hpp>
 #include <SushiRuntime/transport/transport.hpp>
@@ -56,6 +55,7 @@
 #include <SushiRuntime/dispatch_executor/dispatch_recorder.hpp>
 #include <SushiRuntime/dispatch_executor/dispatch_settler.hpp>
 #include <SushiRuntime/dispatch_executor/held_tasks.hpp>
+#include <SushiRuntime/dispatch_executor/operand_pinner.hpp>
 #include <SushiRuntime/dispatch_executor/worker_buffer_cache.hpp>
 
 namespace SushiRuntime
@@ -70,11 +70,10 @@ namespace SushiRuntime
             /** @brief Most jobs waiting to run; enqueue() then returns QueueFull. */
             std::size_t max_jobs = 1024;
 
-            /** @brief Fails a task when no chunk of a requested input arrives for this long. */
+            /**
+             * @brief Fails a task when it waits for an input and no chunk arrives for this long.
+             */
             std::chrono::milliseconds pull_idle_timeout{5000};
-
-            /** @brief Device whose context the cache's memory belongs to; see queue_for(). */
-            std::size_t cache_device = 0;
 
             /** @brief Whether the runtime's devices have queues; false on a host runtime, which refuses every part. */
             bool has_device_queues = true;
@@ -83,8 +82,8 @@ namespace SushiRuntime
         /**
          * @brief Runs dispatched kernels as tasks of the worker's runtime, each on its device.
          *
-         * The exec thread pins each job's buffers, pulls missing inputs and checks its device;
-         * DispatchRecorder records and runs the batch, DispatchSettler reports each job.
+         * The exec thread gathers the waiting jobs into batches: OperandPinner pins the buffers of
+         * each, DispatchRecorder records and runs the batch, DispatchSettler reports each job.
          * @see modules/extension/dispatch_executor/README.md
          */
         class SUSHIRUNTIME_API DispatchExecutor final
@@ -93,15 +92,14 @@ namespace SushiRuntime
                 /**
                  * @brief Builds an executor; no thread runs until start().
                  * @param kernels Not null; only read.
-                 * @param cache Outlives the executor and every stream it sent.
-                 * @param devices The runtime's queues, one per device; outlives the executor.
-                 * @param graph An empty graph of the runtime that owns devices.
+                 * @param cache Outlives the executor.
+                 * @param device_count The devices of the runtime the graph belongs to.
+                 * @param graph An empty graph of that runtime.
                  * @param interop The interop facade of that runtime.
                  */
                 DispatchExecutor(sushi_ptr<KernelRegistry> kernels, WorkerBufferCache& cache,
-                                 Transport& transport, Internal::Device::DeviceQueueSet& devices,
-                                 Graph graph, Interop interop,
-                                 const DispatchExecutorOptions& options);
+                                 Transport& transport, std::size_t device_count, Graph graph,
+                                 Interop interop, const DispatchExecutorOptions& options);
 
                 /** @brief Calls stop(). */
                 ~DispatchExecutor();
@@ -157,7 +155,7 @@ namespace SushiRuntime
                 [[nodiscard]] WorkerStatistics statistics() const noexcept;
 
             private:
-                /** @brief Holds the jobs of one run and the pins they keep. */
+                /** @brief Holds the jobs of one run. */
                 class Batch;
 
                 /** @brief Gathers and runs batches until stop(). */
@@ -168,37 +166,37 @@ namespace SushiRuntime
 
                 /**
                  * @brief Takes the next job for a batch.
-                 * @return None when the queue is empty, stop() began, or the next job reads a
-                 *         buffer the batch writes; that job then opens the next batch.
+                 * @return None when the queue is empty, stop() began, the batch is closed, or the
+                 *         next job reads a buffer the batch writes; it then opens the next batch.
                  */
                 [[nodiscard]] std::optional<DispatchJob> next_job(const Batch& batch);
 
                 /**
-                 * @brief Pins a job's buffers and adds it to the batch with its task, or fails
-                 *        the job.
-                 * @param job Moved from once it joins the batch.
+                 * @brief Pins a job's buffers and adds it to the batch with its task, or fails it.
+                 *
+                 * A job that does not fit into the cache beside the batch closes the batch and is
+                 * the first of the next one.
+                 * @param job Moved from once it joins the batch or goes back to the queue.
                  */
                 void prepare(DispatchJob& job, Batch& batch);
+
+                /**
+                 * @brief Makes a job the next one again, or ends it when stop() or a loss came
+                 *        first.
+                 */
+                void put_back(DispatchJob& job);
 
                 /** @brief Runs the recorded batch and settles each of its jobs. */
                 void run_batch(Batch& batch);
 
-                /** @brief Gets one input from the cache, pulling it from the master on a miss. */
-                [[nodiscard]] CacheStatus acquire_input(const DispatchJob& job,
-                                                        const BufferHandle& handle,
-                                                        BufferView& view);
-
-                /** @brief Logs that the cache has no room for a buffer of a task. */
-                void log_no_room(std::uint64_t task_id, const BufferHandle& handle,
-                                 const char* consequence) const;
-
                 /**
-                 * @brief Asks judge_job() about a job: its kernel, its device and the context.
-                 * @param kernel_known Whether the registry has the job's operation.
+                 * @brief Decides whether this worker can run a dispatch, and logs one it cannot.
+                 * @return What the task is reported as, or nothing when it can run.
                  */
-                [[nodiscard]] JobVerdict verdict_of(const DispatchJob& job, bool kernel_known);
+                [[nodiscard]] std::optional<Wire::TaskResultStatus>
+                refusal_of(const Wire::TaskDispatchMessage& dispatch) const;
 
-                /// @brief Guards jobs_, stopping_ and pulling_.
+                /// @brief Guards jobs_ and stopping_.
                 mutable std::mutex mutex_;
 
                 /// @brief Wakes the exec thread on a job and on stop().
@@ -207,16 +205,13 @@ namespace SushiRuntime
                 /// @brief The kernels this worker can run.
                 sushi_ptr<KernelRegistry> kernels_;
 
-                /// @brief Supplies and pins the buffers of each job.
-                WorkerBufferCache& cache_;
-
-                /// @brief Carries requests, output streams and results.
+                /// @brief Carries TASK_ACCEPTED.
                 Transport& transport_;
 
-                /// @brief The queue of each device, read to check a job's device.
-                Internal::Device::DeviceQueueSet& devices_;
+                /// @brief The devices a dispatch may name.
+                std::size_t device_count_;
 
-                /// @brief The queue bound and the pull timeout.
+                /// @brief The queue bound and whether parts can run.
                 DispatchExecutorOptions options_;
 
                 /// @brief The exec thread.
@@ -231,11 +226,11 @@ namespace SushiRuntime
                 /// @brief Jobs waiting for the exec thread, oldest first.
                 std::deque<DispatchJob> jobs_;
 
-                /// @brief The input the exec thread is pulling; discard_queued() aborts it.
-                std::optional<BufferHandle> pulling_;
-
                 /// @brief The tasks held, shared with every output stream.
                 std::shared_ptr<HeldTasks> held_;
+
+                /// @brief Pins the buffers of each job and pulls what is missing.
+                OperandPinner pinner_;
 
                 /// @brief Records each batch's tasks and runs them.
                 DispatchRecorder recorder_;

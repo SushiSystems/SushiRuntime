@@ -23,13 +23,15 @@
 
 /**
  * @file hmac_sha256.cpp
- * @brief Implements HmacSha256 and the helpers that compare and wipe secret bytes.
+ * @brief Implements HmacSha256 on Sha256.
  * @author Mustafa Garip
  */
 
 #include <SushiRuntime/link_security/hmac_sha256.hpp>
 
 #include <cstring>
+
+#include <SushiRuntime/link_security/secret_bytes.hpp>
 
 namespace SushiRuntime
 {
@@ -95,22 +97,6 @@ namespace SushiRuntime
             HmacSha256 authenticator(key);
             authenticator.update(message);
             return authenticator.finish();
-        }
-
-        bool equal_in_constant_time(const Sha256Digest& left, const Sha256Digest& right) noexcept
-        {
-            std::uint8_t difference = 0;
-            for (std::size_t index = 0; index < left.size(); ++index)
-                difference = static_cast<std::uint8_t>(difference | (left[index] ^ right[index]));
-
-            return difference == 0;
-        }
-
-        void wipe_bytes(std::uint8_t* bytes, std::size_t size) noexcept
-        {
-            volatile std::uint8_t* cursor = bytes;
-            for (std::size_t index = 0; index < size; ++index)
-                cursor[index] = 0;
         }
 
     } // namespace Distributed

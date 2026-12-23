@@ -42,7 +42,6 @@
 
 #include <SushiRuntime/dispatch_executor/dispatch_job.hpp>
 #include <SushiRuntime/dispatch_executor/held_tasks.hpp>
-#include <SushiRuntime/dispatch_executor/worker_buffer_cache.hpp>
 
 namespace SushiRuntime
 {
@@ -60,11 +59,9 @@ namespace SushiRuntime
             public:
                 /**
                  * @brief Builds a settler.
-                 * @param cache Outlives the settler and every stream it sent.
                  * @param held Shared with every output stream; not null.
                  */
-                DispatchSettler(WorkerBufferCache& cache, Transport& transport,
-                                std::shared_ptr<HeldTasks> held) noexcept;
+                DispatchSettler(Transport& transport, std::shared_ptr<HeldTasks> held) noexcept;
 
                 DispatchSettler(const DispatchSettler&) = delete;
                 DispatchSettler& operator=(const DispatchSettler&) = delete;
@@ -90,9 +87,6 @@ namespace SushiRuntime
             private:
                 /** @brief Counts one failed task under its status. */
                 void count_failure(Wire::TaskResultStatus status) noexcept;
-
-                /// @brief Takes the committed outputs and drops a failed task's partial ones.
-                WorkerBufferCache& cache_;
 
                 /// @brief Carries output streams and results.
                 Transport& transport_;

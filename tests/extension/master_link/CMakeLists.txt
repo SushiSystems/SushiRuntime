@@ -8,4 +8,5 @@ sushiruntime_add_module_tests(
     SOURCES
         compile_master_link_log_category.cpp
         test_link_tick.cpp
+        test_master_connection.cpp
         test_master_link.cpp)

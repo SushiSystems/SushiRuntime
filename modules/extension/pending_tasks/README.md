@@ -24,17 +24,21 @@ the node leaves through exactly one of `take()`, `take_for_worker()`, `take_over
 `complete_remote()` after a result, `resubmit()` otherwise. The entry carries the worker and the
 output handles as dispatched, so nothing reads the node's lists after dispatch.
 
-Before a resubmit the owner bumps the task's outputs in the shared buffers. `take()` has already made
-`expects_output()` false for the task, and a chunk that passed that check a moment earlier either
-wrote before the bump, and is overwritten by the local run, or meets the bumped version in
-`SharedBuffers::write()` and is refused. `resubmit_tasks()` is the one place this sequence lives.
+Before a resubmit the owner ends the task's transfers with `BufferExchange::forget_task()` and raises
+the version of the task's outputs in the shared buffers. `take()` has already made `expects_output()` false for
+the task. A chunk that passed that check a moment earlier is either being copied, and `forget_task()`
+waits for the copy, which the local run then overwrites, or finds no transfer and is refused. So
+nothing writes a buffer once its node may run again. `NodeReturn::resubmit()` of `offload_coordination`
+is the one place this sequence lives.
 
 ### A task that runs a part
 
 A task inserted with a `PartReturn` runs one part of a split node; the removal hands its owner the
-part's index and the `PartEnd` its end goes to, and the owner calls `PartEnd::complete()` or
-`PartEnd::rerun()` instead of the offload sink. `PartEnd` is this module's own port and names no
-engine type; `SinkPartEnd` in `offload_coordination` implements it over the scheduler's `PartSink`. All parts of one node write one version of each output,
+part's index and the `PartEnd` its end goes to, and the owner calls one of its three functions
+instead of the offload sink: `complete()` for a part whose outputs arrived whole, `rerun()` for one to
+run on this machine, `fail()` for one that ends the run with an error. `PartEnd` is this module's own
+port and names no engine type; `SinkPartEnd` in `offload_coordination` implements it over the
+scheduler's `PartSink`. All parts of one node write one version of each output,
 bumped once when the node completes, so a part's rerun bumps nothing. A part sent again gets a new
 task id under the same version: `expects_output()` then refuses every chunk of the abandoned task,
 because the fence names (task id, worker, handle, version) and the old id is gone. A whole node keeps
@@ -42,10 +46,11 @@ its rule: its outputs are bumped at dispatch and before a resubmit.
 
 ### A send that fails after insert
 
-`try_offload()` inserts before it sends. When `send()` returns anything but `Queued` it calls
-`take(task_id, worker)`. If that returns the task, the dispatcher lowers the worker's inflight
-count and returns false, and the pool runs the node. If it returns nothing, a reaper already took
-the node and will resubmit it, so `try_offload()` returns true.
+`TaskSender` inserts before it sends. When `Transport::send()` returns anything but `Queued` it calls
+`take(task_id, worker)`. If that returns the task, it ends the task's transfers and answers `Refused`:
+the dispatcher gives the worker's slot back and declines, and the pool runs the node. If it returns
+nothing, a reaper already took the node and will resubmit it, so the answer is `TakenBack` and
+`try_offload()` returns true.
 
 ### Lost results
 

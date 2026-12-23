@@ -46,12 +46,13 @@
 #include <gtest/gtest.h>
 #include <sycl/sycl.hpp>
 
+#include <SushiRuntime/core/result.hpp>
 #include <SushiRuntime/core/span.hpp>
 #include <SushiRuntime/core/sushi_ptr.hpp>
 #include <SushiRuntime/api/runtime/runtime.hpp>
+#include <SushiRuntime/api/runtime/runtime_config.hpp>
 #include <SushiRuntime/distributed/buffer_view.hpp>
 #include <SushiRuntime/distributed/kernel_registry.hpp>
-#include <SushiRuntime/distributed/shared_secret.hpp>
 #include <SushiRuntime/distributed/worker_agent.hpp>
 #include <SushiRuntime/handle/bound_operands.hpp>
 #include <SushiRuntime/machine/local_part_kernels.hpp>
@@ -61,8 +62,6 @@
 #include <SushiRuntime/transport/message_type.hpp>
 #include <SushiRuntime/transport/recording_transport_events.hpp>
 #include <SushiRuntime/transport/transport.hpp>
-#include <SushiRuntime/link_security/handshake.hpp>
-#include <SushiRuntime/link_security/sha256.hpp>
 #include <SushiRuntime/wire/wire_frame.hpp>
 #include <SushiRuntime/wire/wire_messages.hpp>
 
@@ -273,19 +272,25 @@ namespace
     class AgentRig final
     {
         public:
-            /** @brief Builds the rig; the agent is built by start(). */
-            AgentRig()
+            /**
+             * @brief Builds the rig on a runtime over every device; the agent is built by start().
+             */
+            AgentRig() : AgentRig(Runtime::create().value())
+            {
+
+            }
+
+            /**
+             * @brief Builds the rig on a runtime the kernels run on; the agent is built by start().
+             */
+            explicit AgentRig(Runtime runtime)
                 : worker(InProcessTransport::make_worker(master.fabric())),
-                  kernels(make_sushi<KernelRegistry>())
+                  kernels(make_sushi<KernelRegistry>()), runtime_(std::move(runtime))
             {
                 options.name = "worker-a";
                 options.max_jobs = 16;
                 options.cache_bytes = 1024 * 1024;
                 options.heartbeat_interval = std::chrono::milliseconds(60000);
-                const std::vector<std::uint8_t> secret = secret_of(K_SECRET_BYTE);
-                options.secret =
-                    SharedSecret::from_bytes(span<const std::uint8_t>(secret.data(), secret.size()))
-                        .value();
             }
 
             /** @brief Stops the agent, which stops its endpoint. */
@@ -322,7 +327,7 @@ namespace
             }
 
             /**
-             * @brief Runs a whole handshake on a new connection.
+             * @brief Answers the REGISTER of a new connection with WELCOME.
              * @param peer The master's name for the connection.
              */
             void register_master(PeerID peer, std::uint64_t session_id,
@@ -330,21 +335,14 @@ namespace
                                  std::uint32_t chunk_bytes = 4096)
             {
                 master.connect(peer);
-                // A worker reconnects on its own, so its HELLO may come before this call.
+                // A worker reconnects on its own, so its REGISTER may come before this call.
                 ASSERT_TRUE(eventually([&]
                                        {
-                                           return !frames_on(peer, MessageType::Hello).empty();
-                                       }));
-                const Wire::HelloMessage hello =
-                    decode<Wire::HelloMessage>(frames_on(peer, MessageType::Hello).back());
-                master.deliver(peer, challenge_of(secret_of(K_SECRET_BYTE), session_id,
-                                                  nonce_in(hello)));
-                ASSERT_TRUE(eventually([&]
-                                       {
-                                           return !frames_on(peer, MessageType::Proof).empty();
+                                           return !frames_on(peer, MessageType::Register).empty();
                                        }));
                 const std::uint64_t registrations = agent_->statistics().registrations;
-                master.deliver(peer, welcome_of(peer, liveness_timeout_ms, chunk_bytes));
+                master.deliver(peer,
+                               welcome_of(peer, session_id, liveness_timeout_ms, chunk_bytes));
                 ASSERT_TRUE(eventually([&]
                                        {
                                            return agent_->statistics().registrations >
@@ -377,6 +375,21 @@ namespace
                 return decode<Wire::TaskResultMessage>(frames[index]);
             }
 
+            /**
+             * @brief Returns the bytes of the output chunks a task sent, in the order they came.
+             */
+            [[nodiscard]] std::vector<std::byte> output_of(std::uint64_t task_id) const
+            {
+                std::vector<std::byte> bytes;
+                for (const RecordedFrame& frame : master.frames_of(MessageType::BufferChunk))
+                {
+                    const Wire::BufferChunkMessage chunk = decode<Wire::BufferChunkMessage>(frame);
+                    if (chunk.task_id == task_id)
+                        bytes.insert(bytes.end(), chunk.data.begin(), chunk.data.end());
+                }
+                return bytes;
+            }
+
             /** @brief Dispatches a task and waits for the result number @p results. */
             void run(PeerID peer, const Wire::TaskDispatchMessage& dispatch, std::size_t results)
             {
@@ -390,17 +403,22 @@ namespace
                 return runtime_.topology().devices.size();
             }
 
+            /** @brief Returns the context of device 0. */
+            [[nodiscard]] sycl::context first_context() const
+            {
+                return runtime_.advanced().queue(DeviceIndex{0}).get_context();
+            }
+
             /**
              * @brief Returns the first device after device 0 whose context is, or is not, device
-             *        0's, where the worker's buffers live.
+             *        0's.
              * @param shared True for a device in device 0's context, false for one outside it.
              */
             [[nodiscard]] std::optional<std::uint32_t> other_device(bool shared) const
             {
                 const AdvancedControls advanced = runtime_.advanced();
-                const sycl::context cache_context = advanced.queue(DeviceIndex{0}).get_context();
                 for (std::size_t device = 1; device < advanced.device_count(); ++device)
-                    if ((advanced.queue(DeviceIndex{device}).get_context() == cache_context) ==
+                    if ((advanced.queue(DeviceIndex{device}).get_context() == first_context()) ==
                         shared)
                         return static_cast<std::uint32_t>(device);
                 return std::nullopt;
@@ -420,7 +438,7 @@ namespace
 
         private:
             /// @brief The runtime the kernels run on.
-            Runtime runtime_ = Runtime::create().value();
+            Runtime runtime_;
 
             /// @brief The agent under test; built by start().
             std::optional<WorkerAgent> agent_;
@@ -434,18 +452,15 @@ TEST(Medium_DispatchExecutorTest, KernelSeesBufferSizes)
     std::atomic<std::size_t> output_size{0};
     AgentRig rig;
     const OperationID op(13);
-    rig.kernels->register_kernel(
-        op, KernelRegistry::Kernel(
-                [&input_size, &output_size](sycl::queue&, span<const BufferView> inputs,
-                                            span<const BufferView> outputs,
-                                            const NodeOptions&)
-                {
-                    input_size = inputs[0].size_bytes;
-                    output_size = outputs[0].size_bytes;
-                    std::memset(outputs[0].data, 0, outputs[0].size_bytes);
-                    std::memcpy(outputs[0].data, inputs[0].data, inputs[0].size_bytes);
-                    return sycl::event{};
-                }));
+    rig.kernels->register_host_kernel(
+        op, [&input_size, &output_size](span<const BufferView> inputs,
+                                        span<const BufferView> outputs, const NodeOptions&)
+        {
+            input_size = inputs[0].size_bytes;
+            output_size = outputs[0].size_bytes;
+            std::memset(outputs[0].data, 0, outputs[0].size_bytes);
+            std::memcpy(outputs[0].data, inputs[0].data, inputs[0].size_bytes);
+        });
     rig.start();
     rig.register_master(K_MASTER, 7, 0, 8);
 
@@ -482,9 +497,8 @@ TEST(Medium_DispatchExecutorTest, KernelSeesBufferSizes)
 TEST(Medium_DispatchExecutorTest, DispatchRunsOnTheDeviceItNames)
 {
     AgentRig rig;
-    const std::optional<std::uint32_t> second_device = rig.other_device(true);
-    if (!second_device)
-        GTEST_SKIP() << "No second device shares device 0's context.";
+    if (rig.device_count() < 2)
+        GTEST_SKIP() << "The worker has one device.";
 
     std::mutex mutex;
     std::vector<sycl::device> ran_on;
@@ -494,10 +508,9 @@ TEST(Medium_DispatchExecutorTest, DispatchRunsOnTheDeviceItNames)
                 [&mutex, &ran_on](sycl::queue& queue, span<const BufferView>,
                                   span<const BufferView> outputs, const NodeOptions&)
                 {
-                    std::memset(outputs[0].data, 0, outputs[0].size_bytes);
                     const std::lock_guard<std::mutex> lock(mutex);
                     ran_on.push_back(queue.get_device());
-                    return sycl::event{};
+                    return queue.memset(outputs[0].data, 0, outputs[0].size_bytes);
                 }));
     rig.start();
     rig.register_master(K_MASTER, 7);
@@ -506,7 +519,7 @@ TEST(Medium_DispatchExecutorTest, DispatchRunsOnTheDeviceItNames)
     first.device_index = 0;
     rig.run(K_MASTER, first, 1);
     Wire::TaskDispatchMessage second = dispatch_of(2, op, {}, {handle_of(2, 1, 16)});
-    second.device_index = *second_device;
+    second.device_index = 1;
     rig.run(K_MASTER, second, 2);
 
     EXPECT_EQ(rig.result(0).status, Wire::TaskResultStatus::Succeeded);
@@ -516,25 +529,111 @@ TEST(Medium_DispatchExecutorTest, DispatchRunsOnTheDeviceItNames)
     EXPECT_NE(ran_on[0], ran_on[1]);
 }
 
-/** @brief Tests that a dispatch naming a device outside device 0's context fails the task. */
-TEST(Medium_DispatchExecutorTest, DispatchOnADeviceOutsideTheCacheContextFailsTheTask)
+/** @brief Tests that a buffer one device wrote is read by a task on a device of another context. */
+TEST(Medium_DispatchExecutorTest, ADeviceOutsideTheFirstOnesContextReadsWhatItWrote)
 {
-    std::atomic<int> calls{0};
     AgentRig rig;
     const std::optional<std::uint32_t> outside = rig.other_device(false);
     if (!outside)
         GTEST_SKIP() << "No device lies outside device 0's context.";
-    const OperationID op(20);
-    rig.kernels->register_kernel(op, counting_kernel(calls));
+    const OperationID fill(20);
+    const OperationID copy(27);
+    rig.kernels->register_kernel(
+        fill, [](sycl::queue& queue, span<const BufferView>, span<const BufferView> outputs,
+                 const NodeOptions&)
+        {
+            return queue.memset(outputs[0].data, 0x2A, outputs[0].size_bytes);
+        });
+    rig.kernels->register_kernel(
+        copy, [](sycl::queue& queue, span<const BufferView> inputs,
+                 span<const BufferView> outputs, const NodeOptions&)
+        {
+            return queue.memcpy(outputs[0].data, inputs[0].data, outputs[0].size_bytes);
+        });
     rig.start();
     rig.register_master(K_MASTER, 7);
 
-    Wire::TaskDispatchMessage dispatch = dispatch_of(1, op, {}, {handle_of(1, 1, 16)});
-    dispatch.device_index = *outside;
-    rig.run(K_MASTER, dispatch, 1);
-    EXPECT_EQ(rig.result(0).status, Wire::TaskResultStatus::KernelFailed);
-    EXPECT_EQ(calls.load(), 0);
-    EXPECT_EQ(rig.master.count(MessageType::BufferChunk), 0u);
+    rig.run(K_MASTER, dispatch_of(1, fill, {}, {handle_of(1, 1, 16)}), 1);
+    Wire::TaskDispatchMessage second =
+        dispatch_of(2, copy, {handle_of(1, 1, 16)}, {handle_of(2, 1, 16)});
+    second.device_index = *outside;
+    rig.run(K_MASTER, second, 2);
+
+    ASSERT_EQ(rig.result(1).status, Wire::TaskResultStatus::Succeeded);
+    EXPECT_EQ(rig.master.count(MessageType::BufferRequest), 0u) << "the worker held the buffer";
+    EXPECT_EQ(rig.output_of(2), std::vector<std::byte>(16, std::byte{0x2A}));
+}
+
+/**
+ * @brief Tests that a pull, a queue kernel and the reply leave device memory untouched by the host.
+ *
+ * The runtime keeps Device memory on guarded pages, so a host access outside the run that holds the
+ * kernel ends the process.
+ */
+TEST(Medium_DispatchExecutorTest, Regression_NoThreadOfAWorkerTouchesDeviceMemoryOnTheHost)
+{
+    RuntimeConfig config;
+    config.devices.include_gpu = false;
+    config.devices.include_accelerator = false;
+    config.guard_device_memory = true;
+    Result<Runtime> guarded = Runtime::create(config);
+    if (!guarded.has_value())
+        GTEST_SKIP() << "No SYCL CPU device: " << guarded.error().message;
+    AgentRig rig(std::move(guarded.value()));
+    const OperationID op(28);
+    rig.kernels->register_kernel(
+        op, [](sycl::queue& queue, span<const BufferView> inputs, span<const BufferView> outputs,
+               const NodeOptions&)
+        {
+            return queue.memcpy(outputs[0].data, inputs[0].data, outputs[0].size_bytes);
+        });
+    rig.start();
+    rig.register_master(K_MASTER, 7, 0, 8);
+    const BufferHandle input = handle_of(3, 5, 12);
+    const std::vector<std::byte> bytes = counting_bytes(12, 1);
+
+    rig.master.deliver(K_MASTER, dispatch_of(1, op, {input}, {handle_of(4, 1, 12)}));
+    ASSERT_TRUE(rig.master.wait_for(MessageType::BufferRequest, 1));
+    rig.master.deliver(K_MASTER, pull_chunk(input, 0, 8, bytes));
+    rig.master.deliver(K_MASTER, pull_chunk(input, 8, 4, bytes), Wire::K_FRAME_FLAG_LAST_CHUNK);
+
+    ASSERT_TRUE(rig.master.wait_for(MessageType::TaskResult, 1));
+    ASSERT_EQ(rig.result(0).status, Wire::TaskResultStatus::Succeeded);
+    EXPECT_EQ(rig.output_of(1), bytes);
+}
+
+/**
+ * @brief Tests that a queue kernel is handed device memory and a host kernel pinned host memory.
+ */
+TEST(Medium_DispatchExecutorTest, AKernelIsHandedTheMemoryOfItsKind)
+{
+    AgentRig rig;
+    const sycl::context context = rig.first_context();
+    std::atomic<sycl::usm::alloc> on_queue{sycl::usm::alloc::unknown};
+    std::atomic<sycl::usm::alloc> on_host{sycl::usm::alloc::unknown};
+    const OperationID queue_op(29);
+    const OperationID host_op(30);
+    rig.kernels->register_kernel(
+        queue_op, [&](sycl::queue& queue, span<const BufferView>, span<const BufferView> outputs,
+                      const NodeOptions&)
+        {
+            on_queue = sycl::get_pointer_type(outputs[0].data, context);
+            return queue.memset(outputs[0].data, 0, outputs[0].size_bytes);
+        });
+    rig.kernels->register_host_kernel(
+        host_op, [&](span<const BufferView>, span<const BufferView> outputs, const NodeOptions&)
+        {
+            on_host = sycl::get_pointer_type(outputs[0].data, context);
+            std::memset(outputs[0].data, 0, outputs[0].size_bytes);
+        });
+    rig.start();
+    rig.register_master(K_MASTER, 7);
+
+    rig.run(K_MASTER, dispatch_of(1, queue_op, {}, {handle_of(1, 1, 16)}), 1);
+    rig.run(K_MASTER, dispatch_of(2, host_op, {}, {handle_of(2, 1, 16)}), 2);
+
+    EXPECT_EQ(on_queue.load(), sycl::usm::alloc::device);
+    EXPECT_EQ(on_host.load(), sycl::usm::alloc::host);
 }
 
 namespace
@@ -579,8 +678,7 @@ TEST(Medium_DispatchExecutorTest, DispatchesOverDisjointBuffersAreInFlightTogeth
                     }
                     rendezvous.meet(
                         2, std::chrono::duration_cast<std::chrono::milliseconds>(K_WAIT));
-                    std::memset(outputs[0].data, 0, outputs[0].size_bytes);
-                    return sycl::event{};
+                    return queue.memset(outputs[0].data, 0, outputs[0].size_bytes);
                 }));
     rig.start();
     rig.register_master(K_MASTER, 7);
@@ -654,13 +752,40 @@ namespace
     /** @brief Returns a part kernel that writes tripled(index) into operand 0 over the part's range. */
     LocalPartKernels::Kernel tripling_part_kernel()
     {
-        return [](const SplitPart& part, span<const std::uint64_t>, sycl::queue&, span<const sycl::event>,
-                  BoundOperands operands)
+        return [](const SplitPart& part, span<const std::uint64_t>, sycl::queue& queue,
+                  span<const sycl::event> dependencies, BoundOperands operands)
         {
             std::uint32_t* const output = static_cast<std::uint32_t*>(operands.untyped(0));
-            for (std::uint64_t index = part.begin; index < part.end; ++index)
-                output[index] = tripled(index);
-            return sycl::event();
+            const std::uint64_t first = part.begin;
+            const std::vector<sycl::event> after(dependencies.begin(), dependencies.end());
+            return queue.submit([&](sycl::handler& handler)
+            {
+                handler.depends_on(after);
+                handler.parallel_for(sycl::range<1>(part.end - part.begin), [=](sycl::id<1> unit)
+                {
+                    output[first + unit[0]] = tripled(first + unit[0]);
+                });
+            });
+        };
+    }
+
+    /**
+     * @brief Returns a part kernel that adds one to each word of operand 0 over the part's range.
+     */
+    LocalPartKernels::Kernel incrementing_part_kernel()
+    {
+        return [](const SplitPart& part, span<const std::uint64_t>, sycl::queue& queue,
+                  span<const sycl::event> dependencies, BoundOperands operands)
+        {
+            std::uint32_t* const words = static_cast<std::uint32_t*>(operands.untyped(0));
+            const std::uint64_t first = part.begin;
+            const std::vector<sycl::event> after(dependencies.begin(), dependencies.end());
+            return queue.submit([&](sycl::handler& handler)
+            {
+                handler.depends_on(after);
+                handler.parallel_for(sycl::range<1>(part.end - part.begin),
+                                     [=](sycl::id<1> unit) { words[first + unit[0]] += 1; });
+            });
         };
     }
 
@@ -689,6 +814,20 @@ namespace
                             chunk.data.size());
         }
         return words;
+    }
+
+    /**
+     * @brief Runs @p part, whose one input the worker pulls, and answers the pull with @p bytes.
+     * @param pulls The pulls and results the worker has sent once this part has ended.
+     */
+    void run_pulling_part(AgentRig& rig, const Wire::TaskDispatchMessage& part, std::size_t pulls,
+                          const std::vector<std::byte>& bytes)
+    {
+        rig.master.deliver(K_MASTER, part);
+        ASSERT_TRUE(rig.master.wait_for(MessageType::BufferRequest, pulls));
+        rig.master.deliver(K_MASTER, pull_chunk(part.inputs.front(), 0, bytes.size(), bytes),
+                           Wire::K_FRAME_FLAG_LAST_CHUNK);
+        ASSERT_TRUE(rig.master.wait_for(MessageType::TaskResult, pulls));
     }
 } // namespace
 
@@ -749,6 +888,33 @@ TEST(Medium_DispatchExecutorTest, APartSendsOnlyTheBytesOfItsRuns)
     const std::vector<std::uint32_t> words = output_words_of(rig, 1);
     EXPECT_EQ(words[2], tripled(2));
     EXPECT_EQ(words[4], tripled(4));
+}
+
+/**
+ * @brief Tests that a part that updates an operand starts from the master's words each time it is
+ *        sent.
+ */
+TEST(Medium_DispatchExecutorTest,
+     Regression_APartThatUpdatesAnOperandNeverStartsFromAnEarlierPartsWords)
+{
+    AgentRig rig;
+    const OperationID op(31);
+    rig.kernels->register_part_kernel(op, incrementing_part_kernel());
+    rig.start();
+    rig.register_master(K_MASTER, 7);
+    Wire::TaskDispatchMessage part = part_dispatch_of(1, op, 36, 2, 5);
+    part.inputs = {part.outputs.front()};
+    const std::vector<std::byte> bytes = counting_bytes(K_PART_EXTENT * sizeof(std::uint32_t), 1);
+    std::vector<std::uint32_t> old(K_PART_EXTENT);
+    std::memcpy(old.data(), bytes.data(), bytes.size());
+
+    run_pulling_part(rig, part, 1, bytes);
+    part.task_id = 2;
+    run_pulling_part(rig, part, 2, bytes);
+
+    const std::vector<std::uint32_t> expected = {0, 0, old[2] + 1, old[3] + 1, old[4] + 1, 0, 0, 0};
+    EXPECT_EQ(output_words_of(rig, 1), expected);
+    EXPECT_EQ(output_words_of(rig, 2), expected);
 }
 
 /** @brief Tests that a part of an operation the worker has no part kernel for reaches the master as PartUnsupported. */

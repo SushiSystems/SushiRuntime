@@ -3,16 +3,56 @@
 ## Unreleased
 
 - 2026-12-23 — cli: Raised sushicore to 0.27.1 with the other repositories of the stack (`cli/pyproject.toml`).
+- 2026-12-23 — distributed: Sealed every frame after the handshake with ChaCha20-Poly1305 under a key of its connection and direction; one changed, dropped or repeated on its way ends the connection (B-18, `frame_decoder.hpp`).
+- 2026-12-23 — distributed: Capped the connections that have proved nothing at `max_unproved_peers`, apart from `max_peers`, and ran their handshakes on the accept thread (B-19, `unproved_links.hpp`).
+- 2026-12-23 — wire: Broke the wire protocol with version 7: `REGISTER` carries a worker's facts and `HELLO` only a public key, so an older worker or master is refused (`wire_frame.hpp`, `handshake_messages.hpp`).
+- 2026-12-23 — distributed: Broke the start of a worker without a secret for a master on another machine; it exits with code 1, as a master's `attach()` refuses the same (`tcp_transport.hpp`, `worker_main.hpp`).
+- 2026-12-23 — distributed: Broke the place of the cluster's secret, which moved from `ClusterOptions` and `WorkerAgentOptions` into the options of the TCP transport; those are now moved, not copied (`tcp_transport.hpp`).
+- 2026-12-23 — distributed: Broke `ClusterOptions::handshake_timeout`, now `registration_timeout`; the transport's own `handshake_timeout` bounds the proof (`cluster.hpp`, `tcp_transport.hpp`).
+- 2026-12-23 — link_security: Added an X25519 key exchange to the handshake, so a secret that leaks later opens no recorded traffic (`x25519.hpp`, `handshake_key.hpp`).
+- 2026-12-23 — transport: Added `TransportLifecycle`, the one start and the one stop both transports share (`transport_lifecycle.hpp`).
+- 2026-12-23 — transport: Removed `exposure()` from `Transport`; `on_peer_refused()` reports a connection that never became a peer (`transport.hpp`).
+- 2026-12-23 — link_security: Added HKDF-SHA256, ChaCha20-Poly1305, the state machine of each side of a handshake and the form of a sealed frame (`master_handshake.hpp`, `worker_handshake.hpp`, `frame_encoder.hpp`, `frame_decoder.hpp`).
+- 2026-12-23 — master_link: Ended a worker that has had a session after 60 s of nothing but refusals; one forged refusal ended it before (`connect_schedule.hpp`).
+- 2026-12-23 — offload_coordination: Logged one line in 10 s for each cause of a refused connection, with the number it leaves out (`refused_connections.hpp`).
+- 2026-12-23 — distributed: Fixed the exit code of a worker whose option the transport refuses, 1 in place of 70, and logged a failed start once (`worker_session.cpp`).
+- 2026-12-23 — network_socket: Removed `host_name()`, which `topology` has too, and `resolve_addresses()`, which nothing called (`socket.hpp`, `host_identity.hpp`).
+- 2026-12-23 — network_socket: Split `socket.hpp` by type and wrote once what Winsock and the POSIX sockets share (`listener.hpp`, `socket_result.hpp`, `socket_option.hpp`, `socket_platform.hpp`).
 - 2026-12-23 — cli: Raised sushicore to 0.27.0 with the other repositories of the stack (`cli/pyproject.toml`).
+- 2026-12-23 — worker_types: Broke queue kernels that read a view on the calling thread: a worker hands them device memory, and host kernels pinned memory (`buffer_view.hpp`, `KernelRegistry::register_host_kernel()`).
+- 2026-12-23 — distributed: Accepted device buffers in `Cluster::share()`, which refuses only `Residency::Planned` (`cluster.hpp`).
 - 2026-12-23 — transfer: Fixed an access violation in copies between devices of two SYCL contexts, such as a CPU and a GPU (B-222, B-238, `host_staged_path.cpp`, `submit_host_join()`).
+- 2026-12-23 — distributed: Refused a host runtime in `Cluster::attach()` with `Unsupported`; the process stopped before (`cluster.cpp`, `RuntimeContext::runs_offload()`).
 - 2026-12-23 — memory: Added the `HostAccess` port and its USM adapter, which copies shared and device memory on the device that owns it (`host_access.hpp`, `usm_host_access.hpp`).
+- 2026-12-23 — dispatch_executor: Kept a worker's buffers per memory space under one budget and asked for all inputs of a job at once (`cache_budget.hpp`, `cache_lease.hpp`, `operand_pinner.hpp`).
+- 2026-12-23 — dispatch_executor: Counted a pull's idle timeout from the last pull opened or chunk taken, on the worker's `Clock` (`worker_buffer_cache.hpp`).
+- 2026-12-23 — design: Measured what sealing costs: one core seals 962 MiB/s, and 256 MiB crosses loopback and back at 550 to 590 MiB/s, against 2040 to 2360 unsealed (`LINK_SECURITY.md`).
 - 2026-12-23 — scheduler: Ended the pause of an idle worker when a task comes back from another machine; on Windows the pause lasted up to 15.6 ms (`idle_pause.hpp`, `TaskScheduler::submit()`).
 - 2026-12-23 — scheduler: Fixed a `RunBatch` on a cluster, which began its next step or returned while a node of the step was out at a worker (`quiescence_latch.hpp`, `TaskScheduler::close_run()`).
 - 2026-12-23 — execution: Fixed a `RunBatch` started right after another run, which could run its plans out of list order (`scheduler_execution_engine.cpp`, `host_execution_engine.cpp`).
+- 2026-12-23 — link_security: Added a benchmark of the sealed frames and of the handshake (`benchmark_link_security.cpp`).
+- 2026-12-23 — buffer_exchange: Joined the chunks of a transfer into device copies of 4 MiB, out of at most 256 MiB of host memory (`copy_block_limits.hpp`, `pulled_bytes.cpp`, `block_output.cpp`).
+- 2026-12-23 — buffer_exchange: Moved bytes only for a task in flight, through the instance on its node's device, and dropped the chunks of a task taken back (`buffer_exchange.hpp`, `task_transfers.hpp`).
+- 2026-12-23 — buffer_exchange: Held what a task writes into a buffer it also reads in host memory until the task ends, so a task taken back runs again on its old input (`output_route.cpp`).
+- 2026-12-23 — buffer_exchange: Copied for a task in flight at whatever version the buffer has reached, so a node that writes another window of it aborts no pull (`shared_buffers.hpp`).
+- 2026-12-23 — offload_coordination: Fixed remote parts that update an operand, which started from unset memory; the part names it among its inputs as well (`worker_part_runner.cpp`).
+- 2026-12-23 — offload_coordination: Ended the run with `DeviceLost` when a device refuses part of an updated buffer's last copy; the task ran again on mixed bytes before (`result_settler.cpp`, `PartSink::fail_part()`).
+- 2026-12-23 — offload_coordination: Kept on the master a node that writes a window of a buffer and one whose step set its window; a worker computed and returned the whole (`offload_marker.cpp`, `offload_dispatcher.cpp`).
+- 2026-12-23 — offload_coordination: Counted a part against its worker's job limit and offered the held nodes again for every slot given back (`device_pick.hpp`, `node_return.hpp`).
+- 2026-12-23 — offload_coordination: Split the dispatcher and the coordinator into one unit per job (`offload_marker.hpp`, `node_sender.hpp`, `node_return.hpp`, `result_settler.hpp`, `peer_departure.hpp`).
+- 2026-12-23 — offload_coordination: Split the registration and the three ways to pick a worker from the directory (`worker_admission.hpp`, `worker_chooser.hpp`).
+- 2026-12-23 — offload_coordination: Kept a worker's facts with its connection, so two live workers of one name keep their own (`worker_directory.hpp`).
+- 2026-12-23 — offload_coordination: Moved the log lines on registration, loss, results and pulls here from `distributed`; a close reads `closed by this side` or `closed by the peer` (`departure_words.hpp`).
+- 2026-12-23 — master_link: Split the open connection from the link, and gave both sides one type for what a worker says of itself (`master_connection.hpp`, `worker_registration.hpp`).
+- 2026-12-23 — distributed: Split the TCP transport into its lifecycle, an acceptor, a connector and a peer table (`tcp_acceptor.hpp`, `tcp_connector.hpp`, `peer_table.hpp`).
+- 2026-12-23 — in_process_transport: Moved the fabric and its faults to a header of their own, which `in_process_transport.hpp` includes, and logged a WARN when held frames are dropped (`in_process_fabric.hpp`).
+- 2026-12-23 — frame_transport: Added the wait between connection attempts, the guard around events and one log line for refused control frames, for both transports (`connect_schedule.hpp`, `guarded_events.hpp`, `control_frame.hpp`).
+- 2026-12-23 — wire: Added a router that hands each handler its message decoded (`frame_router.hpp`).
 - 2026-12-23 — core: Added `steady_time()`, a `Clock` reading as a point of the steady clock (`clock.hpp`).
 - 2026-12-23 — partition_session: Stopped cutting a node that a placement rule matched, and a late-bound node, whose window a part ignored (`graph_partition_problem.cpp`).
 - 2026-12-23 — task: Placed a node on the device its anchor buffer was made on; the lowest device with a copy moved it after its first run (`handle_location.hpp`).
 - 2026-12-23 — scheduler: Cleared the dispatch attempts of a node that an aborting run skips (`offload_gate.hpp`).
+- 2026-12-23 — design: Added LAYERED_EXECUTION phases 27 to 33 and pages on the distributed layer's memory and its link's security (`DISTRIBUTED_MEMORY.md`, `LINK_SECURITY.md`, `RELEASE_AT_SUBMIT.md`).
 - 2026-12-23 — cli: Raised sushicore to 0.26.0 with the other repositories of the stack (`cli/pyproject.toml`).
 - 2026-12-22 — cli: Listed `backlog`, `design` and `map` under a Records panel on the help screen (`cli/sushiruntime/cli.py`).
 - 2026-12-22 — execution: Let a replay record a device-sized launch and a late-count resolver no host provider feeds, so a SushiBLAS reduce, scan or counting sort no longer keeps its graph on the chain (`chain_replay.cpp`).

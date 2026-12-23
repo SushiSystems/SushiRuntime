@@ -29,27 +29,30 @@
  */
 
 #include <algorithm>
-#include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <memory>
 #include <random>
 #include <string>
 #include <vector>
 
 #include <gtest/gtest.h>
 
+#include <SushiRuntime/core/operation_id.hpp>
 #include <SushiRuntime/core/span.hpp>
-#include <SushiRuntime/core/sushi_ptr.hpp>
+#include <SushiRuntime/handle/device_key.hpp>
+#include <SushiRuntime/machine/device_facts.hpp>
 #include <SushiRuntime/machine/device_kind.hpp>
+#include <SushiRuntime/machine/node_label.hpp>
 #include <SushiRuntime/machine/operating_system.hpp>
 #include <SushiRuntime/task/task_types.hpp>
 #include <SushiRuntime/transport/buffer_handle.hpp>
 #include <SushiRuntime/transport/transport.hpp>
 #include <SushiRuntime/transport/message_type.hpp>
+#include <SushiRuntime/wire/handshake_messages.hpp>
 #include <SushiRuntime/wire/wire_codec.hpp>
 #include <SushiRuntime/wire/wire_frame.hpp>
 #include <SushiRuntime/wire/wire_messages.hpp>
+#include <SushiRuntime/wire/worker_registration.hpp>
 
 #include "support/made_up_handle.hpp"
 
@@ -171,29 +174,27 @@ namespace
         return sample;
     }
 
-    /** @brief Returns one well-formed payload for each of the sixteen messages. */
+    /** @brief Returns one well-formed payload for each of the seventeen messages. */
     std::vector<Sample> every_sample()
     {
         std::mt19937_64 random(K_SEED);
         const Bytes chunk_data(48, std::byte{0x5A});
 
-        HelloMessage hello;
-        hello.build_id = "build-1";
-        hello.node_name = "worker-a";
-        hello.operating_system = OperatingSystem::Linux;
-        hello.devices = {HelloDevice{DeviceKind::GPU, "gpu0", 1u << 30, DeviceKey{}, {}},
-                         HelloDevice{DeviceKind::CPU, "cpu0", 1u << 20, DeviceKey{}, {}}};
-        hello.labels = {HelloLabel{"role", "trainer"}, HelloLabel{"rack", "r4"}};
-
-        ProofMessage proof;
-        proof.ops = {OperationID(7), OperationID(8), OperationID(9)};
-        proof.max_jobs = 16;
-        proof.cache_budget = 1u << 20;
+        WorkerRegistration registration;
+        registration.build_id = "build-1";
+        registration.facts.name = "worker-a";
+        registration.facts.operating_system = OperatingSystem::Linux;
+        registration.facts.devices = {DeviceFacts{DeviceKind::GPU, "gpu0", 1u << 30, DeviceKey{}},
+                                      DeviceFacts{DeviceKind::CPU, "cpu0", 1u << 20, DeviceKey{}}};
+        registration.facts.labels = {NodeLabel{"role", "trainer"}, NodeLabel{"rack", "r4"}};
+        registration.operations = {OperationID(7), OperationID(8), OperationID(9)};
+        registration.max_jobs = 16;
+        registration.cache_budget = 1u << 20;
 
         RejectMessage reject;
-        reject.reason = RejectReason::Authentication;
+        reject.reason = RejectReason::Busy;
         reject.sender_version = K_PROTOCOL_VERSION;
-        reject.text = "the proof does not match";
+        reject.text = "the master takes no more peers";
 
         GoodbyeMessage goodbye;
         goodbye.text = "worker stopping";
@@ -209,9 +210,10 @@ namespace
         chunk.data = view_of(chunk_data);
 
         std::vector<Sample> samples;
-        samples.push_back(sample_of(hello));
+        samples.push_back(sample_of(HelloMessage()));
         samples.push_back(sample_of(ChallengeMessage()));
-        samples.push_back(sample_of(proof));
+        samples.push_back(sample_of(ProofMessage()));
+        samples.push_back(sample_of(registration));
         samples.push_back(sample_of(WelcomeMessage()));
         samples.push_back(sample_of(reject));
         samples.push_back(sample_of(goodbye));

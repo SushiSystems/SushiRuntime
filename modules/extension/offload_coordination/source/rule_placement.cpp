@@ -32,7 +32,9 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdint>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <utility>
 
@@ -42,6 +44,7 @@
 #include <SushiRuntime/task/node.hpp>
 
 #include <SushiRuntime/offload_coordination/offload_coordination_log_category.hpp>
+#include <SushiRuntime/offload_coordination/target_pick.hpp>
 
 namespace SushiRuntime
 {
@@ -75,6 +78,14 @@ namespace SushiRuntime
                         return "a buffer it touches is not shared";
                     case UnreachableCause::WrittenTwice:
                         return "two of its writes name one shared buffer";
+                    case UnreachableCause::WrittenInPart:
+                        return "it writes only some bytes of a shared buffer, and a worker sends "
+                               "whole buffers back";
+                    case UnreachableCause::LateWindow:
+                        return "this step set it a window of its own, which a dispatch does not "
+                               "carry";
+                    case UnreachableCause::Split:
+                        return "the plan cut it into parts, which are placed one by one";
                     case UnreachableCause::OutOfAttempts:
                         break;
                 }
@@ -126,6 +137,22 @@ namespace SushiRuntime
             return device_on(rule.target, master_).has_value();
         }
 
+        const PlacementRule* RulePlacement::winning_rule(const Internal::Graph::Node& node,
+                                                         const PlacementRules* rules) noexcept
+        {
+            const std::optional<std::uint32_t> position = node.metadata.placement_rule;
+            if (rules == nullptr || !position.has_value() || *position >= rules->size())
+                return nullptr;
+            return &rules->rule(*position);
+        }
+
+        const PlacementRule* RulePlacement::remote_rule(const Internal::Graph::Node& node,
+                                                        const PlacementRules* rules) const noexcept
+        {
+            const PlacementRule* const rule = winning_rule(node, rules);
+            return rule != nullptr && !names_master(*rule) ? rule : nullptr;
+        }
+
         PlacementDecision RulePlacement::decide(const PlacementRule& rule, std::size_t position,
                                                 const Internal::Graph::Node& node,
                                                 std::chrono::steady_clock::time_point now)
@@ -133,7 +160,8 @@ namespace SushiRuntime
             if (names_master(rule))
                 return RunLocally{};
 
-            const TargetPick pick = directory_.pick_target(rule.target, node.metadata.op_id);
+            const TargetPick pick =
+                pick_by_target(directory_, rule.target, node.metadata.op_id);
             if (pick.status == TargetStatus::Picked)
                 return RunOnWorker{static_cast<int>(pick.worker.value), pick.device_index,
                                    rule.deadline};

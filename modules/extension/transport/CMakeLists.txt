@@ -7,4 +7,5 @@ sushiruntime_add_module(
     NAME transport TIER extension
     SOURCES
         endpoint.cpp
+        transport_lifecycle.cpp
     DEPENDS core handle)
