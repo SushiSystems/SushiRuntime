@@ -476,3 +476,5 @@ machine.
 | Test | What it proves |
 | --- | --- |
 | `TheKernelRunsLocally` | A run with no cluster calls the registered kernel with the task's views. |
+| `Medium_RegisteredHostKernel.Regression_TwoThatStayHereRunAtOnceWithTheSubmitFunnelOn` | With `submit_funnel` on and two worker threads, two host kernels are inside their bodies at the same time. |
+| `Small_RegisteredHostKernel.Regression_ItRunsOnARuntimeWithoutADevice` | `Runtime::create_host()` runs a registered host kernel, which needs no queue. |

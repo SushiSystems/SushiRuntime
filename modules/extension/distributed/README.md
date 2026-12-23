@@ -59,6 +59,12 @@ is the kernel registered for `options.operation`. A caller reaches the recorder 
 every recording member of `Recorder`. The node keeps its own copy of the kernel, the name, the
 parameters and the two view lists, and hands the kernel the options as the caller gave them.
 
+The registry decides what kind of node is recorded. A kernel of `register_kernel()` becomes a
+`Recorder::task()`, which is handed the queue of its device. A kernel of `register_host_kernel()`
+becomes a `Recorder::host()` node: it runs on a worker thread, several at once, needs no device in the
+runtime and takes no turn on the thread `RuntimeConfig::submit_funnel` adds per device. Both kinds
+leave for a worker under the same conditions.
+
 The lists are `TaskBuffer`s: a `BufferView` the kernel is handed and the `GlobalHandle` the node's
 region names. A buffer a `Cluster` shares must be named by the handle `Cluster::share()` took,
 since the offload dispatcher looks the node's regions up by handle. A null handle borrows the

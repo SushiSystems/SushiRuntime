@@ -365,8 +365,10 @@ The demo keeps the two equal by calling `add_element()` from both.
 
 `record_registered_task()` (`registered_task.hpp`) removes the second statement of the work: it
 takes a `KernelRegistry` and records a task that runs the registered kernel on this machine, or
-on a worker once a cluster is attached. It records through a `Recorder&`, so a graph calls it
-inside `extend()`; `tests/extension/distributed/test_distributed/test_offload.cpp` shows the call.
+on a worker once a cluster is attached. Here a kernel of `register_host_kernel()` runs on the
+runtime's worker threads, so the tasks that stay use every core. It records through a `Recorder&`,
+so a graph calls it inside `extend()`;
+`tests/extension/distributed/test_distributed/test_offload.cpp` shows the call.
 
 ## 7. Share buffers
 

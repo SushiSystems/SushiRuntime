@@ -88,14 +88,12 @@ namespace SushiRuntime
                 return views;
             }
 
-
             /**
              * @brief Keeps what a registered kernel is handed, with nothing borrowed from the
              *        caller of record_registered_task().
              */
-            struct RegisteredCall
+            struct RegisteredArguments
             {
-                KernelRegistry::Kernel kernel;         /**< The kernel, copied from the registry. */
                 std::string name;                      /**< The node's label. */
                 OperationID operation;                 /**< The operation the kernel serves. */
                 std::size_t width = 0;                 /**< The width the caller stated. */
@@ -103,8 +101,8 @@ namespace SushiRuntime
                 std::vector<BufferView> inputs;        /**< The buffers read, in order. */
                 std::vector<BufferView> outputs;       /**< The buffers written, in order. */
 
-                /** @brief Runs the kernel on the queue the scheduler hands the node. */
-                sycl::event operator()(sycl::queue& queue, const std::vector<sycl::event>&) const
+                /** @brief Returns the options as the caller gave them; valid while this object lives. */
+                [[nodiscard]] NodeOptions options() const
                 {
                     NodeOptions described;
                     described.width = width;
@@ -112,11 +110,46 @@ namespace SushiRuntime
                     described.operation = operation;
                     described.parameters = SushiRuntime::span<const std::uint64_t>(
                         parameters.data(), parameters.size());
-                    return kernel(
-                        queue,
-                        SushiRuntime::span<const BufferView>(inputs.data(), inputs.size()),
-                        SushiRuntime::span<const BufferView>(outputs.data(), outputs.size()),
-                        described);
+                    return described;
+                }
+
+                /** @brief Returns the views of the buffers read; valid while this object lives. */
+                [[nodiscard]] SushiRuntime::span<const BufferView> input_views() const
+                {
+                    return SushiRuntime::span<const BufferView>(inputs.data(), inputs.size());
+                }
+
+                /** @brief Returns the views of the buffers written; valid while this object lives. */
+                [[nodiscard]] SushiRuntime::span<const BufferView> output_views() const
+                {
+                    return SushiRuntime::span<const BufferView>(outputs.data(), outputs.size());
+                }
+            };
+
+            /** @brief Runs a kernel of register_kernel() on the queue the scheduler hands its node. */
+            struct QueueCall
+            {
+                KernelRegistry::Kernel kernel; /**< The kernel, copied from the registry. */
+                RegisteredArguments arguments; /**< What the kernel is handed. */
+
+                /** @brief Returns the event of the work the kernel submitted. */
+                sycl::event operator()(sycl::queue& queue, const std::vector<sycl::event>&) const
+                {
+                    return kernel(queue, arguments.input_views(), arguments.output_views(),
+                                  arguments.options());
+                }
+            };
+
+            /** @brief Runs a kernel of register_host_kernel() on the worker thread that runs its node. */
+            struct HostCall
+            {
+                KernelRegistry::HostKernel kernel; /**< The kernel, copied from the registry. */
+                RegisteredArguments arguments;     /**< What the kernel is handed. */
+
+                /** @brief Returns when the kernel has written its outputs. */
+                void operator()() const
+                {
+                    kernel(arguments.input_views(), arguments.output_views(), arguments.options());
                 }
             };
         } // namespace
@@ -134,17 +167,18 @@ namespace SushiRuntime
                        "'); call KernelRegistry::register_kernel() for it first.")
                           .c_str());
 
-            RegisteredCall call;
-            call.kernel = *kernel;
-            call.name = std::string(options.name);
-            call.operation = options.operation;
-            call.width = options.width;
-            call.parameters.assign(options.parameters.begin(), options.parameters.end());
-            call.inputs = views_of(inputs);
-            call.outputs = views_of(outputs);
+            RegisteredArguments arguments;
+            arguments.name = std::string(options.name);
+            arguments.operation = options.operation;
+            arguments.width = options.width;
+            arguments.parameters.assign(options.parameters.begin(), options.parameters.end());
+            arguments.inputs = views_of(inputs);
+            arguments.outputs = views_of(outputs);
 
-            return recorder.task(Access(regions_of(recorder, inputs), regions_of(recorder, outputs)), std::move(call),
-                                 options);
+            Access access(regions_of(recorder, inputs), regions_of(recorder, outputs));
+            if (const KernelRegistry::HostKernel* host = kernels.find_host(options.operation))
+                return recorder.host(std::move(access), HostCall{*host, std::move(arguments)}, options);
+            return recorder.task(std::move(access), QueueCall{*kernel, std::move(arguments)}, options);
         }
     } // namespace Distributed
 } // namespace SushiRuntime

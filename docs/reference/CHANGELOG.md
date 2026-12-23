@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 2026-12-24 — distributed: Ran a registered host kernel that stays on the master on a worker thread; it ran on the submit funnel's one thread and needed a device (`record_registered_task()`).
 - 2026-12-23 — partition_session: Kept the parts of a node over a buffer the cluster does not share on this machine; every run handed them back and ran them late (`graph_partition_problem.cpp`).
 - 2026-12-23 — partition_session: Planned a graph again before its next run when a worker joined, left or refused parts (`linked_executor_source.hpp`, `graph_partition.hpp`).
 - 2026-12-23 — distributed: Counted the parts of a cut node sent to workers in `ClusterStatistics::offloaded`, as `completed_remote` counts them (`distributed_coordinator.cpp`).

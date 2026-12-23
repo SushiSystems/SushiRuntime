@@ -56,8 +56,8 @@ namespace SushiRuntime
         };
 
         /**
-         * @brief Records a task that runs the kernel registered for options.operation here, or
-         *        on a worker with that operation once a Cluster is attached.
+         * @brief Records a task that runs the kernel registered for options.operation here, a host
+         *        kernel as Recorder::host() runs its body, or on a worker once a Cluster is attached.
          * @param inputs The buffers read, in the kernel's order; the memory outlives the run.
          * @return The position of the rule recorded, or rule_count() when options are refused.
          * @pre kernels holds a kernel for options.operation.
