@@ -149,7 +149,7 @@ directory and then builds and runs a consumer against it with nothing else on `P
 Each build type has its own tree, `build/default-<type>`: `default-debug`, `default-release` and
 `default-relwithdebinfo`. The type picks the tree, so switching type recompiles nothing, and the
 configure stamp does not hold the type. A configure that would give a tree another type than the
-one cached in it is refused by `sushicore.build_tree.refuse_another_build_type`. Debug is the
+one cached in it is refused by `sushicore.tree_guard.refuse_unfit_tree`. Debug is the
 default for `build`, `test`, `run`, `package` and `env`; `bench` defaults to Release. `--type`
 picks another tree, and `--build-dir` names a tree outright.
 

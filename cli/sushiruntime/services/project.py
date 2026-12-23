@@ -20,7 +20,7 @@ import shutil
 from pathlib import Path
 
 from sushicore import build_admission, build_report, cmake_cache
-from sushicore.build_tree import K_DEFAULT_BUILD_TYPE, refuse_another_build_type
+from sushicore.build_tree import K_DEFAULT_BUILD_TYPE
 from sushicore.tree_variants import TreeFeature, TreeVariants
 from sushicore.errors import SushiCoreError
 from sushicore.example_catalog import ExampleCatalog
@@ -29,7 +29,7 @@ from sushicore.provision.sushi_packages import PackageError, configure_arguments
 from sushicore.testing import ModuleTests, TestLabel, run_tests, select_labels
 from sushicore.testing.labels import K_EVERY_SIZE
 from sushicore.testing.program_runner import ProgramRunner
-from sushicore.tree_reuse import refuse_unreusable_tree
+from sushicore.tree_guard import VariantClaim, refuse_unfit_tree
 
 from ..config import PROFILE, Config
 from ..env import load_build_env
@@ -530,13 +530,12 @@ def build(build_type: BuildType, distributed: bool = False, force: bool = False,
     tree = build_tree(root, build_type, build_dir, distributed)
     tests = tests and not lean
 
+    claim = VariantClaim(
+        K_TREE_VARIANTS, tree_features(distributed),
+        _clean_command(build_type, distributed)) if build_dir is None else None
     try:
-        refuse_another_build_type(tree, cmake_build_type)
-        if build_dir is None:
-            K_TREE_VARIANTS.refuse_another_variant(
-                tree, tree_features(distributed), _clean_command(build_type, distributed))
-        build_admission.refuse_a_stopped_gate(tree)
-        refuse_unreusable_tree(driver, tree, generator=cfg.generator, root=root, program="sr")
+        refuse_unfit_tree(driver, tree, build_type=cmake_build_type, generator=cfg.generator,
+                          source=root, program="sr", variant=claim)
     except SushiCoreError as error:
         console.error(str(error))
         return 1
