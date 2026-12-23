@@ -68,7 +68,7 @@ namespace SushiRuntime
         bool CurrentHandles::read_kept(const SharedBuffers& buffers,
                                        const Internal::Graph::OffloadState& state)
         {
-            const auto* const kept = static_cast<const OffloadHandles*>(state.payload.get());
+            const OffloadHandles* const kept = OffloadHandles::of(state);
             if (kept == nullptr)
                 return false;
 

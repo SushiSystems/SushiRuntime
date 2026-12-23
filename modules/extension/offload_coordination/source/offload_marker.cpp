@@ -337,7 +337,7 @@ namespace SushiRuntime
                 Internal::Graph::OffloadState& state = node.offload();
                 if (state.payload == nullptr)
                     state.payload = std::make_unique<OffloadHandles>();
-                static_cast<OffloadHandles*>(state.payload.get())->unreachable = cause;
+                OffloadHandles::of(state)->unreachable = cause;
                 state.offloadable = true;
             }
         } // namespace

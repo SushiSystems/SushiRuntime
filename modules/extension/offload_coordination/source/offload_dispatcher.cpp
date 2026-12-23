@@ -75,7 +75,7 @@ namespace SushiRuntime
             std::optional<UnreachableCause>
             marked_cause(const Internal::Graph::OffloadState& state) noexcept
             {
-                const auto* const kept = static_cast<const OffloadHandles*>(state.payload.get());
+                const OffloadHandles* const kept = OffloadHandles::of(state);
                 return kept != nullptr ? kept->unreachable : std::nullopt;
             }
         } // namespace

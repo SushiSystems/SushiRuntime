@@ -65,6 +65,22 @@ namespace SushiRuntime
          */
         struct OffloadHandles final : public Internal::Graph::OffloadPayload
         {
+            /**
+             * @brief Returns the record a node's state carries, or null when it carries none.
+             * @pre OffloadMarker is the only writer of OffloadState::payload.
+             */
+            [[nodiscard]] static const OffloadHandles*
+            of(const Internal::Graph::OffloadState& state) noexcept
+            {
+                return static_cast<const OffloadHandles*>(state.payload.get());
+            }
+
+            /** @brief Returns the record of a state the caller may change; see the const form. */
+            [[nodiscard]] static OffloadHandles* of(Internal::Graph::OffloadState& state) noexcept
+            {
+                return static_cast<OffloadHandles*>(state.payload.get());
+            }
+
             /** @brief Returns the handles of the buffers read, in io_reads_ order. */
             [[nodiscard]] SushiRuntime::span<const BufferHandle> inputs() const noexcept
             {

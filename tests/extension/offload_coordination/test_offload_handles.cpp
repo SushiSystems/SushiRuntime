@@ -29,9 +29,12 @@
  */
 
 #include <cstdint>
+#include <memory>
+#include <utility>
 
 #include <gtest/gtest.h>
 
+#include <SushiRuntime/task/offload_state.hpp>
 #include <SushiRuntime/transport/buffer_handle.hpp>
 
 #include <SushiRuntime/offload_coordination/offload_handles.hpp>
@@ -54,4 +57,18 @@ TEST(Small_OffloadHandles, InputsThenOutputs)
     EXPECT_EQ(handles.outputs()[1].id, TestSupport::made_up_handle(3));
     handles.outputs()[0].version = 4;
     EXPECT_EQ(handles.handles[1].version, 4u) << "the outputs view writes the handle itself";
+}
+
+/** @brief Tests that the record a state carries is found again, and none in an empty state. */
+TEST(Small_OffloadHandles, TheRecordOfAStateIsFoundAgain)
+{
+    Internal::Graph::OffloadState state;
+    EXPECT_EQ(OffloadHandles::of(state), nullptr);
+
+    auto record = std::make_unique<OffloadHandles>();
+    const OffloadHandles* const stored = record.get();
+    state.payload = std::move(record);
+
+    EXPECT_EQ(OffloadHandles::of(state), stored);
+    EXPECT_EQ(OffloadHandles::of(std::as_const(state)), stored);
 }

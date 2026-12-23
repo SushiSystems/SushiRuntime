@@ -247,6 +247,7 @@ The three files below run each chooser over a real `WorkerDirectory`.
 | Test | What it proves |
 | --- | --- |
 | `Small_OffloadHandles.InputsThenOutputs` | The two views split the handles at the input count. |
+| `Small_OffloadHandles.TheRecordOfAStateIsFoundAgain` | `of()` returns the record a node's state carries, and null for a state without one. |
 | `Small_TaskDescription.OnlyTheParametersUpToTheLastNonZeroTravel` | Trailing zero parameters are not sent and a zero inside the list is; a task with no parameter sends none. |
 | `Small_TaskDescriptionFields.TheNameAndTheOperationTravel` | The description carries the task's name and operation. |
 

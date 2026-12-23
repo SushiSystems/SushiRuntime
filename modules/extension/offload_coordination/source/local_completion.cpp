@@ -56,7 +56,7 @@ namespace SushiRuntime
 
         void LocalCompletion::complete(Internal::Graph::Node& node) noexcept
         {
-            const Internal::Graph::OffloadState* const state = node.offload_state();
+            Internal::Graph::OffloadState* const state = node.offload_state();
             if (state == nullptr)
                 return;
 
@@ -70,7 +70,7 @@ namespace SushiRuntime
                 return;
             }
 
-            auto* const baked = static_cast<OffloadHandles*>(state->payload.get());
+            OffloadHandles* const baked = OffloadHandles::of(*state);
             if (baked == nullptr)
                 return;
 
