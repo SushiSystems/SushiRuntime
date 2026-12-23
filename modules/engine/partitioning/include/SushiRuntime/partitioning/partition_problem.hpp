@@ -99,7 +99,7 @@ namespace SushiRuntime
         {
             NodeCost cost;                     /**< Cost of one dispatch. */
             std::optional<PlannedExecutor> placed;   /**< Device the node runs on whole, if it is fixed. */
-            bool consumer_placed = false;            /**< Whether the consumer stated placed; such a node is never cut. */
+            bool consumer_placed = false;      /**< The consumer said where it runs; never cut. */
             std::vector<std::size_t> reads;    /**< Indices into PartitionProblem::buffers the node reads. */
             std::vector<std::size_t> writes;   /**< Indices into PartitionProblem::buffers the node writes. */
             std::optional<PartitionSplit> split; /**< The split the node declared; empty for a node that declares none. */

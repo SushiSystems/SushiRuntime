@@ -155,6 +155,18 @@ namespace SushiRuntime
                 return split;
             }
 
+            /**
+             * @brief Returns whether the consumer said where node runs, by a device it stated or a
+             *        placement rule that matched it; the device a node of assigned holds is not the
+             *        consumer's.
+             */
+            [[nodiscard]] bool is_placed_by_consumer(const Graph::Node& node,
+                                                     const std::set<const Graph::Node*>& assigned)
+            {
+                return node.metadata.placement_rule.has_value() ||
+                       (node.stated_placement() && assigned.count(&node) == 0);
+            }
+
             /** @brief Returns whether the partitioner may move node; a node of assigned counts as unstated. */
             [[nodiscard]] bool is_movable(const Graph::Node& node, const Graph::PlacementMemory& memory,
                                           const std::set<const Graph::Node*>& assigned)
@@ -183,7 +195,8 @@ namespace SushiRuntime
                 Graph::Node& node = *nodes[index];
                 PartitionNode entry;
                 entry.cost = node.metadata.cost.value_or(NodeCost{});
-                if (node.declared_split != nullptr)
+                // A part covers a fixed range, so a node whose window a step sets stays whole.
+                if (node.declared_split != nullptr && node.bindings_ == nullptr)
                 {
                     Result<PartitionSplit> split = partition_split(node, index, *node.declared_split);
                     if (!split)
@@ -221,8 +234,8 @@ namespace SushiRuntime
                                                     std::to_string(placed.value()) + ", past the " +
                                                     std::to_string(devices.size()) + " devices of the runtime."});
                     entry.placed = devices[placed.value()].executor;
-                    entry.consumer_placed = node.stated_placement() && assigned.count(&node) == 0;
                 }
+                entry.consumer_placed = is_placed_by_consumer(node, assigned);
                 built.problem.nodes.push_back(std::move(entry));
                 built.nodes.push_back(&node);
             }

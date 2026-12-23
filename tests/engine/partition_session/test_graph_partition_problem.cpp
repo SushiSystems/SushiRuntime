@@ -39,6 +39,7 @@
 #include <SushiRuntime/partition_session/graph_partition_problem.hpp>
 #include <SushiRuntime/task/in_memory_placement_memory.hpp>
 #include <SushiRuntime/task/kernel_pointers.hpp>
+#include <SushiRuntime/task/late_bindings.hpp>
 
 #include "support/fake_profile_probe.hpp"
 
@@ -47,6 +48,7 @@ using namespace SushiRuntime::Internal::Coherence;
 using SushiRuntime::Internal::Graph::InMemoryPlacementMemory;
 using SushiRuntime::Internal::Graph::KernelPointers;
 using SushiRuntime::Internal::Graph::KernelPointerSlot;
+using SushiRuntime::Internal::Graph::LateBindings;
 using SushiRuntime::Internal::Graph::Node;
 using SushiRuntime::Internal::Memory::ElementLayout;
 using SushiRuntime::Internal::Memory::ResidencyDirectory;
@@ -145,6 +147,21 @@ namespace
         EXPECT_EQ(built.value().split_nodes, 1u);
     }
 
+    TEST_F(Small_GraphPartitionProblem, Regression_ANodeWhoseWindowAStepSetsIsNotCut)
+    {
+        auto split = std::make_shared<NodeSplit>();
+        split->extent = 96;
+        writer_->declared_split = split;
+        writer_->bindings_ = std::make_shared<LateBindings>();
+
+        const Result<GraphPartitionProblem> built =
+            make_graph_partition_problem(nodes_, memory_, directory_, two_devices());
+
+        ASSERT_TRUE(built.has_value());
+        EXPECT_FALSE(built.value().problem.nodes[0].split.has_value());
+        EXPECT_EQ(built.value().split_nodes, 0u);
+    }
+
     TEST_F(Small_GraphPartitionProblem, ASplitsOperandMapsNameTheBuffersOfTheNodesOperands)
     {
         writer_->kernel_pointers_ = std::make_unique<KernelPointers>(
@@ -178,6 +195,19 @@ namespace
 
         ASSERT_FALSE(built.has_value());
         EXPECT_EQ(built.error().code, ErrorCode::InvalidArgument);
+    }
+
+    TEST_F(Small_GraphPartitionProblem,
+           Regression_ANodeAPlacementRuleMatchedCountsAsPlacedByTheConsumer)
+    {
+        writer_->metadata.placement_rule = 0;
+
+        const Result<GraphPartitionProblem> built =
+            make_graph_partition_problem(nodes_, memory_, directory_, two_devices());
+
+        ASSERT_TRUE(built.has_value());
+        EXPECT_TRUE(built.value().problem.nodes[0].consumer_placed);
+        EXPECT_FALSE(built.value().problem.nodes[1].consumer_placed);
     }
 
     TEST_F(Small_GraphPartitionProblem, ABorrowedBufferIsLeftOut)

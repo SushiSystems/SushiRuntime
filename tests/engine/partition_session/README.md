@@ -37,7 +37,8 @@ a buffer device 1 owns: the owned buffer keeps its device and the other is plann
 the writer for the bytes it reads, the reader stays on its owner's device, a node that declares a split
 carries its axis and extent, its operand maps name the buffers of the node's kernel pointers and its
 `PartCost` is kept, a map over an operand past the node's pointers is refused with `InvalidArgument`,
-and a `Borrowed` buffer is left out.
+a node a placement rule matched counts as placed by the consumer, a late-bound node that declares a
+split carries none, and a `Borrowed` buffer is left out.
 
 ## test_partition_apply.cpp
 

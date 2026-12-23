@@ -112,11 +112,12 @@ completes, and releases its successors, when its last share arrives, so nothing 
 A part the worker cannot run, or one held by a worker that is lost, runs again on this machine
 under a new task id, and the worker is given no further parts.
 
-Only a node the consumer placed is never cut. A node fixed to a device by the home of the buffers it
-writes runs whole there, but its parts may run on any executor: each part writes a slice that lives
-on its own device, or, for a part behind a link, wherever the planner homes it, and the coherence
-planner copies every slice to the buffer's home. A graph with one split node is partitioned even
-when every buffer already has a device.
+Two kinds of node are never cut: one the consumer placed, on a device or by a placement rule, and a
+late-bound one, whose window a step sets while a part covers a range fixed at the plan. A node fixed
+to a device by the home of the buffers it writes runs whole there, but its parts may run on any
+executor: each part writes a slice that lives on its own device, or, for a part behind a link,
+wherever the planner homes it, and the coherence planner copies every slice to the buffer's home. A
+graph with one split node is partitioned even when every buffer already has a device.
 
 When every part ran in the join queue's context, the parts are joined with a barrier, which holds
 no host thread; otherwise a host step joins them, since a barrier takes only one context's events.

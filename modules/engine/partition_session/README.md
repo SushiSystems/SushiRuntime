@@ -41,7 +41,10 @@ the bytes the reader's region names; the edges are ordered by writer, then reade
 stated device, or a `FixedToHome` node whose anchor a device owns, is placed where `placement_of()`
 puts it (`modules/engine/task/README.md`, "Placement rule order"); the partitioner may move every
 other node. A node in the `assigned` set counts as unstated: an earlier partition of the same graph
-gave it its device, so partitioning the graph again gives the same problem.
+gave it its device, so partitioning the graph again gives the same problem. A node the consumer
+placed, by a device it stated or a placement rule that matched it, is marked `consumer_placed` and is
+never cut. A late-bound node carries no split into the problem, whatever it declared: a step may set
+its window, and a part covers a range fixed at the plan.
 
 `apply_partition()` states the assigned device on each movable node, or changes nothing and returns
 `InvalidArgument` when the assignment does not fit the problem. The coherence planner then
