@@ -1,180 +1,90 @@
 # Frequently asked questions
 
-Short answers for a developer meeting SushiRuntime for the first time: what it is, what it
-needs, how to build and consume it, what it leaves out, how it is licensed and where a problem
-goes. Each answer links to the manual page that holds the detail.
+Short answers for a developer meeting SushiRuntime for the first time. Each one links to the
+page that holds the detail.
 
 ## What is SushiRuntime?
 
-SushiRuntime is a C++17 runtime library for task-based parallel computing on CPUs and GPUs
-through SYCL. You describe work as a graph of tasks and declare which memory each task reads
-and writes. The runtime detects the read-after-write, write-after-read and write-after-write
-hazards between tasks, orders only the tasks that conflict, and runs the rest in parallel on
-the devices it discovers.
-
-The entry point is the fluent API under `modules/surface/api/include/SushiRuntime/api/`. You allocate data as
-`Buffer<T>` or `State<T>` handles, record work with the verbs of `Graph`, and call `run()`. The graph
-compiles on its first run and the compiled plan is replayed for every later step. The
-[introduction](../getting_started/INTRODUCTION.md) has complete programs, and
-[the architecture](../architecture/ARCHITECTURE.md) describes the layers underneath.
+SushiRuntime is a C++17 library that runs a graph of tasks on CPUs and GPUs through SYCL. You
+declare which buffers each task reads and writes, and the runtime orders the tasks that conflict
+and runs the rest in parallel. Start with [the introduction](../getting_started/INTRODUCTION.md),
+read [the architecture](../architecture/ARCHITECTURE.md) for the layers underneath, and follow
+changes in [the changelog](../reference/CHANGELOG.md).
 
 ## What do I need to build it?
 
-[`INSTALL.md`](../getting_started/INSTALL.md) lists the requirements:
-
-- a SYCL 2020 compiler, one of the three toolchains named below
-- CMake 3.20 or newer
-- hwloc, for topology discovery
-- GoogleTest, for the test suite
-- a C++17 standard library
-
-`sr setup` installs the C++ libraries and the SYCL toolchain that `cli/sushistack.deps.toml`
-declares into `~/.sushisystems`, and writes the paths it found to `cli/config.local.toml`.
-`sr doctor` then reports whether the machine is ready to build, and each failed row names the
-command that fixes it. Both commands are covered in [the CLI guide](CLI_GUIDE.md).
+You need Git, Python 3.11 or newer, CMake 3.29 or newer, a C++17 standard library and a SYCL 2020
+compiler: intel/llvm (the default), AdaptiveCpp or Intel oneAPI DPC++. It can target NVIDIA, AMD
+and Intel GPUs, or the CPU alone. `sr setup` installs the toolchain and libraries the repository
+declares. The [installation page](../getting_started/INSTALL.md) lists the prerequisites.
 
 ## How do I build it and run the tests?
 
-Install the `sr` CLI, pick a toolchain, then build and test:
+Run these from a shell; `sr doctor` reports what is missing on your machine.
 
 ```bash
-hub install-cli sushiruntime
-sr toolchain intel-llvm
+git clone https://github.com/SushiSystems/SushiRuntime.git
+cd SushiRuntime
+pip install -e ./cli
+sr setup
 sr build
 sr test
 ```
 
-`hub install-cli` comes from SushiStack. Without it, `pipx install ./cli` installs the same
-package from this checkout. `sr build` makes a Debug build by default, and `--type` accepts
-`debug`, `release`, `relwithdebinfo`, `asan` and `tsan`. `sr test` runs the small, medium and large tests by default, and
-`--label` selects one size, `quarantined` or `package`; `sr bench` runs the benchmarks.
-[The CLI guide](CLI_GUIDE.md) lists every command and flag.
+Without a local compiler, `sr container build` and `sr container run` give you a development
+container. [The CLI guide](CLI_GUIDE.md) lists every command and flag.
 
-## Can I build it without a local compiler?
+## How do I use it from my own project?
 
-Yes. The repository carries `.config/docker/Dockerfile`, with an intel/llvm nightly SYCL bundle and the
-Intel OpenCL CPU runtime. `sr container build` builds the image and `sr container run` starts
-it with the repository mounted. GPU passthrough needs the NVIDIA Container Toolkit on the host.
-
-## Which SYCL toolchains and GPU backends does it support?
-
-Three SYCL toolchains, selected with `sr toolchain` or the CMake option `SR_SYCL_TOOLCHAIN`:
-
-- intel-llvm (`clang++ -fsycl` from the intel/llvm nightly bundle): the primary toolchain, the
-  default, and the one the Docker image uses
-- AdaptiveCpp (`acpp`): the secondary toolchain
-- Intel oneAPI DPC++ (`icpx` on Linux, `icx-cl` on Windows): supported, and kept for the Intel
-  profiling tools
-
-The GPU backend comes from `-DSR_GPU_BACKEND`, which takes `auto`, `cuda`, `rocm`, `intel`,
-`cpu` or `none`. The default `auto` detects the installed GPU toolkit and otherwise builds the
-portable CPU/OpenCL path. The build-time options are in §7 of
-[the architecture](../architecture/ARCHITECTURE.md).
-
-## How do I use SushiRuntime from my own project?
-
-Install the built tree to a prefix, point `CMAKE_PREFIX_PATH` at it, and link the exported
-target:
+After `sr build`, install the tree with `sr package`, add the prefix to `CMAKE_PREFIX_PATH`, and link the
+exported target:
 
 ```cmake
 find_package(SushiRuntime REQUIRED)
 target_link_libraries(my_simulation PRIVATE SushiRuntime::SushiRuntime)
 ```
 
-The runtime's kernels are header templates, so they are compiled in your translation units and
-not in the library. Every translation unit of yours that touches the graph API must therefore
-be compiled by a SYCL compiler, and the headers and the library must come from the same
-release. `SushiRuntime::version_matches()` checks the second at start-up.
-
-The package uses `SameMinorVersion` compatibility: a request for one minor version rejects the
-next. Pin the exact tag you build against and reach the library through one adapter module of
-your own; [the integration guide](INTEGRATION.md#version-compatibility) states the rule. `tests/package/` in the
-repository is a working consumer. [The integration guide](INTEGRATION.md) covers the build
-split, the flags you inherit and the troubleshooting cases.
+Kernels compile in your translation units, so those need a SYCL compiler. Pin the exact tag you
+build against; see [version compatibility](INTEGRATION.md#version-compatibility) and the rest of
+[the integration guide](INTEGRATION.md).
 
 ## Are results reproducible from run to run?
 
-For a fixed graph topology the runtime guarantees schedule-independent results: the same
-inputs give the same outputs however the work was spread across workers. Replay with the same
-binary on the same device is byte-equal. Equality across architectures is not claimed.
-
-The guarantee depends on floating-point settings. `SR_DETERMINISTIC_FP` is `ON` by default and
-forbids fast-math and FMA contraction in the runtime's translation units and, through the
-installed package, in yours. Kernels in a translation unit you build with `-ffast-math` or
-`/fp:fast` are outside the guarantee. The rebalancer is off by default, and turning it on
-trades run-to-run reproducibility for throughput on long batch work. See
-[the integration guide](INTEGRATION.md) for the flags and
-SushiBLAS for reductions that fold in a fixed order, so a sum gives the same bits at any
-worker count.
+A replay with the same binary on the same device is byte-equal, whichever way the schedule
+spread the work. The guarantee depends on floating-point settings: `SR_DETERMINISTIC_FP`, on by
+default, forbids fast-math and FMA contraction in the runtime and in targets that link the
+installed package. Do not add fast-math flags to your kernels.
+[The integration guide](INTEGRATION.md) lists the flags.
 
 ## How do I see where a run spent its time?
 
-A `RunReport` holds no timing. A program that adds a `RunObserver` with `Runtime::add_run_observer()`
-receives the device time of every dispatch, and a host that links SushiProfiler registers the runtime
-with `register_profiler_parts()` and reads the same dispatches as spans beside the runtime's own zones.
-[The profiling guide](PROFILING_GUIDE.md) shows both and says what timing costs.
+A `RunReport` holds no timing. Add a `RunObserver` with `Runtime::add_run_observer()` to receive
+the device time of each dispatch. A program that links SushiProfiler can call
+`register_profiler_parts()` and read the same dispatches as spans, next to the runtime's own
+zones. [The profiling guide](PROFILING_GUIDE.md) shows both.
 
 ## Can it spread work across several machines?
 
-Yes, through an optional master-worker layer that offloads individual tasks to remote workers
-over TCP, without MPI. It is off by default. `sr build --distributed` or
-`-DSR_ENABLE_DISTRIBUTED=ON` turns it on, and with it off none of the distributed code is
-compiled.
+Yes. An optional master-worker layer sends individual tasks to workers over TCP, without MPI.
+`sr build --distributed` turns it on. Compiled code does not cross the network, so each worker
+must be built with the same named kernels. A task the master does not send runs locally. Read
+the trust model in [the distributed guide](DISTRIBUTED_GUIDE.md) before you open a port.
 
-Compiled code does not cross the network. A task ships an `OperationID` that names a kernel
-compiled into the worker's program, plus buffer handles that each worker resolves to its own
-memory. A task the policy declines runs its local fallback on the master. A task whose worker dies is sent to a surviving worker, or runs locally when
-none remains. [The distributed guide](DISTRIBUTED_GUIDE.md) has
-the demo, the wire protocol and the failure model.
+## How does it relate to the other Sushi Systems parts?
 
-## How does it relate to SushiStack and the other Sushi Systems parts?
+SushiRuntime builds against SushiLog for logging and SushiProfiler for profiling, and `sr setup`
+builds both, so you do not clone them. SushiStack is the workspace tool: its `hub` command
+provisions several Sushi checkouts at once, and `hub install-cli sushiruntime` installs `sr`.
+You can build SushiRuntime without it. [The installation page](../getting_started/INSTALL.md)
+shows both routes.
 
-SushiStack provisions several checkouts at once, and its command line is `hub`. `hub install`
-fetches every
-toolchain and library the modules of a workspace declare, and SushiRuntime declares its own in
-`cli/sushistack.deps.toml`. `hub install-cli sushiruntime` installs the `sr` CLI. `sr link`
-and `sr unlink` record this checkout in a workspace's module registry or remove it.
+## How is it licensed?
 
-sushicore is the Python package the `sr` CLI takes its shared commands and help page from:
-`setup`, `doctor`, `link` and `unlink` come from it and work the same in every module CLI.
-SushiRuntime does not need a workspace. With only this checkout, install the CLI and run
-`sr setup`. See [the CLI guide](CLI_GUIDE.md).
-
-## What does it not do yet?
-
-SushiRuntime is before 1.0. The interface is not frozen, a minor version may break a consumer,
-and security fixes go to the latest `main` with no long-term support branch. The limits the
-manual states today:
-
-- A runtime runs one graph at a time. A run entry during another run returns `InvalidState`.
-- The distributed layer has no master failover, and nothing about a cluster survives the
-  master's process. Master and worker must agree on the byte order and layout of the element
-  types.
-- The distributed layer authenticates master and worker at the handshake and encrypts nothing.
-  It is meant for a trusted LAN.
-- A distributed worker runs the tasks of a batch at the same time, on the devices their
-  dispatches name; tasks where one writes a buffer the other reads or writes run in recording
-  order.
-
-[Known issues](../backlog/README.md) lists the recorded defects that are not yet fixed,
-and §12 of [the distributed guide](DISTRIBUTED_GUIDE.md) lists that layer's limits.
-
-## How is SushiRuntime licensed?
-
-SushiRuntime is open source under the Apache License 2.0, and [`LICENSE`](../../LICENSE) is the
-binding text. Any use is allowed, commercial use included, as long as the licence and the notices
-travel with the code.
-
-Third-party components keep their own licences,
+SushiRuntime is open source under the Apache License 2.0, which allows commercial use.
+[`LICENSE`](../../LICENSE) is the binding text. Third-party components keep their own licences,
 listed in [`NOTICE.md`](../../NOTICE.md).
 
 ## Where do I report a problem?
 
-Check [known issues](../backlog/README.md) first. For anything that is not sensitive,
-open a GitHub issue or Discussion.
-
-Do not open a public issue for a security problem. Email mustafagarip@sushisystems.io, or use
-GitHub's private vulnerability reporting under the repository's Security tab. The
-[security policy](../../.github/SECURITY.md) promises an acknowledgement within 72 hours and an
-initial assessment within 7 days. It asks for the affected component, the version or commit
-hash, reproduction steps, and the platform, toolchain and build configuration.
+Check [known issues](../backlog/README.md), then open a GitHub issue. Report a security problem
+privately, as the [security policy](../../.github/SECURITY.md) describes, never in a public issue.
