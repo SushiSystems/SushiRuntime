@@ -6,6 +6,9 @@
 
 from __future__ import annotations
 
+import tomllib
+from pathlib import Path
+
 import pytest
 from sushicore.errors import ProjectRootNotFoundError
 
@@ -48,6 +51,17 @@ def test_a_cmake_project_without_the_module_manifest_is_not_a_checkout(tmp_path)
     (tmp_path / "CMakeLists.txt").write_text("project(x)\n")
     with pytest.raises(ProjectRootNotFoundError):
         config.find_project_root(tmp_path)
+
+
+@pytest.mark.medium
+def test_regression_the_default_program_of_the_checkout_is_one_its_tests_build():
+    """`sr run` with no target starts sr_<tier>_tests, and tests/<tier>/ is what builds one."""
+    root = Path(__file__).resolve().parents[2]
+    tool = tomllib.loads((root / "cli" / "config.toml").read_text(encoding="utf-8"))["tool"]
+    sections = [tool, *(section for section in tool.values() if isinstance(section, dict))]
+    stated = [section["target_bin"] for section in sections if "target_bin" in section]
+    built = {f"sr_{folder.name}_tests" for folder in (root / "tests").iterdir() if folder.is_dir()}
+    assert stated and {name.removesuffix(".exe") for name in stated} <= built
 
 
 @pytest.mark.medium

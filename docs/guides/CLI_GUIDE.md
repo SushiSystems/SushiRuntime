@@ -234,7 +234,7 @@ the two commands, the options and the report of the transfers.
 
 ## `sr run`
 
-Runs a built executable. With no target it runs the default of the configuration,
+Runs a built executable. With no target it runs `target_bin` of the configuration, which is
 `sr_surface_tests`.
 
 ```bash
