@@ -82,6 +82,7 @@ namespace SushiRuntime
                 session.is_registered = true;
                 session.is_alive = true;
                 alive_count_.fetch_add(1, std::memory_order_relaxed);
+                device_generation_.fetch_add(1, std::memory_order_release);
             }
 
             registered_.notify_all();
@@ -335,11 +336,20 @@ namespace SushiRuntime
             }
         }
 
+        std::uint64_t WorkerDirectory::device_generation() const noexcept
+        {
+            return device_generation_.load(std::memory_order_acquire);
+        }
+
         void WorkerDirectory::refuse_parts(PeerID worker)
         {
             const std::lock_guard<std::mutex> lock(mutex_);
-            if (Session* const session = worker_session(worker))
-                session->runs_parts = false;
+            Session* const session = worker_session(worker);
+            if (session == nullptr || !session->runs_parts)
+                return;
+
+            session->runs_parts = false;
+            device_generation_.fetch_add(1, std::memory_order_release);
         }
 
         void WorkerDirectory::close() noexcept
@@ -386,6 +396,7 @@ namespace SushiRuntime
 
             session.is_alive = false;
             alive_count_.fetch_sub(1, std::memory_order_relaxed);
+            device_generation_.fetch_add(1, std::memory_order_release);
             for (const OperationID operation : session.worker.operations)
             {
                 const auto count = workers_per_operation_.find(operation.value);

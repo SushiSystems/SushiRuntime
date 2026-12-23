@@ -168,7 +168,7 @@ only one in flight.
 when `devices().count() < 2`. On any workstation with both a GPU and a CPU (`devices().count() ==
 2`), a single-device graph still allocates `CoherencePlanner`, two `std::set` objects,
 `USMInstanceAllocator`, and `DirectoryPlannedNodeFactory`. `GraphPartition::answer`
-(`modules/engine/graph/source/graph_partition.cpp:56`) similarly constructs `planning_devices()`
+(`modules/engine/graph/source/graph_partition.cpp:56`) similarly constructs `planning_executors()`
 and `make_graph_partition_problem` even when every node is bound to device 0 with no rules or
 splits.
 

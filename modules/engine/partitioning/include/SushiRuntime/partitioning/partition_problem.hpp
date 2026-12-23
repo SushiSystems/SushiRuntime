@@ -87,6 +87,7 @@ namespace SushiRuntime
             std::vector<PartitionOperand> reads;    /**< The bytes each part reads. */
             std::vector<PartitionOperand> writes;   /**< The bytes each part writes. */
             PartCost cost;                          /**< What a part costs; all zero prices a part by its share of the node's cost. */
+            bool is_local = false;                  /**< Whether an executor behind a link takes no part. */
         };
 
         /**

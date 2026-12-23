@@ -48,6 +48,7 @@
 #include <SushiRuntime/partition_session/partition_session.hpp>
 #include <SushiRuntime/partition_session/partitioner_factory.hpp>
 #include <SushiRuntime/partition_session/placement_journal.hpp>
+#include <SushiRuntime/partition_session/planning_executors.hpp>
 #include <SushiRuntime/partition_session/profile_store.hpp>
 #include <SushiRuntime/partition_session/rebalance_decision.hpp>
 #include <SushiRuntime/partition_session/transfer_path_tally.hpp>
@@ -113,7 +114,14 @@ namespace SushiRuntime
                  * @brief Returns the executors a plan is made over: the runtime's devices, device i at index i, then,
                  *        while sharing is on, the executors the linked source lists now.
                  */
-                [[nodiscard]] std::vector<PartitionDevice> planning_devices() const;
+                [[nodiscard]] PlanningExecutors planning_executors() const;
+
+                /**
+                 * @brief Returns the generation of the linked source; zero while sharing is off or none is set.
+                 *
+                 * A runtime with no source reads one atomic.
+                 */
+                [[nodiscard]] std::uint64_t linked_generation() const;
 
                 /** @brief Returns the runtime's profiles. */
                 [[nodiscard]] ProfileStore& profiles() noexcept
@@ -173,6 +181,9 @@ namespace SushiRuntime
 
                 /// @brief Lists the executors of other machines; null lists none.
                 std::shared_ptr<const LinkedExecutorSource> linked_;
+
+                /// @brief Whether linked_ is set, read without the lock.
+                std::atomic<bool> has_linked_{false};
 
                 /// @brief Journals waiting to be replayed, by the problem hash of their first entry, in the order kept.
                 std::map<std::uint64_t, std::deque<std::vector<PlacementJournalEntry>>> replays_;

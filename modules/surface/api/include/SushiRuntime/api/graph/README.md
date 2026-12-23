@@ -125,8 +125,8 @@ rebuild; it reaches the profile at the next build. Both are on `Graph` and `Dyna
 ### What a rebuild logs
 
 Each plan build logs one `DEBUG` line under `sushiruntime.api` with the reason, the node count and the
-milliseconds the build took. The reason is one of: the first build or a discarded plan, the recorder
-changed, the placement changed, or the plan was marked for a rebuild.
+milliseconds the build took. The reason is the first build, a mark for a rebuild, or what changed: the
+recorder, the placement, the copy plan, the partition, or the workers of the cluster.
 
 ### Friends
 

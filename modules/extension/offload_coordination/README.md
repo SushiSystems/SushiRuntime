@@ -116,6 +116,12 @@ The link is a `MeasuredLink` of half the worker's round trip and its measured ou
 or 1 Gbit/s before any transfer measured it. `Cluster::attach` installs it on the partition
 sessions and clears it on release.
 
+`knows()` asks `SharedBuffers`: a worker can pull a buffer only while it is shared, and a part's
+dispatch names every buffer of its kernel. A plan therefore keeps the parts of a node over any other
+buffer on this machine. `generation()` is `WorkerDirectory::device_generation()`, which rises when a
+worker registers, stops being alive or refuses parts, so a graph planned before that is planned
+again.
+
 A worker reports each device's static profile in `REGISTER`. `profile_of()` turns it back into a
 `DeviceProfile`. A worker that reports none gets `default_profile()` of the device's kind and
 memory. `WorkerDirectory::refuse_parts()` stops listing and picking a worker's devices for the rest of

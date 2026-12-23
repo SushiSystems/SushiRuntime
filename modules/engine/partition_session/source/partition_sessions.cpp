@@ -71,9 +71,10 @@ namespace SushiRuntime
         {
             const std::lock_guard<std::mutex> lock(mutex_);
             linked_ = std::move(source);
+            has_linked_.store(linked_ != nullptr, std::memory_order_release);
         }
 
-        std::vector<PartitionDevice> PartitionSessions::planning_devices() const
+        PlanningExecutors PartitionSessions::planning_executors() const
         {
             std::shared_ptr<const LinkedExecutorSource> linked;
             {
@@ -81,13 +82,25 @@ namespace SushiRuntime
                 if (parts_.sharing != WorkSharing::Off)
                     linked = linked_;
             }
-            std::vector<PartitionDevice> devices = parts_.devices;
-            if (linked != nullptr)
-            {
-                std::vector<PartitionDevice> remote = linked->linked_executors();
-                devices.insert(devices.end(), remote.begin(), remote.end());
-            }
-            return devices;
+            PlanningExecutors executors;
+            executors.devices = parts_.devices;
+            if (linked == nullptr)
+                return executors;
+            // The generation is read first, so a change while the source lists is seen before the next run.
+            executors.linked_generation = linked->generation();
+            const std::vector<PartitionDevice> remote = linked->linked_executors();
+            executors.devices.insert(executors.devices.end(), remote.begin(), remote.end());
+            if (!remote.empty())
+                executors.linked = std::move(linked);
+            return executors;
+        }
+
+        std::uint64_t PartitionSessions::linked_generation() const
+        {
+            if (!has_linked_.load(std::memory_order_acquire))
+                return 0;
+            const std::lock_guard<std::mutex> lock(mutex_);
+            return parts_.sharing != WorkSharing::Off && linked_ != nullptr ? linked_->generation() : 0;
         }
 
         bool PartitionSessions::plans_live() const

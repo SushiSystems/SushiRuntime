@@ -46,6 +46,7 @@
 #include <gtest/gtest.h>
 #include <sycl/sycl.hpp>
 
+#include <SushiRuntime/api/data/device_index.hpp>
 #include <SushiRuntime/api/data/residency.hpp>
 #include <SushiRuntime/api/graph/node_options.hpp>
 #include <SushiRuntime/api/runtime/advanced_controls.hpp>
@@ -477,6 +478,39 @@ namespace GraphPartitionTests
         ASSERT_FALSE(report.refused) << report.refusal;
         // The node ran as parts, one slice per part, not as its whole kernel.
         EXPECT_GE(slices->load(), 2u) << report.to_text();
+        EXPECT_EQ(output.read_range({0, K_OUTPUT}).value(), host_reference());
+    }
+
+    /**
+     * @brief Tests that a region built before the graph had anything to partition is built again when the
+     *        partition first places its node.
+     *
+     * Its copies were planned for the device it then ran on, so a node given a device needs them anew.
+     */
+    TEST_F(Medium_GraphPartition, Regression_AKeptRegionIsBuiltAgainWhenThePartitionFirstPlacesItsNode)
+    {
+        const Runtime rt = create_runtime();
+        if (const std::optional<std::string> reason = missing(rt, false))
+            GTEST_SKIP() << *reason;
+        auto input = rt.buffer<std::uint32_t>(K_INPUT, DeviceIndex{0}, Residency::Device).value();
+        auto middle = rt.buffer<std::uint32_t>(K_OUTPUT, DeviceIndex{0}, Residency::Device).value();
+        auto output = rt.buffer<std::uint32_t>(K_OUTPUT, Residency::Planned).value();
+        ASSERT_TRUE(input.write_range({0, K_INPUT}, input_values()));
+        auto world = rt.dynamic_graph();
+        world.region(0).add(K_OUTPUT, In(input), Out(middle),
+                            [](std::size_t index, const std::uint32_t* source, std::uint32_t* target)
+                            { target[index] = source[index % K_INPUT] + static_cast<std::uint32_t>(index); },
+                            costed());
+        ASSERT_TRUE(world.run());
+        const std::size_t planned = world.coherence_plan_count();
+
+        world.region(1).add(K_OUTPUT, In(middle), Out(output),
+                            [](std::size_t index, const std::uint32_t* source, std::uint32_t* target)
+                            { target[index] = source[index]; },
+                            costed());
+        ASSERT_TRUE(world.run());
+
+        EXPECT_EQ(world.coherence_plan_count(), planned + 2);
         EXPECT_EQ(output.read_range({0, K_OUTPUT}).value(), host_reference());
     }
 

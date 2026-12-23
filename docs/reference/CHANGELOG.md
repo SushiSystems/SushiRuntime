@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- 2026-12-23 — partition_session: Kept the parts of a node over a buffer the cluster does not share on this machine; every run handed them back and ran them late (`graph_partition_problem.cpp`).
+- 2026-12-23 — partition_session: Planned a graph again before its next run when a worker joined, left or refused parts (`linked_executor_source.hpp`, `graph_partition.hpp`).
 - 2026-12-23 — distributed: Counted the parts of a cut node sent to workers in `ClusterStatistics::offloaded`, as `completed_remote` counts them (`distributed_coordinator.cpp`).
 - 2026-12-23 — distributed: Named `trace` and `fatal` in the help of a worker's `--log-level` and in its refusal (`worker_options_parser.hpp`).
 - 2026-12-23 — cli: Corrected the program `sr run` starts with no target, which no build makes (`cli/config.toml`).

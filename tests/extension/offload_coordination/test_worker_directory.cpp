@@ -668,6 +668,31 @@ namespace WorkerDirectoryTests
     }
 
     /**
+     * @brief Tests that the device generation rises when a worker comes, refuses parts or goes, and at
+     *        nothing else.
+     */
+    TEST_F(Small_WorkerDirectory, TheDeviceGenerationRisesOnlyWhenTheListedDevicesMayChange)
+    {
+        const std::uint64_t empty = directory_.device_generation();
+        ASSERT_TRUE(register_worker(K_FIRST, {}, 4, at(milliseconds(0))));
+        const std::uint64_t with_first = directory_.device_generation();
+        directory_.note_pong(K_FIRST, 250, 4096);
+        directory_.note_heartbeat(K_FIRST, 1, 64);
+        const std::uint64_t after_figures = directory_.device_generation();
+        directory_.refuse_parts(K_FIRST);
+        const std::uint64_t refused = directory_.device_generation();
+        directory_.refuse_parts(K_FIRST);
+        const std::uint64_t refused_again = directory_.device_generation();
+        static_cast<void>(directory_.remove_peer(K_FIRST));
+
+        EXPECT_GT(with_first, empty);
+        EXPECT_EQ(after_figures, with_first);
+        EXPECT_GT(refused, with_first);
+        EXPECT_EQ(refused_again, refused);
+        EXPECT_GT(directory_.device_generation(), refused);
+    }
+
+    /**
      * @brief Tests that the bandwidth of a transfer counts the bytes and the time after its first
      *        chunk.
      *

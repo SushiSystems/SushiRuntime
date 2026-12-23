@@ -20,7 +20,8 @@ buffer with a stated device counted at it, a refusal with the shortfall of each 
 
 Equal problems hash equal; a node's cost, placement, split or stated read ranges, a buffer's bytes,
 an edge's bytes and a device's copy path each change the hash. Two splits whose read maps
-start at different offsets hash apart, equal maps hash equal, and a changed `PartCost` changes the hash.
+start at different offsets hash apart, equal maps hash equal, and a changed `PartCost` or a split that
+becomes local changes the hash.
 
 ## test_floor_partitioner.cpp
 
@@ -189,7 +190,8 @@ since the largest seeds take about 0.2 s in a debug build, and the other two in 
 ### test_work_sharing.cpp
 
 A second device behind a `MeasuredLink` takes 50 of 100 rows at
-10^12 bytes a second and 36 at 0.25. All Small.
+10^12 bytes a second and 36 at 0.25. When the split is local it takes none: two local devices halve the
+rows, and one local device runs the node whole. All Small.
 
 ### test_splitting.cpp
 

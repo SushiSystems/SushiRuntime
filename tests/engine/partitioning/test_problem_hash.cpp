@@ -136,4 +136,14 @@ namespace
 
         EXPECT_NE(problem_hash(first), problem_hash(costed));
     }
+
+    /** @brief Tests that a split that becomes local changes the hash, so the graph is partitioned again. */
+    TEST(Small_ProblemHash, ASplitThatBecomesLocalChangesTheHash)
+    {
+        const PartitionProblem shared = sample();
+        PartitionProblem local = sample();
+        local.nodes[1].split->is_local = true;
+
+        EXPECT_NE(problem_hash(shared), problem_hash(local));
+    }
 } // namespace

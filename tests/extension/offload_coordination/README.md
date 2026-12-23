@@ -191,7 +191,7 @@ The file tests `WorkerDirectory` with fixed points of time and a chooser that no
 | Slots | `AChooserSeesTheAliveWorkersByRisingId`, `ASlotIsCountedOnTheChosenWorker`, `AFullWorkerTakesNothingMoreWhateverIsChosen`, `APositionPastTheWorkersTakesNoSlot`, `FreeSlotFreesOneSlotAndNeverGoesBelowNone` | The directory counts the slot under its lock, whatever a chooser answers. |
 | Silence | `TakeSilentLeavesAWorkerThatIsAtTheLimit`, `TakeSilentListsTheSilentWorkerOnce`, `ATakenWorkerCountsForNothing`, `LateFrameDoesNotBringATakenWorkerBack`, `RemovePeerReportsATakenWorkerAsRegisteredAndUncountsItOnce` | A worker past the limit is listed once and counts, runs and takes nothing from then on. |
 | What is read | `SnapshotListsOnlyAPeerThatRegistered`, `SnapshotReportsWhatTheWorkerSent`, `SnapshotCarriesTheFactsOfTheWorker`, `SupportsNoOperationNoWorkerSent` | The snapshot holds the figures of the worker's last frames and the facts it registered with. |
-| Devices | `AListedDeviceKeepsItsPlaceItsKeyAndItsProfile`, `AWorkerRefusedPartsListsNoDeviceAndStaysAWorker` | A device is listed with its place, key and profile until its worker refuses parts. |
+| Devices | `AListedDeviceKeepsItsPlaceItsKeyAndItsProfile`, `AWorkerRefusedPartsListsNoDeviceAndStaysAWorker`, `TheDeviceGenerationRisesOnlyWhenTheListedDevicesMayChange` | A device is listed with its place, key and profile until its worker refuses parts. The generation rises when a worker comes, refuses parts or goes, and not at a `PONG`, a heartbeat or a second refusal. |
 | Link | `TheBandwidthOfATransferIsMeasuredFromItsFirstChunk`, `ATransferOfOneChunkMeasuresNothing` | 4000 bytes within 2 ms after the first chunk are 2 000 000 bytes per second. |
 | Close | `AClosedDirectoryHasNoWorker`, `AClosedDirectoryReachesNoCount`, `AClosedDirectoryRegistersNoPeer`, `CloseUncountsAWorkerOnceAndKeepsItsSession` | A closed directory shows, counts and registers nobody (finding QC-36). |
 
@@ -312,6 +312,8 @@ The tests hold real nodes that no graph runs, at fixed points of the steady cloc
 | `ADirectoryWithNoWorkerListsNoExecutor` | A directory with no worker offers a plan nothing. |
 | `EachDeviceIsNamedByWorkerAndKeyWithAPoolOfItsOwn` | Each device of each worker is one executor, named by worker and key, with a memory pool of its own. |
 | `ALinkIsPricedByItsRoundTripAndItsBandwidth` | A transfer costs half the round trip and its bytes over the measured bandwidth; before a transfer the link counts as 1 Gbit/s. |
+| `TheWorkersKnowABufferWhileItIsShared` | `knows()` is false before a buffer is shared, true while it is and false after. |
+| `TheGenerationMovesWhenAWorkerRegisters` | A registration moves the generation of the source. |
 
 ## test_worker_part_runner.cpp
 

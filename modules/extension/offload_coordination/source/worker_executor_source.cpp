@@ -33,6 +33,7 @@
 #include <memory>
 #include <utility>
 
+#include <SushiRuntime/buffer_exchange/shared_buffers.hpp>
 #include <SushiRuntime/offload_coordination/device_profile_wire.hpp>
 #include <SushiRuntime/partitioning/executor_link.hpp>
 
@@ -52,7 +53,9 @@ namespace SushiRuntime
             }
         } // namespace
 
-        WorkerExecutorSource::WorkerExecutorSource(const WorkerDirectory& directory) noexcept : directory_(&directory)
+        WorkerExecutorSource::WorkerExecutorSource(const WorkerDirectory& directory,
+                                                   const SharedBuffers& buffers) noexcept
+            : directory_(&directory), buffers_(&buffers)
         {
 
         }
@@ -73,6 +76,16 @@ namespace SushiRuntime
                 devices.push_back(std::move(device));
             }
             return devices;
+        }
+
+        bool WorkerExecutorSource::knows(GlobalHandle buffer) const
+        {
+            return buffers_->lookup(buffer).has_value();
+        }
+
+        std::uint64_t WorkerExecutorSource::generation() const noexcept
+        {
+            return directory_->device_generation();
         }
     } // namespace Distributed
 } // namespace SushiRuntime

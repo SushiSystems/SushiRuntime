@@ -9,6 +9,7 @@ sushiruntime_add_module_tests(
         compile_partition_session_log_category.cpp
         compile_partitioner_factory.cpp
         compile_plan_source.cpp
+        compile_planning_executors.cpp
         test_graph_partition_problem.cpp
         test_journal_plan_source.cpp
         test_journal_replay.cpp

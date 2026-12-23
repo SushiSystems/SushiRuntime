@@ -43,6 +43,7 @@
 #include <SushiRuntime/offload_coordination/worker_executor_source.hpp>
 
 #include "support/registered_worker.hpp"
+#include "support/shared_buffer_rig.hpp"
 
 using namespace SushiRuntime;
 using namespace SushiRuntime::Distributed;
@@ -66,7 +67,8 @@ namespace
     TEST(Small_WorkerExecutorSource, ADirectoryWithNoWorkerListsNoExecutor)
     {
         const WorkerDirectory directory;
-        const WorkerExecutorSource source(directory);
+        TestSupport::SharedBufferRig rig;
+        const WorkerExecutorSource source(directory, rig.buffers());
         EXPECT_TRUE(source.linked_executors().empty());
     }
 
@@ -74,10 +76,11 @@ namespace
     TEST(Small_WorkerExecutorSource, EachDeviceIsNamedByWorkerAndKeyWithAPoolOfItsOwn)
     {
         WorkerDirectory directory;
+        TestSupport::SharedBufferRig rig;
         add_worker(directory);
 
         const std::vector<Internal::Coherence::PartitionDevice> listed =
-            WorkerExecutorSource(directory).linked_executors();
+            WorkerExecutorSource(directory, rig.buffers()).linked_executors();
 
         ASSERT_EQ(listed.size(), 2u);
         const WorkerDevice* const device = listed[1].executor.worker();
@@ -98,9 +101,10 @@ namespace
     TEST(Small_WorkerExecutorSource, ALinkIsPricedByItsRoundTripAndItsBandwidth)
     {
         WorkerDirectory directory;
+        TestSupport::SharedBufferRig rig;
         add_worker(directory);
         directory.note_pong(K_WORKER, 4000, 0);
-        const WorkerExecutorSource source(directory);
+        const WorkerExecutorSource source(directory, rig.buffers());
 
         EXPECT_DOUBLE_EQ(source.linked_executors()[0].link->transfer_seconds(1250000), 0.012);
 
@@ -108,5 +112,34 @@ namespace
         directory.note_output_chunk(K_WORKER, 1, false, start);
         directory.note_output_chunk(K_WORKER, 1000000, true, start + std::chrono::milliseconds(2));
         EXPECT_DOUBLE_EQ(source.linked_executors()[0].link->transfer_seconds(1250000), 0.0045);
+    }
+
+    /** @brief Tests that the workers know a buffer from the moment it is shared until it no longer is. */
+    TEST(Small_WorkerExecutorSource, TheWorkersKnowABufferWhileItIsShared)
+    {
+        const WorkerDirectory directory;
+        TestSupport::SharedBufferRig rig;
+        const WorkerExecutorSource source(directory, rig.buffers());
+        std::uint64_t words[2] = {};
+        const GlobalHandle handle = rig.handle_of(words);
+
+        EXPECT_FALSE(source.knows(handle));
+        static_cast<void>(rig.share(words, sizeof(words)));
+        EXPECT_TRUE(source.knows(handle));
+        static_cast<void>(rig.unshare(words));
+        EXPECT_FALSE(source.knows(handle));
+    }
+
+    /** @brief Tests that the generation moves with the workers of the directory. */
+    TEST(Small_WorkerExecutorSource, TheGenerationMovesWhenAWorkerRegisters)
+    {
+        WorkerDirectory directory;
+        TestSupport::SharedBufferRig rig;
+        const WorkerExecutorSource source(directory, rig.buffers());
+        const std::uint64_t before = source.generation();
+
+        add_worker(directory);
+
+        EXPECT_NE(source.generation(), before);
     }
 } // namespace

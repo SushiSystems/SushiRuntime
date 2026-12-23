@@ -232,6 +232,12 @@ namespace SushiRuntime
                 void list_devices(std::vector<WorkerDeviceEntry>& out) const;
 
                 /**
+                 * @brief Returns a number that rises whenever list_devices() may list other devices;
+                 *        reads an atomic.
+                 */
+                [[nodiscard]] std::uint64_t device_generation() const noexcept;
+
+                /**
                  * @brief Stops offering a worker for parts and listing its devices until it is
                  *        removed: its engine runs no part.
                  */
@@ -316,6 +322,9 @@ namespace SushiRuntime
 
                 /// @brief The number of alive workers, for alive_count().
                 std::atomic<std::size_t> alive_count_{0};
+
+                /// @brief Raised under the mutex by a registration, a retirement and a refusal of parts.
+                std::atomic<std::uint64_t> device_generation_{0};
 
                 /// @brief Set by close().
                 bool closed_ = false;

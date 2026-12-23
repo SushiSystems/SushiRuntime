@@ -41,6 +41,8 @@ namespace SushiRuntime
 {
     namespace Distributed
     {
+        class SharedBuffers;
+
         /** @brief Holds the bandwidth a worker's link is priced at before any transfer measured it: 1 Gbit/s. */
         constexpr double K_UNMEASURED_LINK_BYTES_PER_SECOND = 1.25e8;
 
@@ -57,14 +59,23 @@ namespace SushiRuntime
         class SUSHIRUNTIME_API WorkerExecutorSource final : public Internal::Coherence::LinkedExecutorSource
         {
             public:
-                /** @brief Builds the source over @p directory, which must outlive it. */
-                explicit WorkerExecutorSource(const WorkerDirectory& directory) noexcept;
+                /** @brief Builds the source over @p directory and @p buffers, which must outlive it. */
+                WorkerExecutorSource(const WorkerDirectory& directory, const SharedBuffers& buffers) noexcept;
 
                 [[nodiscard]] std::vector<Internal::Coherence::PartitionDevice> linked_executors() const override;
+
+                /** @brief Returns whether buffer is shared with the workers; every worker knows the same buffers. */
+                [[nodiscard]] bool knows(GlobalHandle buffer) const override;
+
+                /** @brief Returns WorkerDirectory::device_generation(). */
+                [[nodiscard]] std::uint64_t generation() const noexcept override;
 
             private:
                 /// @brief The master's directory of workers.
                 const WorkerDirectory* directory_;
+
+                /// @brief The buffers a worker may pull.
+                const SharedBuffers* buffers_;
         };
     } // namespace Distributed
 } // namespace SushiRuntime

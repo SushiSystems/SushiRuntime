@@ -41,6 +41,7 @@
 #include <sycl/sycl.hpp>
 
 #include <SushiRuntime/api/graph/dynamic_graph.hpp>
+#include <SushiRuntime/api/graph/graph.hpp>
 #include <SushiRuntime/api/graph/node_options.hpp>
 #include <SushiRuntime/api/runtime/advanced_controls.hpp>
 #include <SushiRuntime/api/runtime/runtime.hpp>
@@ -82,12 +83,14 @@
 #include <SushiRuntime/scripted_worker/scripted_worker.hpp>
 
 #include "support/background_run.hpp"
+#include "support/eventually.hpp"
 
 using namespace SushiRuntime;
 using namespace SushiRuntime::Distributed;
 using namespace SushiRuntime::Internal::Coherence;
 using namespace SushiRuntime::Literals;
 using TestSupport::BackgroundRun;
+using TestSupport::eventually;
 
 namespace
 {
@@ -505,6 +508,12 @@ namespace
                 return agent_.start().is_ok();
             }
 
+            /** @brief Stops the agent, which leaves the cluster. */
+            void stop()
+            {
+                agent_.stop();
+            }
+
             /** @brief Returns what the agent counted. */
             [[nodiscard]] WorkerStatistics statistics() const noexcept
             {
@@ -676,6 +685,96 @@ TEST_F(Medium_WorkSharingCluster, Regression_ThePartsOfACutNodeCountAsOffloaded)
     EXPECT_EQ(cluster.offloaded(), 2u);
     EXPECT_EQ(cluster.statistics().offloaded, 2u);
     EXPECT_EQ(cluster.statistics().completed_remote, 2u);
+}
+
+/**
+ * @brief Tests that a node over a buffer the workers do not know runs whole on this machine.
+ *
+ * The master has one device with a rate, so a node with no part for the worker is not cut and no part
+ * kernel runs.
+ */
+TEST_F(Medium_WorkSharingCluster, Regression_ANodeOverABufferThatWasNotSharedRunsWholeOnThisMachine)
+{
+    share_work(K_RATE);
+    auto local_runs = std::make_shared<std::atomic<int>>(0);
+    auto remote_runs = std::make_shared<std::atomic<int>>(0);
+    install_kernels(master(), band_kernel(local_runs));
+    PartWorker worker(fabric_, part_registry(band_kernel(remote_runs)));
+    ASSERT_TRUE(worker.is_seeded());
+    Cluster cluster = Cluster::attach(master(), InProcessTransport::make_master(fabric_)).value();
+    ASSERT_TRUE(worker.start());
+    ASSERT_TRUE(cluster.wait_for_workers(1, K_WAIT));
+    Buffer<std::uint32_t> input = shared_words(master(), cluster, input_words());
+    Buffer<std::uint32_t> output = master().buffer<std::uint32_t>(K_EXTENT).value();
+    DynamicGraph world = master().dynamic_graph();
+    add_band_node(world, input, output);
+
+    ASSERT_TRUE(world.run().has_value());
+
+    EXPECT_EQ(output.read_range({0, K_EXTENT}).value(), band_reference());
+    EXPECT_EQ(local_runs->load(), 0);
+    EXPECT_EQ(remote_runs->load(), 0);
+}
+
+/** @brief Tests that a graph that ran before a worker came gives it a part in the next run. */
+TEST_F(Medium_WorkSharingCluster, Regression_AWorkerThatComesAfterARunGetsAPartOfTheNext)
+{
+    share_work(K_RATE);
+    auto local_runs = std::make_shared<std::atomic<int>>(0);
+    auto remote_runs = std::make_shared<std::atomic<int>>(0);
+    install_kernels(master(), band_kernel(local_runs));
+    PartWorker worker(fabric_, part_registry(band_kernel(remote_runs)));
+    ASSERT_TRUE(worker.is_seeded());
+    Cluster cluster = Cluster::attach(master(), InProcessTransport::make_master(fabric_)).value();
+    Buffer<std::uint32_t> input = shared_words(master(), cluster, input_words());
+    Buffer<std::uint32_t> output = shared_words(master(), cluster, std::vector<std::uint32_t>(K_EXTENT, K_UNWRITTEN));
+    DynamicGraph world = master().dynamic_graph();
+    add_band_node(world, input, output);
+    ASSERT_TRUE(world.run().has_value());
+    ASSERT_EQ(local_runs->load(), 0);
+
+    ASSERT_TRUE(worker.start());
+    ASSERT_TRUE(cluster.wait_for_workers(1, K_WAIT));
+    ASSERT_TRUE(output.write_range({0, K_EXTENT}, std::vector<std::uint32_t>(K_EXTENT, K_UNWRITTEN)).has_value());
+    ASSERT_TRUE(world.run().has_value());
+
+    EXPECT_EQ(output.read_range({0, K_EXTENT}).value(), band_reference());
+    EXPECT_EQ(local_runs->load(), 1);
+    EXPECT_EQ(remote_runs->load(), 1);
+}
+
+/** @brief Tests that a graph built for a worker that has gone runs whole on this machine, and goes on doing so. */
+TEST_F(Medium_WorkSharingCluster, Regression_AGraphBuiltForAWorkerThatWentRunsWholeOnThisMachine)
+{
+    share_work(K_RATE);
+    auto local_runs = std::make_shared<std::atomic<int>>(0);
+    auto remote_runs = std::make_shared<std::atomic<int>>(0);
+    install_kernels(master(), band_kernel(local_runs));
+    PartWorker worker(fabric_, part_registry(band_kernel(remote_runs)));
+    ASSERT_TRUE(worker.is_seeded());
+    Cluster cluster = Cluster::attach(master(), InProcessTransport::make_master(fabric_)).value();
+    ASSERT_TRUE(worker.start());
+    ASSERT_TRUE(cluster.wait_for_workers(1, K_WAIT));
+    Buffer<std::uint32_t> input = shared_words(master(), cluster, input_words());
+    Buffer<std::uint32_t> output = shared_words(master(), cluster, std::vector<std::uint32_t>(K_EXTENT, K_UNWRITTEN));
+    Graph graph = master().graph();
+    graph.add(K_EXTENT, In(input), Out(output),
+              [](std::size_t index, const std::uint32_t* source, std::uint32_t* target)
+              { target[index] = source[index] + static_cast<std::uint32_t>(index); },
+              split_options(SplitJoin{}));
+    ASSERT_TRUE(graph.run().has_value());
+    ASSERT_EQ(remote_runs->load(), 1);
+
+    worker.stop();
+    ASSERT_TRUE(eventually([&cluster] { return cluster.alive_workers() == 0; }, K_WAIT));
+    ASSERT_TRUE(output.write_range({0, K_EXTENT}, std::vector<std::uint32_t>(K_EXTENT, K_UNWRITTEN)).has_value());
+    ASSERT_TRUE(graph.run().has_value());
+    const std::size_t compiles = graph.compile_count();
+    ASSERT_TRUE(graph.run().has_value());
+
+    EXPECT_EQ(output.read_range({0, K_EXTENT}).value(), band_reference());
+    EXPECT_EQ(local_runs->load(), 1);
+    EXPECT_EQ(graph.compile_count(), compiles);
 }
 
 /**

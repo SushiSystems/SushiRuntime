@@ -38,6 +38,7 @@
 #include <SushiRuntime/core/result.hpp>
 #include <SushiRuntime/core/sushi_ptr.hpp>
 #include <SushiRuntime/memory/residency_reader.hpp>
+#include <SushiRuntime/partition_session/planning_executors.hpp>
 #include <SushiRuntime/partitioning/partition_problem.hpp>
 #include <SushiRuntime/task/node.hpp>
 #include <SushiRuntime/task/placement_memory.hpp>
@@ -56,17 +57,17 @@ namespace SushiRuntime
         };
 
         /**
-         * @brief Builds the problem of nodes over devices, device i standing for device index i.
+         * @brief Builds the problem of nodes over executors, its device i standing for device index i.
          *
-         * Borrowed and HostOnly buffers are left out; an owned buffer keeps its device, any other is
-         * planned. A stated or FixedToHome-and-owned node stays where placement_of() puts it.
+         * Borrowed and HostOnly buffers are left out; an owned buffer keeps its device, any other is planned. A
+         * stated or FixedToHome-and-owned node stays put. A split over a buffer no linked executor knows is local.
          * @param assigned Nodes an earlier partition placed; they count as unstated. nodes outlive the result.
          * @return The problem, or the placement error of a fixed node.
          */
         [[nodiscard]] SUSHIRUNTIME_API Result<GraphPartitionProblem>
         make_graph_partition_problem(const std::vector<sushi_ptr<Graph::Node>>& nodes,
                                      const Graph::PlacementMemory& memory, const Memory::ResidencyReader& directory,
-                                     const std::vector<PartitionDevice>& devices,
+                                     const PlanningExecutors& executors,
                                      const std::set<const Graph::Node*>& assigned = {});
     } // namespace Internal::Coherence
 } // namespace SushiRuntime

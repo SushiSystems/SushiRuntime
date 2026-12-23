@@ -47,25 +47,29 @@ namespace SushiRuntime
     {
         Result<std::optional<Internal::Coherence::GraphPartitionProblem>>
         GraphPartition::answer(const std::vector<sushi_ptr<Internal::Graph::Node>>& nodes,
+                               const Internal::Coherence::PlanningExecutors& executors,
                                Internal::Execution::RuntimeContext& runtime)
         {
             using Problem = std::optional<Internal::Coherence::GraphPartitionProblem>;
             Internal::Coherence::PartitionSessions& sessions = runtime.partitioning();
             answered_again_ = false;
-            if (session_ == nullptr && !sessions.is_active())
+            // A graph with nothing to plan forgets its last problem, so no horizon of that plan makes it stale.
+            const auto nothing_to_plan = [this]
+            {
+                problem_hash_.reset();
                 return Problem();
+            };
             // A split needs two executors; a linked worker's devices count as much as the local ones.
-            std::vector<Internal::Coherence::PartitionDevice> executors = sessions.planning_devices();
-            if (executors.size() < 2)
-                return Problem();
+            if (executors.devices.size() < 2)
+                return nothing_to_plan();
             const Internal::Graph::USMPlacementMemory memory(runtime.memory(), runtime.handle_ports().residency_reader);
             Result<Internal::Coherence::GraphPartitionProblem> graph = Internal::Coherence::make_graph_partition_problem(
-                nodes, memory, runtime.handle_ports().residency_reader, std::move(executors), placed_addresses_);
+                nodes, memory, runtime.handle_ports().residency_reader, executors, placed_addresses_);
             if (!graph)
                 return make_error(std::move(graph.error()));
             // With no buffer to place and no node to cut, the partitioner has nothing to decide.
             if (graph.value().planned_buffers == 0 && graph.value().split_nodes == 0)
-                return Problem();
+                return nothing_to_plan();
 
             const std::uint64_t hash = Internal::Coherence::problem_hash(graph.value().problem);
             // The graph's first problem opens the session this graph alone partitions, measures and journals in.
@@ -99,6 +103,22 @@ namespace SushiRuntime
                    session_->problem_hash() == *problem_hash_ && session_->generation() != generation_;
         }
 
+        bool GraphPartition::executors_changed(const Internal::Coherence::PartitionSessions& sessions) const
+        {
+            return sessions.linked_generation() != linked_generation_;
+        }
+
+        Internal::Coherence::PlanningExecutors
+        GraphPartition::executors(Internal::Execution::RuntimeContext& runtime) const
+        {
+            const Internal::Coherence::PartitionSessions& sessions = runtime.partitioning();
+            if (session_ != nullptr || sessions.is_active())
+                return sessions.planning_executors();
+            Internal::Coherence::PlanningExecutors none;
+            none.linked_generation = sessions.linked_generation();
+            return none;
+        }
+
         PartitionReport GraphPartition::report() const
         {
             return session_ != nullptr ? session_->report() : PartitionReport{};
@@ -106,10 +126,12 @@ namespace SushiRuntime
 
         Result<std::set<const Internal::Graph::Node*>>
         GraphPartition::moved(const std::vector<sushi_ptr<Internal::Graph::Node>>& nodes,
+                              const Internal::Coherence::PlanningExecutors& executors,
                               Internal::Execution::RuntimeContext& runtime)
         {
             std::set<const Internal::Graph::Node*> moved;
-            Result<std::optional<Internal::Coherence::GraphPartitionProblem>> graph = answer(nodes, runtime);
+            Result<std::optional<Internal::Coherence::GraphPartitionProblem>> graph =
+                answer(nodes, executors, runtime);
             if (!graph)
                 return make_error(std::move(graph.error()));
             if (!graph.value())
@@ -119,7 +141,7 @@ namespace SushiRuntime
             for (std::size_t row = 0; row < problem.nodes.size() && row < assignment_.node_devices.size(); ++row)
             {
                 const Internal::Graph::Node* node = problem.nodes[row];
-                if (problem.problem.nodes[row].placed || placed_addresses_.count(node) == 0)
+                if (problem.problem.nodes[row].placed)
                     continue;
                 const std::optional<std::size_t> stated = node->stated_placement();
                 if (!stated || *stated >= devices.size() || !(devices[*stated].executor == assignment_.node_devices[row]))
@@ -128,24 +150,27 @@ namespace SushiRuntime
             if (!answered_again_)
                 return moved;
             // A new answer may cut a node another way, so every cut node, before or after, is placed again.
-            for (std::size_t row = 0; row < problem.nodes.size(); ++row)
-                if (placed_addresses_.count(problem.nodes[row]) != 0 && problem.nodes[row]->placed_split != nullptr)
-                    moved.insert(problem.nodes[row]);
+            for (const Internal::Graph::Node* node : problem.nodes)
+                if (node->placed_split != nullptr)
+                    moved.insert(node);
             for (const Internal::Coherence::PlannedSplit& split : assignment_.splits)
-                if (split.node < problem.nodes.size() && placed_addresses_.count(problem.nodes[split.node]) != 0)
+                if (split.node < problem.nodes.size())
                     moved.insert(problem.nodes[split.node]);
             return moved;
         }
 
         Result<void> GraphPartition::place(const std::vector<sushi_ptr<Internal::Graph::Node>>& nodes,
+                                           const Internal::Coherence::PlanningExecutors& executors,
                                            Internal::Execution::RuntimeContext& runtime)
         {
+            linked_generation_ = executors.linked_generation;
             if (Internal::Graph::all_nodes_on_single_device(
                     nodes, Internal::Graph::K_DEFAULT_PLACEMENT,
                     session_ != nullptr || !placed_addresses_.empty(),
                     runtime.handle_ports().residency_reader))
                 return {};
-            Result<std::optional<Internal::Coherence::GraphPartitionProblem>> graph = answer(nodes, runtime);
+            Result<std::optional<Internal::Coherence::GraphPartitionProblem>> graph =
+                answer(nodes, executors, runtime);
             if (!graph)
                 return make_error(std::move(graph.error()));
             if (!graph.value())

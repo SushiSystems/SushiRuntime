@@ -41,6 +41,8 @@
 #include <SushiRuntime/execution/runtime_context.hpp>
 #include <SushiRuntime/partition_session/graph_partition_problem.hpp>
 #include <SushiRuntime/partition_session/partition_session.hpp>
+#include <SushiRuntime/partition_session/partition_sessions.hpp>
+#include <SushiRuntime/partition_session/planning_executors.hpp>
 #include <SushiRuntime/partitioning/partition_assignment.hpp>
 #include <SushiRuntime/report/partition_report.hpp>
 #include <SushiRuntime/task/node.hpp>
@@ -52,9 +54,9 @@ namespace SushiRuntime
         /**
          * @brief Partitions the nodes of every region of one graph as one problem and states the answer on them.
          *
-         * A node this object placed counts as free in the next problem. The graph's first problem opens
-         * the PartitionSession this object owns, so no other graph's plan or runs reach it. The partitioner
-         * runs again only when the problem's hash changed or a horizon put another plan in force.
+         * A node this object placed counts as free in the next problem. The graph's first problem opens the
+         * PartitionSession this object owns. The partitioner runs again only when the problem's hash changed or a
+         * horizon put another plan in force. A commit hands one executors() to both moved() and place().
          * @see docs/design/GLOBAL_HANDLE/PARTITIONING.md
          */
         class GraphPartition final
@@ -67,13 +69,24 @@ namespace SushiRuntime
                 [[nodiscard]] bool rebalanced() const noexcept;
 
                 /**
-                 * @brief Returns the nodes this object placed that the partition of nodes now puts
-                 *        elsewhere or cuts anew; nothing is placed.
+                 * @brief Returns whether executors behind a link came or went since the last place(), so
+                 *        every node of the graph must be placed again before its next run.
+                 */
+                [[nodiscard]] bool executors_changed(const Internal::Coherence::PartitionSessions& sessions) const;
+
+                /** @brief Returns the executors the graph is planned over now; no device when nothing plans for it. */
+                [[nodiscard]] Internal::Coherence::PlanningExecutors
+                executors(Internal::Execution::RuntimeContext& runtime) const;
+
+                /**
+                 * @brief Returns the nodes the partition of nodes puts on a device they do not state or cuts
+                 *        anew; nothing is placed.
                  * @param nodes Every work node of the graph, in region then recording order.
                  * @return The moved nodes, or the refusal, with each pool's shortfall, of a job no plan fits.
                  */
                 [[nodiscard]] Result<std::set<const Internal::Graph::Node*>>
                 moved(const std::vector<sushi_ptr<Internal::Graph::Node>>& nodes,
+                      const Internal::Coherence::PlanningExecutors& executors,
                       Internal::Execution::RuntimeContext& runtime);
 
                 /**
@@ -84,6 +97,7 @@ namespace SushiRuntime
                  * @return The refusal of a job no plan fits, or the error of a fixed node's placement.
                  */
                 [[nodiscard]] Result<void> place(const std::vector<sushi_ptr<Internal::Graph::Node>>& nodes,
+                                                 const Internal::Coherence::PlanningExecutors& executors,
                                                  Internal::Execution::RuntimeContext& runtime);
 
                 /** @brief Returns the graph's own session; null until its first problem opened one. */
@@ -108,6 +122,7 @@ namespace SushiRuntime
                  */
                 [[nodiscard]] Result<std::optional<Internal::Coherence::GraphPartitionProblem>>
                 answer(const std::vector<sushi_ptr<Internal::Graph::Node>>& nodes,
+                       const Internal::Coherence::PlanningExecutors& executors,
                        Internal::Execution::RuntimeContext& runtime);
 
                 /// @brief The nodes the last place() stated a device on; held so no other node takes an address.
@@ -124,6 +139,9 @@ namespace SushiRuntime
 
                 /// @brief The session's generation when this object took its answer last.
                 std::uint64_t generation_ = 0;
+
+                /// @brief The generation of the executors behind a link the last place() planned over.
+                std::uint64_t linked_generation_ = 0;
 
                 /// @brief Whether the last answer() ran the partitioner rather than reusing its answer.
                 bool answered_again_ = false;

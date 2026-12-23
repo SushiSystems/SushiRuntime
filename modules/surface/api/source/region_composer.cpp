@@ -160,10 +160,14 @@ namespace SushiRuntime
                     return {};
                 }
 
-                /** @brief Returns whether the placement record changed since the last commit. */
-                [[nodiscard]] bool placement_changed(std::uint64_t generation) const noexcept
+                /**
+                 * @brief Returns whether the placement record, or the executors behind a link the graph was
+                 *        planned over, changed since the last commit.
+                 */
+                [[nodiscard]] bool placement_changed(Internal::Execution::RuntimeContext& runtime) const
                 {
-                    return committed_once_ && generation != placement_->generation;
+                    return committed_once_ && (runtime.placement()->generation != placement_->generation ||
+                                               partition_.executors_changed(runtime.partitioning()));
                 }
 
                 /**
@@ -711,8 +715,9 @@ namespace SushiRuntime
                                                            const RuleStamp& stamp, std::map<RegionKey, RegionState>& built,
                                                            Internal::Execution::RuntimeContext& runtime)
                 {
+                    const Internal::Coherence::PlanningExecutors executors = partition_.executors(runtime);
                     Result<std::set<const Node*>> moved =
-                        partition_.moved(graph_work_nodes(rebuilt, dropped, built), runtime);
+                        partition_.moved(graph_work_nodes(rebuilt, dropped, built), executors, runtime);
                     if (!moved)
                         return make_error(std::move(moved.error()));
                     std::set<RegionKey> moved_regions;
@@ -734,7 +739,7 @@ namespace SushiRuntime
                             return stamped;
                         rebuilt.insert(moved_regions.begin(), moved_regions.end());
                     }
-                    return partition_.place(graph_work_nodes(rebuilt, dropped, built), runtime);
+                    return partition_.place(graph_work_nodes(rebuilt, dropped, built), executors, runtime);
                 }
 
                 /**
@@ -929,9 +934,7 @@ namespace SushiRuntime
 
         bool RegionComposer::placement_changed(const ContextHandle& context) const noexcept
         {
-            return state_ != nullptr &&
-                   state_->placement_changed(
-                       Internal::ContextAccess::context(context).placement()->generation);
+            return state_ != nullptr && state_->placement_changed(Internal::ContextAccess::context(context));
         }
 
         void RegionComposer::rearm() noexcept

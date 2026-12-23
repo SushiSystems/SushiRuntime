@@ -319,8 +319,8 @@ namespace SushiRuntime
              * @brief Settles the regions written to since the last run and returns whether
              *        the plan must be composed before the next step.
              *
-             * A change of the runtime's placement rules or of its offload coordinator since the
-             * last commit rebuilds every region, so their nodes are placed under the new state.
+             * A change placement_changed() sees since the last commit rebuilds every region, so their
+             * nodes are placed under the new state.
              * @see modules/surface/api/include/SushiRuntime/api/graph/README.md
              */
             bool plan_is_stale()

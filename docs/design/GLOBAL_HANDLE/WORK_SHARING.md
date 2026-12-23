@@ -113,6 +113,15 @@ completes, and releases its successors, when its last share arrives, so nothing 
 A part the worker cannot run, or one held by a worker that is lost, runs again on this machine
 under a new task id, and the worker is given no further parts.
 
+A plan gives a worker only parts it can run when the plan is made. A part's dispatch names every
+buffer of its kernel, and a worker can pull only a buffer the consumer shared with the cluster. The
+problem therefore asks the linked executors whether they know each of them, and a split over an
+unshared buffer is cut among this machine's devices alone. A graph planned before a worker came,
+left or refused parts is planned again before its next run: the source of the linked executors
+counts those changes, and the graph compares the count with the one it was planned at. Sharing a
+buffer moves no count, since a consumer may share one in every step; a buffer is shared before the
+first run of a graph that uses it.
+
 Two kinds of node are never cut: one the consumer placed, on a device or by a placement rule, and a
 late-bound one, whose window a step sets while a part covers a range fixed at the plan. A node fixed
 to a device by the home of the buffers it writes runs whole there, but its parts may run on any

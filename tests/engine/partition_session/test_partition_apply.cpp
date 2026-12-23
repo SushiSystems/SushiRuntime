@@ -82,12 +82,19 @@ namespace
                 nodes_[2]->io_writes_.emplace_back(buffers_[2]);
             }
 
-            /** @brief Returns the graph's problem over host_key(1) and host_key(2), each in a pool of its own. */
+            /** @brief Returns host_key(1) and host_key(2), each in a pool of its own. */
+            [[nodiscard]] static PlanningExecutors executors()
+            {
+                PlanningExecutors two;
+                two.devices = {PartitionDevice{host_key(1), 1, TransferPathID::named("pcie"), nullptr, nullptr},
+                               PartitionDevice{host_key(2), 2, TransferPathID::named("pcie"), nullptr, nullptr}};
+                return two;
+            }
+
+            /** @brief Returns the graph's problem over executors(). */
             [[nodiscard]] Result<GraphPartitionProblem> problem() const
             {
-                const std::vector<PartitionDevice> devices{PartitionDevice{host_key(1), 1, TransferPathID::named("pcie"), nullptr, nullptr},
-                                                           PartitionDevice{host_key(2), 2, TransferPathID::named("pcie"), nullptr, nullptr}};
-                return make_graph_partition_problem(nodes_, memory_, directory_, devices);
+                return make_graph_partition_problem(nodes_, memory_, directory_, executors());
             }
 
             /** @brief Returns the key of the device node was put on, or nothing when none was stated. */
@@ -207,12 +214,10 @@ namespace
         answer.node_devices = {host_key(1), host_key(2), host_key(1)};
         ASSERT_TRUE(apply_partition(first.value(), answer).has_value());
 
-        const std::vector<PartitionDevice> devices{PartitionDevice{host_key(1), 1, TransferPathID::named("pcie"), nullptr, nullptr},
-                                                   PartitionDevice{host_key(2), 2, TransferPathID::named("pcie"), nullptr, nullptr}};
         const std::set<const Node*> assigned{nodes_[0].get(), nodes_[1].get(), nodes_[2].get()};
         const Result<GraphPartitionProblem> again =
-            make_graph_partition_problem(nodes_, memory_, directory_, devices, assigned);
-        const Result<GraphPartitionProblem> stated = make_graph_partition_problem(nodes_, memory_, directory_, devices);
+            make_graph_partition_problem(nodes_, memory_, directory_, executors(), assigned);
+        const Result<GraphPartitionProblem> stated = problem();
         ASSERT_TRUE(again.has_value());
         ASSERT_TRUE(stated.has_value());
 

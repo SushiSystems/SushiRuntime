@@ -23,11 +23,12 @@
 
 /**
  * @file test_work_sharing.cpp
- * @brief Tests that ListSchedulingPartitioner prices a remote executor's link when it sizes a split.
+ * @brief Tests how ListSchedulingPartitioner cuts a node between this machine and an executor behind a link.
  * @see tests/engine/partitioning/README.md
  * @author Mustafa Garip
  */
 
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <vector>
@@ -46,11 +47,11 @@ using namespace SushiRuntime::Internal::Coherence;
 
 namespace
 {
-    /** @brief Returns one node of 1 000 000 operations over two devices that writes 100 bytes and declares a split of 100 rows. */
-    PartitionProblem divisible_node()
+    /** @brief Returns one node of 1 000 000 operations over devices devices that writes 100 bytes and declares a split of 100 rows. */
+    PartitionProblem divisible_node(std::size_t devices = 2)
     {
         PartitionProblem problem;
-        add_devices(problem, 2);
+        add_devices(problem, devices);
         PartitionNode node;
         node.cost.operations = 1000000;
         node.writes.push_back(add_buffer(problem, 100));
@@ -95,5 +96,34 @@ namespace
     {
         EXPECT_EQ(remote_rows(1.0e12), 50u);
         EXPECT_EQ(remote_rows(0.25), 36u);
+    }
+
+    /**
+     * @brief Tests that a local split gives an executor behind a link no part.
+     *
+     * Of two equal local devices and one behind a free link, the local two halve the rows; with one local
+     * device the node stays whole on it.
+     */
+    TEST(Small_ListSchedulingPartitioner, Regression_ALocalSplitGivesNoPartToAnExecutorBehindALink)
+    {
+        const auto free_link = std::make_shared<const MeasuredLink>(0.0, 1.0e12);
+        PartitionProblem three = divisible_node(3);
+        three.devices[2].link = free_link;
+        three.nodes[0].split->is_local = true;
+        PartitionProblem two = divisible_node(2);
+        two.devices[1].link = free_link;
+        two.nodes[0].split->is_local = true;
+
+        const PartitionAssignment shared = planned(three, speed_model({1.0, 1.0, 1.0}), WorkSharing::Time);
+        const PartitionAssignment whole = planned(two, speed_model({1.0, 1.0}), WorkSharing::Time);
+
+        ASSERT_EQ(shared.splits.size(), 1u);
+        ASSERT_EQ(shared.splits[0].parts.size(), 2u);
+        EXPECT_EQ(shared.splits[0].parts[0].part.end, 50u);
+        EXPECT_EQ(shared.splits[0].parts[0].executor, three.devices[0].executor);
+        EXPECT_EQ(shared.splits[0].parts[1].executor, three.devices[1].executor);
+        EXPECT_TRUE(whole.splits.empty());
+        ASSERT_EQ(whole.node_devices.size(), 1u);
+        EXPECT_EQ(whole.node_devices[0], two.devices[0].executor);
     }
 } // namespace

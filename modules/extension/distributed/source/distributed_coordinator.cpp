@@ -294,7 +294,7 @@ namespace SushiRuntime
             RefusedConnections refused;
 
             /// @brief Lists the devices of the alive workers as executors a plan may cut parts onto.
-            WorkerExecutorSource executors{directory};
+            WorkerExecutorSource executors{directory, buffers};
 
             /// @brief The tasks out on a worker and the nodes they own.
             PendingTasks pending;

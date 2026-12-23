@@ -178,7 +178,7 @@ namespace SushiRuntime
                 Result<void> placed;
                 {
                     SR_ZONE_FINE(runtime.profile_collector(), "plan.partition");
-                    placed = partition.place(nodes, runtime);
+                    placed = partition.place(nodes, partition.executors(runtime), runtime);
                 }
                 if (!placed)
                     return placed;
@@ -240,7 +240,8 @@ namespace SushiRuntime
                 return false;
             if (state_->host_writes && state_->host_writes->written(runtime.handle_ports().host_writes))
                 return false;
-            if (partition_ != nullptr && partition_->rebalanced())
+            if (partition_ != nullptr &&
+                (partition_->rebalanced() || partition_->executors_changed(runtime.partitioning())))
                 return false;
             if (!Detail::RecorderShape::has_shape(recorder, state_->shapes, state_->shape_rules,
                                                    state_->rule_names, state_->shape_scratch))
@@ -295,6 +296,8 @@ namespace SushiRuntime
                 return "the host wrote a buffer of the copy plan";
             if (partition_ != nullptr && partition_->rebalanced())
                 return "a horizon rebalanced the partition";
+            if (partition_ != nullptr && partition_->executors_changed(runtime.partitioning()))
+                return "a worker of the cluster came or went";
             return "the plan was marked for a rebuild";
         }
 
@@ -310,8 +313,9 @@ namespace SushiRuntime
             // A host write between runs left the directory where the stored copy plan does not hold.
             if (state_->host_writes && state_->host_writes->written(runtime.handle_ports().host_writes))
                 return true;
-            // A horizon put another plan in force for the problem this graph was placed by.
-            if (partition_ != nullptr && partition_->rebalanced())
+            // A horizon put another plan in force, or the executors the graph was placed over are others now.
+            if (partition_ != nullptr &&
+                (partition_->rebalanced() || partition_->executors_changed(runtime.partitioning())))
                 return true;
             return state_->placement->generation != runtime.placement()->generation;
         }

@@ -38,7 +38,9 @@ the writer for the bytes it reads, the reader stays on its owner's device, a nod
 carries its axis and extent, its operand maps name the buffers of the node's kernel pointers and its
 `PartCost` is kept, a map over an operand past the node's pointers is refused with `InvalidArgument`,
 a node a placement rule matched counts as placed by the consumer, a late-bound node that declares a
-split carries none, and a `Borrowed` buffer is left out.
+split carries none, and a `Borrowed` buffer is left out. A split is local while the executors behind a
+link lack a buffer of the node's kernel, one no operand map names included, and is not when they know
+both or when there are none.
 
 ## test_partition_apply.cpp
 
@@ -124,8 +126,10 @@ every tally.
 
 `PartitionSessions` given a `LinkedExecutorSource` that lists one device of worker 4 behind a
 `MeasuredLink` plans over local devices only while sharing is `Off`; with `Time` it plans over one
-device more, the last, on worker 4.
+device more, the last, on worker 4. `linked_generation()` and the generation of
+`planning_executors()` are the source's 7 while sharing is on, and zero with sharing `Off` or no
+source. A source that lists nothing leaves the plan without one and still gives its generation.
 
-## compile_partition_session_log_category.cpp, compile_partitioner_factory.cpp and compile_plan_source.cpp
+## compile_partition_session_log_category.cpp, compile_partitioner_factory.cpp, compile_plan_source.cpp and compile_planning_executors.cpp
 
 Each file includes one header alone.

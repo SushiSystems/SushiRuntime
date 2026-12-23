@@ -266,7 +266,7 @@ name, and so does a null `const char*`.
 
 PlanCache holds the plan compiled from one recorder. It is stale until the first build, whenever the recorder's generation() differs from the one the
 plan was built at, whenever the context's placement generation differs from the one the plan was
-compiled under, and whenever its copy plan is not steady or covers a buffer the host wrote since. stale() therefore takes the ContextHandle beside the recorder; it is defined in
+compiled under, whenever its copy plan is not steady or covers a buffer the host wrote since, and, while work is shared, whenever a worker of the cluster came or went since. stale() therefore takes the ContextHandle beside the recorder; it is defined in
 `source/plan_cache.cpp`, since the header cannot see the context. The plan and the list of its recorded nodes sit behind one pointer to
 `Detail::PlanCacheState`, which `source/plan_cache.cpp` defines; the pointer is null until the
 first build. compiled_plan() is protected because the test seams of the owning Graph read it; it

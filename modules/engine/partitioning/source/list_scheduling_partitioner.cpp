@@ -225,14 +225,24 @@ namespace SushiRuntime
                 return cost;
             }
 
-            /** @brief Returns what size_split() knows of each executor of model for work of kind. */
+            /**
+             * @brief Returns what size_split() knows of each executor of model for the parts of entry.
+             * @pre entry declares a split; when that split is local, an executor behind a link cannot run a part.
+             */
             [[nodiscard]] std::vector<SplitExecutor> split_executors(const PartitionModel& model,
-                                                                     const PartTimeSource& times, OperationKind kind)
+                                                                     const PartTimeSource& times,
+                                                                     const PartitionNode& entry)
             {
+                const OperationKind kind = entry.cost.kind;
                 std::vector<SplitExecutor> executors;
                 executors.reserve(model.device_count());
                 for (std::size_t device = 0; device < model.device_count(); ++device)
                 {
+                    if (entry.split->is_local && model.link(device) != nullptr)
+                    {
+                        executors.push_back(SplitExecutor{});
+                        continue;
+                    }
                     const PlannedExecutor& executor = model.executor(device);
                     // A source that cannot price the executor leaves it the constant rate of the profile that prices it.
                     SpeedCurve curve = times.curve(executor, kind);
@@ -252,7 +262,7 @@ namespace SushiRuntime
                     return {};
                 std::vector<SizedPart> parts =
                     size_split(entry.split->axis, entry.split->extent, entry.split->grain, sizing_cost(entry),
-                               split_executors(model, times, entry.cost.kind));
+                               split_executors(model, times, entry));
                 if (parts.size() < 2)
                     return {};
                 return parts;

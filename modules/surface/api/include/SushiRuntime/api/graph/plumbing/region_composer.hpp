@@ -78,8 +78,9 @@ namespace SushiRuntime
                        const ContextHandle& context);
 
                 /**
-                 * @brief Returns whether the context's placement rules or its offload coordinator
-                 *        changed since the last commit; false before the first one.
+                 * @brief Returns whether the context's placement rules, its offload coordinator or, while
+                 *        work is shared, the workers of its cluster changed since the last commit; false
+                 *        before the first one.
                  * @see modules/surface/api/include/SushiRuntime/api/graph/plumbing/README.md
                  */
                 [[nodiscard]] SUSHIRUNTIME_API bool

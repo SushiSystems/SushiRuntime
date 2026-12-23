@@ -209,7 +209,9 @@ kind. The cost model has no launch latency, so a measured profile models these s
 than they run and a horizon would replan and clear the measurement; `slow_compute()` divides each
 throughput and keeps the memory bandwidth, so no horizon replans and a fold still reads compute time. The split test also needs a device with memory of its own; it rewrites each capacity so no
 pool holds the node whole, installs a `LocalPartKernels` with `AdvancedControls::install_part_kernels()`, and the node then runs as parts, at least two calls of the registered kernel, with the bytes of
-the host computation. A dynamic graph and a static graph on one runtime each report their own nodes, each
+the host computation. A region over device-owned buffers runs before anything needs a partition; when a
+second region over a planned buffer opens one, both regions are planned for their copies, by
+coherence_plan_count(). A dynamic graph and a static graph on one runtime each report their own nodes, each
 graph's runs are measured in its report or, when a horizon put a new plan in force, in its journal,
 the runtime reports the static graph, which partitioned last, and the profile file's folder
 holds one journal per graph, `journals_of()` finding them by name.

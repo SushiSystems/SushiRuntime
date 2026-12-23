@@ -157,6 +157,9 @@ namespace SushiRuntime
                 {
                     hash.fold(node.split->axis);
                     hash.fold(node.split->extent);
+                    // Only a local split folds a mark, so a split every executor may share hashes by its bytes alone.
+                    if (node.split->is_local)
+                        hash.fold(1U);
                     fold_split_bytes(hash, *node.split, parts);
                 }
                 fold_ranges(hash, node.read_ranges);

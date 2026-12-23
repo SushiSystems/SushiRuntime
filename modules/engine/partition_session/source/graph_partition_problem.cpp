@@ -42,6 +42,7 @@
 #include <SushiRuntime/core/error.hpp>
 #include <SushiRuntime/machine/node_split.hpp>
 #include <SushiRuntime/machine/operand_map.hpp>
+#include <SushiRuntime/partition_session/linked_executor_source.hpp>
 #include <SushiRuntime/task/kernel_pointers.hpp>
 #include <SushiRuntime/task/node_placement.hpp>
 
@@ -135,9 +136,27 @@ namespace SushiRuntime
                 return operands;
             }
 
-            /** @brief Returns the split the partitioner reads for a node's declared split. */
+            /** @brief Returns whether the executors linked lists know every buffer the kernel of node points to. */
+            [[nodiscard]] bool knows_every_operand(const LinkedExecutorSource& linked, Graph::Node& node)
+            {
+                const Graph::KernelPointers* pointers = node.kernel_pointers();
+                if (pointers == nullptr)
+                    return false;
+                for (std::size_t position = 0; position < pointers->size(); ++position)
+                {
+                    if (!linked.knows(pointers->handle_of(position)))
+                        return false;
+                }
+                return true;
+            }
+
+            /**
+             * @brief Returns the split the partitioner reads for a node's declared split.
+             * @param linked Lists the executors behind a link; null when there is none.
+             */
             [[nodiscard]] Result<PartitionSplit> partition_split(Graph::Node& node, std::size_t index,
-                                                                 const NodeSplit& declared)
+                                                                 const NodeSplit& declared,
+                                                                 const LinkedExecutorSource* linked)
             {
                 Result<std::vector<PartitionOperand>> reads = resolve_operands(node, index, declared.reads);
                 if (!reads)
@@ -152,6 +171,7 @@ namespace SushiRuntime
                 split.reads = std::move(reads.value());
                 split.writes = std::move(writes.value());
                 split.cost = declared.cost;
+                split.is_local = linked != nullptr && !knows_every_operand(*linked, node);
                 return split;
             }
 
@@ -181,9 +201,10 @@ namespace SushiRuntime
         Result<GraphPartitionProblem>
         make_graph_partition_problem(const std::vector<sushi_ptr<Graph::Node>>& nodes,
                                      const Graph::PlacementMemory& memory, const Memory::ResidencyReader& directory,
-                                     const std::vector<PartitionDevice>& devices,
+                                     const PlanningExecutors& executors,
                                      const std::set<const Graph::Node*>& assigned)
         {
+            const std::vector<PartitionDevice>& devices = executors.devices;
             GraphPartitionProblem built;
             built.problem.devices = devices;
             BufferIndex buffers(built, memory, directory, devices);
@@ -198,7 +219,8 @@ namespace SushiRuntime
                 // A part covers a fixed range, so a node whose window a step sets stays whole.
                 if (node.declared_split != nullptr && node.bindings_ == nullptr)
                 {
-                    Result<PartitionSplit> split = partition_split(node, index, *node.declared_split);
+                    Result<PartitionSplit> split =
+                        partition_split(node, index, *node.declared_split, executors.linked.get());
                     if (!split)
                         return make_error(split.error());
                     entry.split = std::move(split.value());

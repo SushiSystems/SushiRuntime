@@ -19,6 +19,8 @@ and `partitioning`, and its sources on `coherence` for `byte_range()`.
 | `partition_ledger.hpp` | `PartitionLedger`, the dispatches, steps and seconds of a plan's runs |
 | `partition_session.hpp` | `PartitionSession` and `PartitionSessionParts`, one graph's plan in force, ledger and journal |
 | `partition_sessions.hpp` | `PartitionSessions` and `PartitionSessionsParts`, which open one session per graph and hold what the sessions share |
+| `linked_executor_source.hpp` | `LinkedExecutorSource`, the port that lists the executors behind a link, says which buffers they know and numbers the changes of the list |
+| `planning_executors.hpp` | `PlanningExecutors`, the executors one plan is made over and the source of those behind a link |
 | `plan_source.hpp` | `PlanSource`, `PartitionPlan` and `HorizonOutcome`, the port a session takes its plans from |
 | `live_plan_source.hpp` | `LivePlanSource`, which plans with the partitioners and judges each horizon |
 | `journal_plan_source.hpp` | `JournalPlanSource`, which answers from the entries of a placement journal |
@@ -44,7 +46,9 @@ other node. A node in the `assigned` set counts as unstated: an earlier partitio
 gave it its device, so partitioning the graph again gives the same problem. A node the consumer
 placed, by a device it stated or a placement rule that matched it, is marked `consumer_placed` and is
 never cut. A late-bound node carries no split into the problem, whatever it declared: a step may set
-its window, and a part covers a range fixed at the plan.
+its window, and a part covers a range fixed at the plan. A split whose kernel points to a buffer the
+executors behind a link do not know is marked `PartitionSplit::is_local`, and its parts stay on this
+machine.
 
 `apply_partition()` states the assigned device on each movable node, or changes nothing and returns
 `InvalidArgument` when the assignment does not fit the problem. The coherence planner then
@@ -61,6 +65,12 @@ with their pools and copy paths, the `TransferPathTally` every transfer path rep
 waiting to be replayed and a weak reference to the session that partitioned last. A graph's first
 problem opens its session with `open()`, and the graph's `GraphPartition` owns it, so two graphs never
 share a plan, a ledger or a journal. A registry with no profiles and no journal opens nothing.
+
+`planning_executors()` gives what a graph is planned over: the runtime's devices and, while sharing
+is on, the executors the `LinkedExecutorSource` lists now. `linked_generation()` is that source's
+generation, zero while sharing is off or no source is set. The API's `GraphPartition` keeps the
+generation its graph was placed at; a graph whose executors came or went since is built again before
+its next run, so a worker that joins gets parts and one that left gets none.
 
 `PartitionSessionsParts::sharing` is the work-sharing switch, a `WorkSharing`: `Time`, `Energy` or
 `Off`. With `Off`, `is_active()` is false and `open()` gives a live session to no graph, so every

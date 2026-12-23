@@ -29,14 +29,19 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <optional>
+#include <utility>
 #include <vector>
 
 #include <SushiRuntime/machine/node_split.hpp>
 #include <SushiRuntime/memory/residency_directory.hpp>
 #include <SushiRuntime/partition_session/graph_partition_problem.hpp>
+#include <SushiRuntime/partition_session/linked_executor_source.hpp>
+#include <SushiRuntime/partition_session/planning_executors.hpp>
 #include <SushiRuntime/task/in_memory_placement_memory.hpp>
 #include <SushiRuntime/task/kernel_pointers.hpp>
 #include <SushiRuntime/task/late_bindings.hpp>
@@ -65,10 +70,43 @@ namespace
     }
 
     /** @brief Returns two devices, host_key(1) and host_key(2), each in a pool of its own. */
-    std::vector<PartitionDevice> two_devices()
+    PlanningExecutors two_devices()
     {
-        return {PartitionDevice{host_key(1), 1, TransferPathID::named("pcie"), nullptr, nullptr}, PartitionDevice{host_key(2), 2, TransferPathID::named("pcie"), nullptr, nullptr}};
+        PlanningExecutors executors;
+        executors.devices = {PartitionDevice{host_key(1), 1, TransferPathID::named("pcie"), nullptr, nullptr},
+                             PartitionDevice{host_key(2), 2, TransferPathID::named("pcie"), nullptr, nullptr}};
+        return executors;
     }
+
+    /** @brief Stands for executors behind a link that know the buffers a test names and no other. */
+    class KnowingSource final : public LinkedExecutorSource
+    {
+        public:
+            /** @brief Builds a source whose executors know known. */
+            explicit KnowingSource(std::vector<GlobalHandle> known) : known_(std::move(known))
+            {
+
+            }
+
+            [[nodiscard]] std::vector<PartitionDevice> linked_executors() const override
+            {
+                return {};
+            }
+
+            [[nodiscard]] bool knows(GlobalHandle buffer) const override
+            {
+                return std::find(known_.begin(), known_.end(), buffer) != known_.end();
+            }
+
+            [[nodiscard]] std::uint64_t generation() const noexcept override
+            {
+                return 1;
+            }
+
+        private:
+            /// @brief The buffers the executors know.
+            std::vector<GlobalHandle> known_;
+    };
 
     /** @brief Holds a writer of a planned buffer and a reader that writes a buffer device 1 owns. */
     class Small_GraphPartitionProblem : public ::testing::Test
@@ -83,6 +121,30 @@ namespace
                 reader_->io_reads_.emplace_back(planned_);
                 reader_->io_writes_.emplace_back(owned_);
                 nodes_ = {writer_, reader_};
+            }
+
+            /** @brief Gives the writer a kernel over both buffers and a split of 16 units that writes the first. */
+            void split_the_writer()
+            {
+                writer_->kernel_pointers_ = std::make_unique<KernelPointers>(
+                    std::vector<KernelPointerSlot>{KernelPointerSlot{planned_, nullptr, std::nullopt},
+                                                   KernelPointerSlot{owned_, nullptr, std::nullopt}},
+                    directory_);
+                auto split = std::make_shared<NodeSplit>();
+                split->extent = 16;
+                split->writes = {OperandMap{0, RangeMap{BandMap{0, 4}}}};
+                writer_->declared_split = split;
+            }
+
+            /** @brief Returns whether the writer's split is local when the executors behind a link know known. */
+            [[nodiscard]] bool is_local_when_linked_know(std::vector<GlobalHandle> known)
+            {
+                PlanningExecutors executors = two_devices();
+                executors.linked = std::make_shared<const KnowingSource>(std::move(known));
+                const Result<GraphPartitionProblem> built =
+                    make_graph_partition_problem(nodes_, memory_, directory_, executors);
+                EXPECT_TRUE(built.has_value());
+                return built.has_value() && built.value().problem.nodes[0].split->is_local;
             }
 
             ResidencyDirectory directory_{0};
@@ -181,6 +243,30 @@ namespace
         EXPECT_EQ(resolved.writes[0].handle, planned_);
         EXPECT_EQ(resolved.writes[0].map, (RangeMap{BandMap{0, 4}}));
         EXPECT_EQ(resolved.cost, split->cost);
+    }
+
+    /**
+     * @brief Tests that a split is local while the executors behind a link lack a buffer of its kernel, the one no
+     *        map names included.
+     */
+    TEST_F(Small_GraphPartitionProblem, Regression_ASplitOverABufferTheLinkedExecutorsDoNotKnowIsLocal)
+    {
+        split_the_writer();
+
+        EXPECT_TRUE(is_local_when_linked_know({planned_}));
+        EXPECT_FALSE(is_local_when_linked_know({planned_, owned_}));
+    }
+
+    /** @brief Tests that a split is not local when no executor sits behind a link. */
+    TEST_F(Small_GraphPartitionProblem, ASplitWithNoLinkedExecutorIsNotLocal)
+    {
+        split_the_writer();
+
+        const Result<GraphPartitionProblem> built =
+            make_graph_partition_problem(nodes_, memory_, directory_, two_devices());
+
+        ASSERT_TRUE(built.has_value());
+        EXPECT_FALSE(built.value().problem.nodes[0].split->is_local);
     }
 
     TEST_F(Small_GraphPartitionProblem, ASplitOverAnOperandPastTheNodesOperandsIsRefused)

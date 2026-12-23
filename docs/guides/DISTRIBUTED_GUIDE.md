@@ -19,7 +19,9 @@ must therefore have been built with a kernel registered under the same name.
 
 A node that states a split can also run in parts across the devices when work sharing is on. A
 part placed on a worker's device is sent the same way: the task carries the part's range and the
-byte runs it writes, and the worker writes only those runs back into the master's buffers.
+byte runs it writes, and the worker writes only those runs back into the master's buffers. Only a
+node whose every buffer was shared with `Cluster::share` is cut onto workers; share them before the
+graph's first run. A graph is planned again before its next run when a worker joins or leaves.
 
 Every task keeps a local fallback: the kernel given to the verb that recorded it. A task the
 master does not send, or takes back, runs on the master, so a cluster that is down costs time

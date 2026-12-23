@@ -148,31 +148,34 @@ modelled slower than that plan or its floor. A consumer-placed node is never cut
   the buffers the reader reads, at most the edge's bytes. A later reader of a buffer the parts wrote
   reads their slices in its place, so each slice is live until its last reader. The expanded problem
   is scheduled like any other.
-- `planned_splits()` gives the assignment one `PlannedSplit` per cut node: per part its `PlannedExecutor` (a `LocalDevice` of this
-  machine; the partitioner places no part on a worker yet), the
+- `planned_splits()` gives the assignment one `PlannedSplit` per cut node: per part its
+  `PlannedExecutor` (a `LocalDevice` of this machine or a `WorkerDevice` behind a link), the
   `SplitPart`, and the ranges the split's operand maps give it, read and written, in operand order
   and one per run. A strided part, such as a block of columns of the rows a part cuts, is a
   `WindowedBandMap` whose runs are exact. The written ranges of one node are disjoint, as the
   consumer promises; reads may overlap. A node whose split writes no operand is never cut.
   `node_devices` names the first part's device for a cut node.
 
-The step drivers, the composer and the copy planner do not read `splits` yet; a cut node runs as
-parts through `Internal::Graph::dispatch_split()` (`engine/task`) once they do.
+`apply_partition()` of `partition_session` puts `splits` on the nodes, and a cut node runs as parts
+through `Internal::Graph::dispatch_split()` (`engine/task`).
 
 `PartitionSplit` holds the split as `make_graph_partition_problem()` resolves it: each `OperandMap`
 of the node's `NodeSplit` becomes a `PartitionOperand`, the buffer handle of that operand with its
 `RangeMap`, and the split's `PartCost` is kept. It holds no callable, so a problem is a plain value.
+`is_local` says that no executor behind a link can run a part: `size_split()` is then given no time
+for one, as for a device with no rate, so only this machine's devices share the axis.
 
 ## Hashes
 
 `problem_hash()` folds every field of a `PartitionProblem` into one FNV-1a value, through the same
 `FNVHash` and `fold_device_key()` that `plan_hash()` and `assignment_hash()` use. A split is
 folded through the `ByteRuns` its operand maps give the whole axis and the equal cut into one part
-per listed device, D + 1 probes per split node, then its `PartCost` terms. The parts the
+per listed device, D + 1 probes per split node, then its `PartCost` terms; a local split folds one
+mark more. The parts the
 partitioner asks for depend on the cost model, which the hash does not see. The API's
 `GraphPartition` runs the partitioner again only when that hash changed, and takes the session's
 answer again when the generation of the graph's own `PartitionSession` moved for the same hash.
-It partitions whenever `PartitionSessions::planning_devices()` lists two or more executors, local
+It partitions whenever `PartitionSessions::planning_executors()` lists two or more executors, local
 devices and the devices of linked workers alike, so a master with one device and one worker cuts a
 split between them.
 
