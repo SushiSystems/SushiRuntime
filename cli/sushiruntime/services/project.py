@@ -98,13 +98,6 @@ _TREE_NAME = {
 }
 
 
-class DistributedRole(str, enum.Enum):
-    """Names the role `sr run --distributed` forwards to the application."""
-
-    master = "master"
-    worker = "worker"
-
-
 class Label(str, enum.Enum):
     # The values are the CTest labels cmake/SushiRuntimeTests.cmake assigns from suite prefixes.
     small = "small"
@@ -698,15 +691,15 @@ def bench(distributed: bool = False, filter: str | None = None,
         console.info(f"Executing: {program.name}")
         if ws.runner.run([str(program), *forwarded], build_dir / "tests", env) != 0:
             failed += 1
-#: The scenario that compares SushiRuntime with other runtimes; only it has contenders.
-K_COMPARISON = "graph_runtimes"
-
     if failed:
         console.error(f"{failed} of {len(programs)} benchmark programs failed.")
         return 1
     console.success(f"{len(programs)} benchmark programs completed.")
     return 0
 
+
+#: The scenario that compares SushiRuntime with other runtimes; only it has contenders.
+K_COMPARISON = "graph_runtimes"
 
 #: The scenario benchmarks of applications/benchmarks that `sr bench <scenario>` runs.
 K_SCENARIOS = (*K_PROGRAM_SCENARIOS, K_COMPARISON)
@@ -721,15 +714,15 @@ def bench_scenario(scenario: str, contenders: bool, options: list[str],
     Args:
         contenders: Also builds and runs the comparison's raw CUDA, Taskflow and Kokkos programs;
             2 with any other scenario.
-    if contenders and scenario != K_COMPARISON:
-        console.error(f"--contenders runs with {K_COMPARISON} only; {scenario} has none.")
-        return 2
     """
     ws = surroundings or Surroundings()
     console = ws.console
     console.header("Scenario Bench")
     if scenario not in K_SCENARIOS:
         console.error(f"No scenario benchmark '{scenario}'; there is {', '.join(K_SCENARIOS)}.")
+        return 2
+    if contenders and scenario != K_COMPARISON:
+        console.error(f"--contenders runs with {K_COMPARISON} only; {scenario} has none.")
         return 2
     tree = build_tree(ws.root, build_type, distributed=distributed)
     env = _run_environment(ws.cfg, tree)
@@ -741,7 +734,7 @@ def bench_scenario(scenario: str, contenders: bool, options: list[str],
 
 
 def run(target: str | None = None, sort: bool = False,
-        distributed_role: str | None = None, build_type: BuildType = K_DEFAULT_TYPE,
+        distributed: bool = False, build_type: BuildType = K_DEFAULT_TYPE,
         app_args: list[str] | None = None, list_all: bool = False,
         surroundings: Surroundings | None = None) -> int:
     ws = surroundings or Surroundings()
@@ -749,7 +742,7 @@ def run(target: str | None = None, sort: bool = False,
     console.header("Project Run")
     root = ws.root
     cfg = ws.cfg
-    build_dir = build_tree(root, build_type, distributed=distributed_role is not None)
+    build_dir = build_tree(root, build_type, distributed=distributed)
     if not build_dir.is_dir():
         console.error(f"{build_dir.name}/ not found. Run `sr build` first.")
         return 1
@@ -768,13 +761,9 @@ def run(target: str | None = None, sort: bool = False,
     if exe is None:
         return 1
 
-    forwarded = list(app_args or [])
-    if distributed_role:
-        forwarded.append(f"--distributed={distributed_role}")
-
     console.info(f"Executing: {exe.name}")
     console.console.print(f"[muted]{exe}[/muted]")
-    return ws.runner.run([str(exe), *forwarded], root, env)
+    return ws.runner.run([str(exe), *(app_args or [])], root, env)
 
 
 def docs(surroundings: Surroundings | None = None) -> int:

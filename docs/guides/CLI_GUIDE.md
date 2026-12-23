@@ -255,17 +255,16 @@ sr run sr_execution_benchmarks -- --gtest_filter='Benchmark_GraphCompile.*'
 sr run sr_surface_tests -- --gtest_shuffle --gtest_break_on_failure
 ```
 
-The two programs of the distributed demo take their own flags the same way:
+`--distributed` runs the program from the tree `sr build --distributed` makes. The two programs of the
+distributed demo are only there, and they take their own flags the same way:
 
 ```bash
-sr run sr_distributed_demo
-sr run sr_distributed_worker -- --master 127.0.0.1:5555
+sr run sr_distributed_demo --distributed
+sr run sr_distributed_worker --distributed -- --master 127.0.0.1:5555
 ```
 
-`--distributed ROLE` appends `--distributed=<role>` to the program's arguments, for a program
-that reads its role from that flag. It accepts `master` and `worker`; any other value stops the
-command with exit code 2 before the program starts. `--type` picks the tree the program runs
-from, Debug by default, and `--asan` runs programs from `build/asan-release/`.
+`--type` picks the tree the program runs from, Debug by default, and `--asan` runs programs from
+`build/asan-release/`.
 
 ## `sr clean` and `sr docs`
 

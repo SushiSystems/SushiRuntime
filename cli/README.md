@@ -155,9 +155,8 @@ picks another tree, and `--build-dir` names a tree outright.
 
 `--distributed` is part of the tree's name: `build/distributed-<type>`, and
 `build/asan-distributed-release` beside a sanitizer. `build`, `test`, `run`, `bench`, `package` and
-`clean` take it, and `run` takes it with its role. A command without it works in the plain tree
-with the layer off. A `default-<type>` tree configured with the layer on is refused until
-`sr clean --type <type> --yes` removes it.
+`clean` take it. A command without it works in the plain tree with the layer off. A `default-<type>`
+tree configured with the layer on is refused until `sr clean --type <type> --yes` removes it.
 
 Every configure passes the compile and link launchers of the memory gate
 (`sushicore.build_admission.launcher_defines`), through ccache when `ccache_exe` or `PATH` has it.

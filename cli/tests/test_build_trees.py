@@ -263,7 +263,7 @@ def test_a_distributed_build_compiles_in_a_tree_of_its_own(command, folder, rig)
 
 @pytest.mark.parametrize("command, folder", [
     (["test", "--distributed"], "distributed-debug"),
-    (["run", "--distributed", "master"], "distributed-debug"),
+    (["run", "--distributed"], "distributed-debug"),
     (["bench", "--distributed"], "distributed-release"),
     (["package", "--distributed"], "distributed-debug"),
 ])

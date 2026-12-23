@@ -32,7 +32,7 @@ from .services import packaging as packaging_svc
 from .services import project as project_svc
 from .services import select as select_svc
 from .services.project import (
-    K_BENCH_TYPE, K_DEFAULT_TREE, K_DEFAULT_TYPE, K_TREE_VARIANTS, BuildType, DistributedRole,
+    K_BENCH_TYPE, K_DEFAULT_TREE, K_DEFAULT_TYPE, K_TREE_VARIANTS, BuildType,
     Label, build_tree)
 from .services.surroundings import Surroundings
 
@@ -260,19 +260,16 @@ def run(
     list_all: bool = typer.Option(
         False, "--all",
         help="With --pick, also list the test and benchmark programs."),
-    distributed: Optional[DistributedRole] = typer.Option(
-        None, "--distributed", metavar="ROLE", case_sensitive=False,
-        help="Run from the tree built with --distributed and forward a role (master|worker) "
-             "to the application."),
+    distributed: bool = typer.Option(
+        False, "--distributed", help="Run from the tree built with --distributed."),
     type: BuildType = _tree_option(K_DEFAULT_TYPE, "the executable is run from"),
     asan: bool = typer.Option(
         False, "--asan",
         help="Run binaries from the build/asan-release tree; the same as --type asan."),
 ):
     """Run a built executable. Args after `--` are forwarded to it."""
-    role = distributed.value if distributed else None
     raise typer.Exit(
-        project_svc.run(target=target, sort=pick or sort, distributed_role=role,
+        project_svc.run(target=target, sort=pick or sort, distributed=distributed,
                         build_type=_tree_type(type, asan), app_args=list(ctx.args),
                         list_all=list_all, surroundings=_surroundings(ctx))
     )

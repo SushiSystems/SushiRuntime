@@ -12,6 +12,7 @@
 - 2026-12-23 — link_security: Added an X25519 key exchange to the handshake, so a secret that leaks later opens no recorded traffic (`x25519.hpp`, `handshake_key.hpp`).
 - 2026-12-23 — transport: Added `TransportLifecycle`, the one start and the one stop both transports share (`transport_lifecycle.hpp`).
 - 2026-12-23 — transport: Removed `exposure()` from `Transport`; `on_peer_refused()` reports a connection that never became a peer (`transport.hpp`).
+- 2026-12-23 — cli: Broke `sr run --distributed`, which takes no role and adds nothing to the program's arguments; both demo programs refused what it added (`cli/sushiruntime/cli.py`).
 - 2026-12-23 — link_security: Added HKDF-SHA256, ChaCha20-Poly1305, the state machine of each side of a handshake and the form of a sealed frame (`master_handshake.hpp`, `worker_handshake.hpp`, `frame_encoder.hpp`, `frame_decoder.hpp`).
 - 2026-12-23 — master_link: Ended a worker that has had a session after 60 s of nothing but refusals; one forged refusal ended it before (`connect_schedule.hpp`).
 - 2026-12-23 — offload_coordination: Logged one line in 10 s for each cause of a refused connection, with the number it leaves out (`refused_connections.hpp`).

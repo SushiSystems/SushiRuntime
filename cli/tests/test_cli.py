@@ -137,23 +137,24 @@ def _demo_tree(built, name: str = "default-debug") -> None:
     program.chmod(0o755)
 
 
-def test_run_forwards_a_known_role(rig):
-    """`sr run --distributed worker` hands the role to the program it runs."""
+def test_run_distributed_hands_the_program_only_its_own_arguments(rig):
+    """`sr run --distributed` runs from the distributed tree and adds nothing to the command."""
     built = rig()
     _demo_tree(built, "distributed-debug")
     result = CliRunner().invoke(
-        app, ["run", "demo", "--distributed", "WORKER"], obj=built.surroundings)
+        app, ["run", "demo", "--distributed", "--", "--port", "5555"], obj=built.surroundings)
     assert result.exit_code == 0, result.output
-    assert built.argv()[-1] == "--distributed=worker"
+    program, *arguments = built.argv()
+    assert Path(program).parent.name == "distributed-debug"
+    assert arguments == ["--port", "5555"]
 
 
-def test_run_rejects_an_unknown_role(rig):
-    """`sr run --distributed <typo>` exits 2 and starts nothing."""
+def test_run_without_the_flag_does_not_look_in_the_distributed_tree(rig):
+    """`sr run` finds no program that only the distributed tree holds."""
     built = rig()
-    _demo_tree(built)
-    result = CliRunner().invoke(
-        app, ["run", "demo", "--distributed", "wroker"], obj=built.surroundings)
-    assert result.exit_code == 2
+    _demo_tree(built, "distributed-debug")
+    result = CliRunner().invoke(app, ["run", "demo"], obj=built.surroundings)
+    assert result.exit_code == 1
     assert built.runner.commands == []
 
 
