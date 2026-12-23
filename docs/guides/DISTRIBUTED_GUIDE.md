@@ -47,11 +47,11 @@ payload is encrypted, and a tag covers the header and the payload:
 | --- | --- | --- |
 | reaches the port without the secret | open connections, each of which the master closes after `handshake_timeout` at the latest | register as a worker, receive a task, read or write a buffer, or take a place from a registered worker (§12) |
 | listens on the wire | see which machines talk, and the type, the length and the time of every frame | read a buffer, a task or the name of a worker, also when they recorded the traffic and get hold of the secret file later; learn the secret |
-| sits on the path and can change packets | end a connection, keep it from coming back while they stay there, and end a worker that has never registered with a forged refusal | change, drop, repeat or reorder a frame unnoticed, since the first such frame ends the connection; pass the handshake as either side, or replay a recorded one |
+| sits on the path and can change packets | end a connection, keep it from coming back while they stay there, and end a worker with forged refusals: at the first when it has never registered, after 60 s of them when it has | change, drop, repeat or reorder a frame unnoticed, since the first such frame ends the connection; pass the handshake as either side, or replay a recorded one |
 | holds the secret | register as a worker, pose as the master, request the bytes of any shared buffer, return any bytes as a task's output | |
 
 A worker is trusted to run the kernel it registered. The layer defends against a worker that
-crashes, stalls or answers late. It does not defend against one that lies.
+crashes, stalls or answers late. It does not check the values a worker returns.
 
 The key exchange, the cipher and the hashes compute the vectors published in RFC 7748, RFC 8439,
 RFC 5869 and FIPS 180-4. Nobody outside the project has reviewed them.
@@ -126,7 +126,7 @@ may leave, and it marks a task only when a registered worker has the kernel at t
 ### Where it listens
 
 `TCPMasterOptions::bind` defaults to `127.0.0.1` and port 0, which takes any free port;
-`transport->local_endpoint()` returns the port once `attach` has returned. To accept workers from
+`transport->local_endpoint()` returns the port after `attach` has returned. To accept workers from
 other machines, write the address out: `0.0.0.0`, `::` or the address of one interface.
 
 | `TCPMasterOptions` field | Default | Meaning |
@@ -175,7 +175,7 @@ secret itself as text, because a process list would show it.
 | `policy` | null, which selects `LeastLoadedOffloadPolicy` | Chooses the worker of each task (§8) |
 | `kernels` | null | A registry the master keeps alive; the master reads no kernel from it |
 | `liveness_timeout` | 5000 ms | Silence after which a worker is closed; workers are told in `WELCOME` |
-| `task_deadline` | 30000 ms | Bound on a kernel's run on a worker; 0 sets no bound |
+| `task_deadline` | 30000 ms | Longest time a task is out without a result, counted from its dispatch or from the last chunk its worker sent or took; 0 sets no bound |
 | `registration_timeout` | 5000 ms | Time a connection that proved the secret has to register |
 | `chunk_bytes` | 262144 | Data bytes per buffer chunk, from 4096 to 1048512 |
 
@@ -221,7 +221,7 @@ until a signal and returns the exit code.
 ### Flags, exit codes and signals
 
 `--master host:port` is the one required flag; `--secret-file path` names the key file. `--help`
-prints every flag, and each flag that takes a value has an environment variable. The tables of
+prints every flag, and each flag that takes a value but `--log-level` has an environment variable. The tables of
 flags, defaults and exit codes are in [the module README](../../modules/extension/distributed/README.md),
 section "worker_main.hpp". The codes a deployment meets: 1 when a flag, a value or the secret is
 wrong or missing, 2 when the master was not reached within the connect timeout (60 s by default), 3
@@ -240,9 +240,8 @@ with code 130 and runs no destructor.
 ### Reconnection
 
 The worker tries the master again after every failure, waiting 100 ms and doubling up to 5 s. It
-resolves the host name on every attempt. `--connect-timeout-s` bounds only the first connection;
-once a worker has registered, it reconnects for as long as it runs, unless `--no-reconnect` was
-given. A master that answers with another secret or another protocol version ends it all the same: at
+resolves the host name on every attempt. `--connect-timeout-s` bounds only the first connection; a
+worker that has registered reconnects for as long as it runs, unless `--no-reconnect` was given. A master that answers with another secret or another protocol version ends it all the same: at
 the first answer for a worker that never registered, after 60 s of nothing else for one that did.
 
 A worker that reconnects is a new worker to the master, with a new id. When it finds a master
@@ -399,9 +398,9 @@ runtime does not see, do it between two runs, since a task that is out may be re
 `cluster.bump_buffer(buffer.handle())` so workers pull the new bytes. When a shared buffer is released,
 the master tells the workers to drop it.
 
-A task that reads and writes one buffer leaves the old bytes in it until its output is back whole, so
-a task that is taken back runs again on what it read the first time. While such a task is out, the
-master holds what comes back in host memory, up to the size of the buffer.
+A task that reads and writes one buffer leaves the old bytes in it until its output is back whole. A
+task that is taken back therefore runs again on what it read the first time. While such a task is out,
+the master holds what comes back in host memory, up to the size of the buffer.
 
 A worker keeps a buffer in the memory of each device that uses it, and in host memory for a host
 kernel. Its cache holds at most `--cache-bytes` in all; without the flag each device gives half of its
@@ -414,8 +413,9 @@ says how. What follows is what happens to a node no rule matches.
 
 At dispatch the master asks an `OffloadPolicy` which worker gets the task, or none. The default,
 `LeastLoadedOffloadPolicy`, keeps a task whose inputs total under 64 KiB on the master and
-otherwise picks the worker with the lowest estimated cost. [the `cluster_load` README](../../modules/extension/cluster_load/README.md),
-section "offload_policy.hpp", has the estimate and which workers are offered.
+otherwise picks the worker with the lowest estimated cost. Section "offload_policy.hpp" of the
+[`cluster_load` README](../../modules/extension/cluster_load/README.md) has the estimate and which
+workers are offered.
 
 To send every task whatever its size, pass a policy with a threshold of 0:
 
@@ -469,8 +469,9 @@ A `WorkerSnapshot` holds the worker's `id`, `name` and `endpoint`, the `facts` o
 When every offloaded task comes back, `completed_remote` follows `offloaded` and the reap
 counters stay at 0. `declined` counts the offloadable dispatches the master ran itself, such as
 tasks under the policy's 64 KiB threshold.
-`tasks_reaped_unacknowledged` or `tasks_reaped_lost_result` above 0 means frames went missing
-between the two machines.
+`tasks_reaped_unacknowledged` above 0 means a worker did not answer a dispatch, most often because its
+job queue was full (`--max-jobs`). `tasks_reaped_lost_result` above 0 means a worker ran a task and
+could not send its result; its log says why.
 
 `cluster.offloaded()`, `declined()`, `redispatched()`, `stale_writebacks()` and
 `alive_workers()` return single values without building the worker list.
@@ -502,7 +503,7 @@ every worker from one commit; `--version` on a worker prints the version it spea
 | --- | --- |
 | One secret for all | Every machine holds the same secret, so a worker that is taken over can pose as the master (§2) |
 | Workers at once | `max_peers` (64) of them. One more is refused with `REJECT(busy)` and tries again after its backoff |
-| Strangers at the port | A connection that has proved nothing costs the master a socket and no thread, and `max_unproved_peers` (32) may be open. One above that takes the place of the oldest connection of the address that holds the most. A flood still keeps workers out when 32 connections arrive within a worker's round trip, each from an address of its own or all from the worker's. Keep the port behind a firewall |
+| Strangers at the port | A connection that has proved nothing costs the master a socket and no thread, and `max_unproved_peers` (32) may be open. One above that takes the place of the oldest connection of the address that holds the most. A flood can still keep workers out: 32 connections within a worker's round trip, from as many addresses or all from the worker's own. Keep the port behind a firewall |
 | Frame size | A frame's payload is at most 1 MiB. A buffer of any size crosses, because it travels in chunks; a task's dispatch, with its list of buffer handles, must fit in one frame |
 | Chunk size | `chunk_bytes` is 256 KiB by default and must lie between 4096 and 1048512 (1 MiB less 64). The master chooses it and tells each worker in `WELCOME` |
 | Short tasks | A task costs its way to the worker and back beside its kernel. With no bytes to move that measured 0.39 to 0.42 ms over loopback on a Ryzen 5 7600X under Windows; a network adds its own delay. Give a worker tasks that run longer than that |
@@ -530,7 +531,7 @@ Find the line you see. The second column says which side shows it.
 | `worker did not start: the secret is empty and '<address>' is no loopback address` | worker, which exits 1 | Give the worker the master's key file with `--secret-file` |
 | `refused a connection from <address>: the connection ended during the handshake` | master | Most often a worker with another secret, or with none; read the worker's log ([Distributed failures](DISTRIBUTED_FAILURES.md)). A port probe looks the same |
 | `no session with the master at <address>: it holds another secret` | worker, which exits 3 | The two key files differ. Copy the master's file to the worker again and compare checksums |
-| `it speaks another protocol version: the peer speaks protocol vX and this build vY` | both; the worker exits 4 | The two programs were built from different commits. Rebuild both from one |
+| `it speaks another protocol version`, then the peer's version and this build's | both; the worker exits 4 | The two programs were built from different commits. Rebuild both from one |
 | `it sent no handshake (HELLO of 32 bytes was due; ...)` | master | A program that is no part of the cluster reached the port. When a worker says the same of a `CHALLENGE`, its `--master` names another server |
 | `it did not prove the secret in time` | master | Something connected and did not finish the handshake: a probe, or a worker too slow to answer. For the second, raise `TCPMasterOptions::handshake_timeout` |
 | `a newer connection took its place` | master | More than `max_unproved_peers` connections were open before one of them had proved the secret (§12). Find what opens them |
@@ -539,7 +540,7 @@ Find the line you see. The second column says which side shows it.
 | `N of M op-tagged nodes will run locally: ...` | master | The counts say why. `no live worker for the op`: no registered worker has that kernel, so check the name on both sides and wait for the worker before the first run. `buffer not shared`: pass every buffer the task touches to `cluster.share()`. `buffer written twice`: the task lists one buffer twice among its writes. `buffer written in part`: it writes only a region of a buffer (§7) |
 | No line: `declined` rises and `offloaded` stays 0 with a worker connected | master's statistics | The task's inputs total under 64 KiB, which the default policy keeps local (§8) |
 | `worker N sent no frame for more than 5000 ms` | master | The worker hung, or the link dropped packets without closing. If the workers are slow and healthy, raise `liveness_timeout` |
-| `task T taken back from worker N: no result within the task deadline` | master | The kernel runs longer than `task_deadline`. Raise it, or set it to 0 for no bound |
+| `task T taken back from worker N: no result within the task deadline` | master | The task had no result and its worker moved no chunk for `task_deadline`, most often because the kernel runs longer. Raise it, or set it to 0 for no bound |
 | `task T: input buffer B version V did not arrive` | worker | The pull went quiet for the pull idle timeout. Check the link; on a slow one raise `--pull-idle-timeout-ms` |
 | `task T: cannot allocate N bytes for buffer B in memory space S (budget X, in use Y)` | worker | The buffers of one task do not fit the cache, or other programs hold the memory. Space 0 is the host's, which gives at most half of the machine's memory; space 1 is device 0. Raise `--cache-bytes`, or free the device |
 | `reading bytes [A, B) of buffer N on device D failed: ...` | master | The device refused a copy: it was lost, or is out of resources. The task runs again; when the line repeats, look at the driver's own message at its end |

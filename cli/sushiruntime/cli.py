@@ -137,8 +137,8 @@ def build(
              "a consumer."),
     force: bool = typer.Option(
         False, "--force",
-        help="If the selected toolchain's compiler is missing, fall back to "
-             "clang++/clang instead of stopping."),
+        help="On Linux, fall back to clang++/clang when the selected toolchain's compiler "
+             "is missing, instead of stopping."),
     no_test: bool = typer.Option(
         False, "--no-test",
         help="Skip compiling the test suite (SR_BUILD_TESTS=OFF). Tests are built by default."),

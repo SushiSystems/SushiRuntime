@@ -5,6 +5,7 @@
 - 2026-12-23 — distributed: Counted the parts of a cut node sent to workers in `ClusterStatistics::offloaded`, as `completed_remote` counts them (`distributed_coordinator.cpp`).
 - 2026-12-23 — distributed: Named `trace` and `fatal` in the help of a worker's `--log-level` and in its refusal (`worker_options_parser.hpp`).
 - 2026-12-23 — cli: Corrected the program `sr run` starts with no target, which no build makes (`cli/config.toml`).
+- 2026-12-23 — docs: Corrected the manual against the code: what `task_deadline` bounds, the reap counters, a worker's reconnection, the placement of a stated device, `sr build --force` and `--report` (`docs/guides/`).
 - 2026-12-23 — cli: Raised sushicore to 0.27.1 with the other repositories of the stack (`cli/pyproject.toml`).
 - 2026-12-23 — distributed: Sealed every frame after the handshake with ChaCha20-Poly1305 under a key of its connection and direction; one changed, dropped or repeated on its way ends the connection (B-18, `frame_decoder.hpp`).
 - 2026-12-23 — distributed: Capped the connections that have proved nothing at `max_unproved_peers`, apart from `max_peers`, and ran their handshakes on the accept thread (B-19, `unproved_links.hpp`).

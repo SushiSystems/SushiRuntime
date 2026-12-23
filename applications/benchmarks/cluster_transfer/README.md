@@ -44,8 +44,8 @@ master, or exits with code 5 when it was started with `--no-reconnect`.
 
 A sample is one `Graph::run()` of a graph that was compiled before: the dispatch, the worker's pull of
 the input, the kernel, the output's way back into the master's buffer, and the result. Before each
-sample a kernel on the master's device writes a new input, and after it the output is compared with
-the expected values; both are outside the clock.
+sample of `both_ways` a kernel on the master's device writes a new input, and after every sample the
+output is compared with the expected values. Both are outside the clock.
 
 | Case | Moves |
 | --- | --- |

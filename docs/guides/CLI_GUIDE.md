@@ -98,7 +98,7 @@ environment variable `SR_SYCL_TOOLCHAIN` overrides the recorded choice for one c
 
 ## `sr build`
 
-Configures when needed and builds the library and its test programs.
+Configures when needed and builds the library, its tests, the examples and the benchmarks.
 
 ```bash
 sr build                  # Debug build (the default), in build/default-debug
@@ -110,15 +110,15 @@ sr build --jobs 8         # compile with eight parallel jobs
 sr build --report         # print the time and peak memory of each kind of build edge
 sr build --lean           # no tests, examples or benchmarks, as a package build of the runtime
 sr build --build-dir build/mine  # build in this tree, below the checkout, not the type's tree
-sr build --force          # fall back to clang++/clang when the selected toolchain's
-                          # compiler is missing
+sr build --force          # on Linux, fall back to clang++/clang when the selected
+                          # toolchain's compiler is missing
 ```
 
 `--type` (`-t`) takes `debug`, `release`, `relwithdebinfo`, `asan` or `tsan`. Each type builds
 in its own tree, `build/default-<type>`, so switching type recompiles nothing; the `asan` type
 builds into `build/asan-release` with CUDA off, and `tsan` into `build/tsan-relwithdebinfo` on
-Linux. A configure that would give a tree another type than the one cached in it is refused. `test`, `run`, `package` and `env` take `--type` too and
-default to Debug; `bench` defaults to Release.
+Linux. A configure that would give a tree another type than the one cached in it is refused. `test`,
+`run`, `package` and `env` take `--type` too and default to Debug; `bench` defaults to Release.
 
 On Windows `sr build --rocm` also offloads to an AMD GPU when the ROCm route is installed under
 `~/.sushisystems`: the toolkit in `rocm/<version>`, readable device libraries in
@@ -129,24 +129,25 @@ different AMD GPUs states which one. `sr build --type asan` leaves it out, and
 `sr test` and `sr run` on a tree that offloads to it load the HIP adapter and put the toolkit
 on `PATH`.
 
-`--jobs N` (`-j N`) passes `--parallel N` to the compile step. Without it the job count is the
-hardware threads, and `CMAKE_BUILD_PARALLEL_LEVEL` applies when set. Every compile and link
-runs behind a memory gate that admits it when its measured peak fits in the free memory;
-creating `build/build_gate/stop` makes the gate refuse every edge until the file is deleted.
+`--jobs N` (`-j N`) passes `--parallel N` to the compile step. Without it the job count is
+`CMAKE_BUILD_PARALLEL_LEVEL` when that is set, else the hardware threads. Every compile and link runs
+behind a memory gate, which admits it when its measured peak fits in the free memory or when nothing
+else runs. Creating `build/build_gate/stop` makes the gate refuse every edge until the file is
+deleted.
 
-`--report` prints, per kind of build edge, the count, the total and longest time and the peak
-memory, then the lowest free memory of the run and the slowest edges. It writes the same into
-`build_report.json` in the tree.
+`--report` prints the wall time and, per kind of build edge, the count, the total and longest time and
+the largest peak memory the gate has measured for that kind in any tree. The lowest free memory of the
+run, the slowest edges and the heaviest units follow. It writes the same into `build_report.json` in
+the tree.
 
 The ASan tree leaves the benchmark programs out. They replace the global `operator new` and
 `operator delete` to count allocations, which AddressSanitizer also replaces; on Windows the
 two collide at link time. Run benchmarks from a Release tree: `sr build --type release`, then
 `sr bench`.
 
-AddressSanitizer on Windows needs an intel/llvm bundle that ships compiler-rt. When
-`lib/clang/<version>/lib/windows/clang_rt.asan_dynamic-x86_64.lib` is missing from the
-toolchain, the link fails and a newer bundle is the fix. The CLI handles three more details
-there:
+AddressSanitizer on Windows needs an intel/llvm bundle that ships compiler-rt. When the toolchain has
+no `clang_rt.asan*` under `lib/clang/<version>/lib`, `sr build --type asan` stops with a message
+before it configures, and a newer bundle is the fix. The CLI handles three more details there:
 
 - It passes `-Xarch_host -fsanitize=address`. `-fsycl` compiles a translation unit for the
   host and for the SPIR-V device, and no device AddressSanitizer exists; the unqualified flag
@@ -194,8 +195,9 @@ sr test --jobs 3                                 # run at most 3 tests at once
 globs to leave out. The command runs each shard whose program can hold such a case, with the filter
 narrowed to it, and warns when no shard can; `tests/README.md` describes the shards. A shard with no
 matching case runs 0 tests and passes, so read the counts. `--repeat` (`-r`) uses CTest's `--repeat
-until-fail`, and with `--filter` runs the cases of each shard that many times. `--jobs` (`-j`) sets how many tests run at once and is passed
-to ctest as `--parallel`; left out, the command runs one per core, lowered to fit the free memory.
+until-fail`, and with `--filter` runs the cases of each shard that many times. `--jobs` (`-j`) sets
+how many tests run at once and is passed to ctest as `--parallel`. Left out, it is the hardware
+threads less four, lowered to fit the free memory.
 
 For a GoogleTest option CTest does not expose, run the program with `sr run` and pass the
 option after `--`.
@@ -203,8 +205,8 @@ option after `--`.
 ## `sr bench`
 
 Runs every `sr_<module>_benchmarks` program in `build/default-release/tests/`, one after another.
-`--type` picks another tree. A benchmark
-measures and is not a test, so CTest does not register these programs.
+`--type` picks another tree. A benchmark measures and is not a test, so CTest does not register these
+programs.
 
 ```bash
 sr bench                         # every benchmark program
@@ -213,9 +215,9 @@ sr bench --distributed           # run against a build with the distributed laye
 ```
 
 `sr bench <scenario>` runs a scenario benchmark of `applications/benchmarks/` from the same tree
-instead; what follows `--` goes to its program. `graph_runtimes`
-appends its rows to `graph_runtimes.csv` in the tree unless the options name a `--csv`. Its
-program lists the rows the options select, and each row runs in a process of its own.
+instead; what follows `--` goes to its program. `graph_runtimes` appends its rows to
+`graph_runtimes.csv` in the tree unless the options name a `--csv`. Its program lists the rows the
+options select, and each row runs in a process of its own.
 `--contenders` also configures and builds the scenario's contenders, raw CUDA, Taskflow and
 Kokkos, in `build/contenders-release` and runs each one's rows the same way.
 
@@ -259,7 +261,7 @@ sr run sr_surface_tests -- --gtest_shuffle --gtest_break_on_failure
 ```
 
 `--distributed` runs the program from the tree `sr build --distributed` makes. The two programs of the
-distributed demo are only there, and they take their own flags the same way:
+distributed demo are only there. They take their own flags the same way:
 
 ```bash
 sr run sr_distributed_demo --distributed

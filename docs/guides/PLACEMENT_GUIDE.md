@@ -13,7 +13,7 @@ person running it says where each group goes.
 A node carries two facts in `NodeOptions`: a `PlacementClass`, built from a dotted name such as
 `sushiai.replica` or `sushiengine.physics`, and an optional placement key, such as a replica or an
 island index. `0` is a key like any other; no key is `std::nullopt`. A node that states neither
-runs where it ran before rules existed.
+runs where it ran before rules existed, unless a rule matches its operation.
 
 A class keeps the hash of its whole name and of each prefix that ends before a dot, up to four of
 them, so a rule can name a family of classes by its prefix. It stores no name and owns nothing.
@@ -84,25 +84,29 @@ a replay reads no rule; `PlanNode::placement_rule` reports the winner.
 
 ## 4. On one machine
 
-The rules decide where data lives, and a tracked node runs where its memory lives. A scope's
-buffer lands on the device its rule names: the device of that index, the device that holds that `DeviceKey`, the first of that kind, or
-the first with at least that much memory. A key names the same card whatever order the devices are
-listed in; `Runtime::device_key()` gives the key of a device and `Runtime::device_index()` the
-position a key holds in this run. A rule whose machine part names another machine makes
-the target absent here. When the target is absent, `Local` and `Wait` place the node at once as
-they would with no rule, since a local device never appears during a run, and `Fail` returns
-`ErrorCode::InvalidArgument` naming the rule and the device.
+The rules decide where data lives, and a tracked node runs where its memory lives. A scope's buffer
+lands on the device its rule names: the device of that index, the device that holds that `DeviceKey`,
+the first of that kind, or the first with at least that much memory. A key names the same card
+whatever order the devices are listed in. `Runtime::device_key()` gives the key of a device and
+`Runtime::device_index()` the position a key holds in this run.
 
-A node may state its own device; it wins over the device that owns its memory when the two share a
-SYCL context. When they do not, a `FixedToHome` node is refused, and a `Rebindable` node (a
-capture launch, or `Recorder::task` with handles) is placed there and its regions are copied. The
-runtime plans the copies a node's reads need on its device; a program records no copy node.
+A rule whose machine part names another machine makes the target absent here. A local device never
+appears during a run, so `Local` and `Wait` then place the node at once as they would with no rule.
+`Fail` returns `ErrorCode::InvalidArgument` naming the rule and the device.
+
+A node may state its own device, which then wins over the device that owns its memory. A
+`Rebindable` node (a capture launch, or `Recorder::task` with handles) runs there and its regions are
+copied. A `FixedToHome` node runs there only when the two devices share a SYCL context and its memory
+is not device USM of the other one; otherwise it is refused. The runtime plans the copies a node's
+reads need on its device; a program records no copy node.
 
 ## 5. Across machines
 
 With a cluster attached, a node whose winning rule names a worker, by its name or by one of its
 labels, is dispatched to that worker, on the device the rule's device part picks from the facts
-the worker reported. A worker reports its name, its operating system, its devices and its labels
+the worker reported. A rule with a device part alone sends the node to a worker too, when the master
+has no such device. A worker without a kernel for the node, or without the device, counts as absent.
+A worker reports its name, its operating system, its devices and its labels
 each time it connects; a person adds labels with `--label key=value` or `SR_WORKER_LABELS`.
 
 | The target worker is | What happens |
@@ -110,7 +114,7 @@ each time it connects; a person adds labels with `--label key=value` or `SR_WORK
 | Alive, with a free slot | The node is dispatched to it, on the chosen device |
 | Alive, at its job limit | The node is held and offered again when the worker frees a slot, whatever the rule's absent policy says |
 | Absent | `Local` runs the node on the master; `Wait` holds it until the worker returns or the bound passes, then runs it on the master; `Fail` ends the run with an error naming the rule and the target |
-| Out of the node's reach: the node names no operation, a buffer it touches is not shared, two of its writes name one buffer, it writes only a region of a buffer, or the step set its late-bound window | `Local` and `Wait` run the node on the master at once, since waiting cannot change the node, and log one warning per rule and reason naming the rule, the node and the reason; `Fail` ends the run with `ErrorCode::InvalidArgument` naming the rule and the reason |
+| Out of the node's reach: the node names no operation, the plan cut it into parts, a buffer it touches is not shared, two of its writes name one buffer, it writes only a region of a buffer, or the step set its late-bound window | `Local` and `Wait` run the node on the master at once, since waiting cannot change the node, and log one warning per rule and reason naming the rule, the node and the reason; `Fail` ends the run with `ErrorCode::InvalidArgument` naming the rule and the reason |
 | Out of attempts: the node was sent to a worker and taken back as many times as one run allows | The same as the row above, with `ErrorCode::InvalidState` for `Fail`; a node no rule places runs on the master |
 | This machine | The node runs on the master |
 

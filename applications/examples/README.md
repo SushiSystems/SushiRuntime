@@ -38,7 +38,8 @@ distributed layer is enabled (`sr build --distributed`).
 
 A program returns 0 when its own check holds and 1 when it does not. The check compares what
 the run wrote with a value computed on the host, and the last line printed is
-`result: CORRECT` or `result: WRONG`. A number that depends on the machine, a duration or a
+`result: CORRECT` or `result: WRONG`; the distributed demo prints its result first and its counters
+after it. A number that depends on the machine, a duration or a
 count of steps in a time budget, is labelled as such in the output and is not compared. A
 target is named after its file: `sr run sr_quickstart`, `sr run sr_adapter_demo`.
 
@@ -451,12 +452,12 @@ file that changes. The header and the host do not, because neither names the lib
 ## distributed_demo.cpp
 
 The master of the distributed demo. It attaches a master to a runtime with
-`Distributed::Cluster::attach` and a `ClusterOptions`, listens on TCP, waits for one worker, adds
+`Distributed::Cluster::attach`, listens on TCP, waits for one worker, adds
 two vectors and checks every element of the sum. The add is one kernel whose `NodeOptions`
 name the operation `demo.vector_add`. With a worker registered the node runs there: the worker
 pulls the two inputs and streams the sum back. Without one, the kernel given to `add()` runs it
-on this machine. The
-sum is the same either way, because both paths call `add_element()` of `distributed_kernels.hpp`.
+on this machine. The sum is the same either way, because both paths call `add_element()` of
+`distributed_kernels.hpp`.
 
 The program prints where the task ran, which it reads from `Cluster::statistics()`:
 `completed_remote` above 0 means a worker finished it. A run with a worker ends with these lines,
@@ -477,9 +478,9 @@ distributed_demo: N = 1048576, result CORRECT
 | `--elements n` | 1048576 | Length of each vector |
 
 A value follows its flag as the next argument or after `=`. The buffers are shared with
-`Cluster::share()`, which needs the handle `attach()` returned. The default offload policy also keeps a task local when its
-inputs are under 64 KiB, so a run with `--elements` below 8192 reports `declined=1` even with a
-worker connected.
+`Cluster::share()`, which needs the handle `attach()` returned. The default offload policy also keeps a
+task local when its inputs are under 64 KiB, so a run with `--elements` below 8192 reports
+`declined=1` even with a worker connected.
 
 ## distributed_worker.cpp
 

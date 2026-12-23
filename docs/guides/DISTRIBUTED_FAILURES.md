@@ -5,8 +5,8 @@ disagrees with the master on the secret or the protocol version, and how each ca
 the statistics. [The distributed guide](DISTRIBUTED_GUIDE.md) says how to start the layer.
 
 A run that completes leaves the same bytes in the master's buffers as a run with no cluster. The
-master takes a task back whenever it cannot be sure of the result: it ends the task's transfers, so
-late bytes from the old attempt are refused, raises the version of the task's outputs and resubmits
+master takes a task back whenever it cannot be sure of the result. It ends the task's transfers, so
+late bytes of the old attempt are refused, raises the version of the task's outputs and resubmits
 the task. A buffer the task both reads and writes keeps its old bytes until every new one has
 arrived, so the second attempt starts from what the first one started from. One failure leaves no
 bytes to start from, and there the run ends with an error: the last section describes it.
@@ -19,9 +19,10 @@ The worker's process dies or its connection breaks. The master logs:
 worker 1 "node-b" 192.168.1.11:50312 lost: closed by the peer; 1 tasks returned to the scheduler
 ```
 
-The cause is one of `closed by the peer`, `closed by this side`, `read or write failed`,
-`write stalled`, `malformed frame`, `a frame was changed, lost or repeated on its way` or
-`a frame handler failed`, followed by the reason in brackets when there is one. The returned tasks go
+The cause is `closed by the peer`, `closed by this side`, `read or write failed`, `write stalled`,
+`malformed frame`, `a frame was changed, lost or repeated on its way` or `a frame handler failed`,
+followed by the reason in brackets when there is one. A worker that stops in order gives `said GOODBYE`
+and its reason. One that breaks the protocol gives `sent` and the frame at fault. The returned tasks go
 to another worker or run on the master. `peers_lost` rises by one and `redispatched` by the number of
 tasks.
 
@@ -71,12 +72,12 @@ The last two apply even with `task_deadline` at 0.
 
 ## The master is lost
 
-The master is the one process a run cannot lose: if it dies, the run dies with it. A worker
-survives. It logs the loss, drops the tasks it had queued and reconnects:
+The master is the one process a run cannot lose: the run ends with it. A worker goes on. It logs the
+loss, drops the tasks it had queued and reconnects:
 
 ```
 master (peer 1) lost: closed by the peer; queued jobs are dropped and the transport decides whether to reconnect
-cannot reach master 192.168.1.10:5555 (192.168.1.10): <OS reason>; attempt 1, next in 100 ms
+cannot reach master 192.168.1.10:5555 (192.168.1.10): <OS reason>; attempt 1, next in 200 ms
 ```
 
 The `cannot reach master` line is logged for the first failed attempt and every tenth after it.
@@ -128,7 +129,7 @@ refused a connection from 192.168.1.11:50312: it speaks another protocol version
 The worker logs two lines and exits with code 4:
 
 ```
-no session with the master at 192.168.1.10:5555: it speaks another protocol version: the peer speaks protocol v6 and this build v7; build both ends from one commit; failure 1
+no session with the master at 192.168.1.10:5555: it speaks another protocol version: the peer speaks protocol v7 and this build v6; build both ends from one commit; failure 1
 the handshake with master 192.168.1.10:5555 failed, attempt 1; build both from one commit and check the master's address; this worker serves no one from here on
 ```
 

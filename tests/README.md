@@ -6,14 +6,14 @@
 test that crosses modules belongs to the highest-tier module it uses, in the file of the unit whose
 behaviour it checks. `sushicore.tools.testing.check_test_mirror` checks the mirror.
 
-Each `tests/<tier>/<module>/` folder has a `CMakeLists.txt` that builds `sr_<module>_tests` and,
-under `SR_BUILD_BENCHMARKS`, `sr_<module>_benchmarks`, and a `README.md` that records what its tests
+Each `tests/<tier>/<module>/` folder has a `CMakeLists.txt` that puts the module's tests into
+`sr_<tier>_tests` and, under `SR_BUILD_BENCHMARKS`, builds `sr_<module>_benchmarks`, and a `README.md` that records what its tests
 prove and why they are built the way they are. `tests/CMakeLists.txt` adds the folder of every
 module that is switched on.
 
 | Folder | Holds | Program |
 | --- | --- | --- |
-| `foundation/`, `platform/`, `engine/`, `surface/`, `extension/` | The tests of each module, one folder per module | `sr_<module>_tests`, `sr_<module>_benchmarks` |
+| `foundation/`, `platform/`, `engine/`, `surface/`, `extension/` | The tests of each module, one folder per module | `sr_<tier>_tests`, `sr_<module>_benchmarks` |
 | `package/` | A consumer project that builds against an installed SushiRuntime | `Package.InstallsToAPrefix`, `Package.RunsAConsumerWithNothingButThePrefix` |
 
 `tests/surface/api/test_sushiruntime.cpp` builds its own program, `sr_api_allocation_tests`: it
