@@ -115,10 +115,10 @@ load, which then run 1.82 times slower: 529 us in place of 291 for a replayed W3
 row, of every runtime, on that state. The scheduler's own rows keep the GPU at low load, so they
 still run partly below P2; a context can do no other.
 
-The scheduler's workers sleep for 100 us when they find no work, and on Windows a sleep lasts until
-the next tick of the system timer. The tick is 15.6 ms unless a running program asks for a finer
-one, so the scheduler's rows move with what else runs. `sleep_100us_median_us` records the sleep
-the row met. Locking the GPU's clocks (`nvidia-smi -lgc` and `-lmc`, as an administrator) and
+The scheduler's workers pause for 100 us when they find no work, and on Windows a pause or a sleep
+of that length lasts until the next tick of the system timer. The tick is 15.6 ms unless a running
+program asks for a finer one, so the scheduler's rows move with what else runs.
+`sleep_100us_median_us` records the sleep the row met. Locking the GPU's clocks (`nvidia-smi -lgc` and `-lmc`, as an administrator) and
 closing other programs make rows comparable across sessions.
 
 ## What differs between runtimes

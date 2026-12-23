@@ -78,6 +78,7 @@ namespace SushiRuntime
     namespace Internal::Scheduler 
     {
         class Deque;
+        class IdlePause;
         class Task;
 
         /**
@@ -130,6 +131,14 @@ namespace SushiRuntime
                 void set_executor(Executor* executor) noexcept;
 
                 /**
+                 * @brief Names the pause a worker thread makes when it finds no work during a run.
+                 * @pre Called before start(); the rounds of an executor make no pause.
+                 * @param pause Must outlive the scheduler; null keeps the pool's own.
+                 * @see modules/engine/scheduler/README.md
+                 */
+                void set_idle_pause(IdlePause* pause) noexcept;
+
+                /**
                  * @brief Starts the persistent background worker threads.
                  *
                  * Must be called exactly once after construction. Workers remain
@@ -180,7 +189,7 @@ namespace SushiRuntime
                  */
                 void stop();
 
-                /** @brief Submits a new task to the injector queue. */
+                /** @brief Queues a new task on the injector and ends the pause of one worker. */
                 void submit(Task* task);
 
                 /**

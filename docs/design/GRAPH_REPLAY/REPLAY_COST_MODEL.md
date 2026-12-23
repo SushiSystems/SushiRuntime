@@ -320,10 +320,9 @@ WDDM sets `L`. One launch costs 4.3 us per graph and 4.8 us per stream kernel on
 these floors are what replay removes, so the replay phases move Windows rows most. The table holds
 no Linux run; phase 15 records the driver model so the two can be compared once one exists.
 
-`WorkerThreads::dispatch_loop` sleeps `std::chrono::microseconds(100)` after 100 idle rounds with
-no event in flight (`worker_threads.cpp:99-103`). On Windows the sleep lasts until the system tick,
-15.6 ms unless another program asks for a finer one; the comparison records it per row as
-`sleep_100us_median_us`. A pause made finer, a waitable timer created with
+`WorkerThreads::dispatch_loop` pauses for 100 us (`TimedIdlePause`) after 100 idle rounds with no
+event in flight. On Windows the pause lasts until the system tick, 15.6 ms unless another program
+asks for a finer one; the comparison records it per row as `sleep_100us_median_us`. A pause made finer, a waitable timer created with
 `CREATE_WAITABLE_TIMER_HIGH_RESOLUTION`, lasted 513 us on Windows 10 build 19044 and slowed every
 layer-0 row, 1.3 to 1.4 times on W1 and 1.6 to 2.6 times on W2 and W3: idle workers that wake
 thirty times as often take the cores the busy ones run on. Parking an idle worker on a condition
@@ -332,7 +331,12 @@ variable until a push, an arm or a shutdown raises a wake count lost too (B-226)
 another program, made the park slower on 22 rows: 0.99 to 3.94 times, a median of 1.73, as 149.8
 against 589.7 us a step on W2 at W = 16. The sleep arm's median row met the 15.6 ms tick. With the
 park every push also signals the idle condition variable; which part of the loss that is was not
-split. The sleep stays as it is.
+split. A local run therefore ends no pause; only a task that comes back from another machine does
+(`LAYERED_EXECUTION` phase 34). With that wake in place, five passes of the 24 rows stood against
+five before it and the two recorded runs: no row had its quartiles apart and a gap above the one
+between two runs of one build. W1 at N = 1 in `run(1)` swings most, because a sample of 100 steps
+holds a 15.6 ms pause or none: 34 to 201 us as the median of 101 samples on one build, 48 to 68 in
+six runs on a quiet machine, against 40 to 68 before the wake.
 
 ## SOLID seams
 

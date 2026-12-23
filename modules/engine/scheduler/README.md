@@ -520,20 +520,10 @@ This lets the pool be reused across graph execution rounds without recreating th
 The owner's own deque is part of the idle condition. Nothing in the wait predicate looks at
 it, and nothing can: the deques are lock-free and no notify accompanies a push. A worker
 that parked while holding queued tasks would strand them until something unrelated woke it.
-The idle branch was unreachable after the first run while the armed flag was never cleared,
-which is why the omission never showed; `disarm()` makes the branch reachable, so the check
-has to be there.
 
-The park has no timeout. Every term of the predicate is changed under `PendingWork::mutex_`, by
-`arm_for_execution`, `stop`, `submit`, `submit_batch`, `drain_pending_submissions` and the
-rebalancer's rescue path, so a state change cannot be missed and a periodic re-check would
-find nothing.
-
-This is the co-tenancy guarantee for a pool that is not running. A 10 ms poll cost every
-worker a wakeup and a `PendingWork::mutex_` acquisition a hundred times a second while the runtime
-did nothing: cache and lock traffic against the host's own threads on a machine where the
-runtime is a guest, and enough to keep a laptop out of its deep idle states. A parked worker
-costs nothing.
+The park has no timeout, so a parked worker takes nothing from the host's own threads. Every term
+of the predicate is changed under `PendingWork::mutex_`, by `arm_for_execution`, `stop`, `submit`,
+`submit_batch`, `drain_pending_submissions` and the rebalancer's rescue path, so no change is missed.
 
 ##### Polling
 
@@ -544,9 +534,16 @@ current run fails and the pool stays re-armable.
 
 ##### Backoff
 
-A worker holding in-flight events never sleeps, because its
-successors wait on its poll; it yields. Others yield for the first 100 spins and then sleep
-100 microseconds at a time.
+A worker holding in-flight events never pauses, because its successors wait on its poll; it
+yields. Others yield for the first 100 spins and then enter an `IdlePause`: a `TimedIdlePause` of
+100 us, or the one `set_idle_pause()` names. On Windows 100 us last until the timer tick, up to
+15.6 ms.
+
+`submit()` wakes one paused worker, so a node that ran elsewhere releases its successors at once:
+`complete_remote()` submits them. `stop()` wakes every one. `arm_for_execution()` and
+`submit_batch()` wake none, because waking the idle workers slows a local run
+([measured](../../../docs/design/GRAPH_REPLAY/REPLAY_COST_MODEL.md#windows)). A worker looks for
+work under the lock a wake takes, so it does not sleep past a task queued before the wake.
 
 Stall-attribution timing is gated on `profiling_active_`, so a run without profiling takes
 no clock samples in this loop. The four buckets a worker adds to (busy, stealing, polling, idle)
@@ -752,7 +749,7 @@ acquisition, one `inflight_` increment and one wake burst, where there would be 
 per root. The `inflight_` increment stays inside the locked region, so tasks are counted
 before any worker can drain them, the same happens-before `submit()` relies on. Roots are
 independent and there are `num_workers_` threads, so one `notify_all` replaces a storm of
-`notify_one` calls; idle workers that find no work sleep again.
+`notify_one` calls; parked workers that find no work park again.
 
 #### Offload coordinator
 
@@ -791,8 +788,7 @@ error. It may run on a pool worker, inside `try_offload()`.
 #### migrate_tasks
 
 `migrate_tasks()` steals up to `count` tasks, lock-free, from the congested worker and puts
-them on the global priority queue for cooler workers to take, then wakes every sleeping or
-idle worker.
+them on the global priority queue for cooler workers to take, then wakes every parked worker.
 
 ## Designs
 

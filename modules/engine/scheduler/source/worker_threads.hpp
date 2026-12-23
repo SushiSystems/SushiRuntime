@@ -30,11 +30,14 @@
 #pragma once
 
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <thread>
 
 #include <SushiRuntime/core/common.hpp>
 #include <SushiRuntime/machine/pin_policy.hpp>
+#include <SushiRuntime/scheduler/idle_pause.hpp>
+#include <SushiRuntime/scheduler/timed_idle_pause.hpp>
 
 #include "pending_work.hpp"
 #include "run_state.hpp"
@@ -70,13 +73,26 @@ namespace SushiRuntime
                 /** @brief Joins nothing: join() ends the threads before the shell is destroyed. */
                 ~WorkerThreads() = default;
 
+                /**
+                 * @brief Names the pause a loop makes when its worker finds no work during a run.
+                 * @pre No thread runs.
+                 * @param pause Not owned; null restores the shell's own.
+                 */
+                void set_idle_pause(IdlePause* pause) noexcept;
+
                 /** @brief Spawns one thread per worker. */
                 void start();
 
-                /** @brief Joins every thread that was spawned. */
+                /** @brief Ends the pause of one loop, once a task from outside is queued. */
+                void wake_one() noexcept;
+
+                /** @brief Ends every pause and joins every thread that was spawned. */
                 void join();
 
             private:
+                /// @brief How long a loop that finds no work pauses before it looks again.
+                static constexpr std::chrono::microseconds K_IDLE_PAUSE{100};
+
                 /** @brief Runs rounds of worker @p thread_id until shutdown; parks and backs off between them. */
                 void dispatch_loop(int thread_id);
 
@@ -85,6 +101,10 @@ namespace SushiRuntime
                 RunState& run_;
                 PinPolicy pinning_;
                 std::size_t first_core_;
+                /// @brief The pause of a shell that was given none.
+                TimedIdlePause timed_pause_{K_IDLE_PAUSE};
+                /// @brief The pause every loop makes; never null.
+                IdlePause* idle_pause_ = &timed_pause_;
                 std::array<std::thread, K_MAX_WORKER_THREADS> workers_;
         };
     } // namespace Internal::Scheduler

@@ -231,6 +231,17 @@ The poller calls `on_local_completion()` before it drops the in-flight count, so
 
 ### Execution and stop
 
+### Medium_PausedPool
+
+The pool is one floating worker on a thread, whose pause is a `ManualIdlePause`: no time ends it.
+Each test starts once the worker has entered it, so a worker that goes on was woken.
+
+| Test | What it proves |
+| --- | --- |
+| `Regression_TheEndOfARemoteNodeWaitsForNoPause` | `complete_remote()` wakes the worker, which runs the node's successor. |
+| `ABatchOfRootsEndsNoPause` | `submit_batch()` wakes no worker; `stop()` then runs the root. |
+| `StoppingThePoolEndsThePause` | `stop()` returns while its worker is in a pause. |
+
 The `Small_` cases build the scheduler over a host context and call `set_executor()` with a
 `SeededExecutor`, so each worker round runs on the test's thread when the test settles the
 executor, and `stop()` runs the rounds left. `ExecutesExactlySubmitted` is the one case on real
@@ -349,6 +360,18 @@ clock and waits for its pause with `wait_for_pauses()`.
 | `Medium_ManualHeartbeatClock.ReleaseAllEndsAPauseNoBeatWasGrantedTo` | `release_all()` ends a pause that no beat was granted to. |
 
 ## test_workload_coordinator.cpp
+
+## test_timed_idle_pause.cpp and test_manual_idle_pause.cpp
+
+`IdlePauseContract` (`tests/support/idle_pause_contract.hpp`) runs on both adapters, the timed one with
+a pause of an hour: a worker with work does not pause, a wake ends the pause of a worker that was just
+told of no work, and `wake_all()` ends two pauses.
+
+| Test | Promise |
+| --- | --- |
+| `Medium_TimedIdlePause.APauseNobodyEndsIsOverAfterItsTime` | A pause of 1 ms ends with no wake. |
+| `Medium_ManualIdlePause.WaitForPausesReturnsDuringThePause` | `wait_for_pauses(1)` returns while the worker is in the pause. |
+| `Small_ManualIdlePause.CountsEveryWake` | Both wakes are counted, though no worker pauses. |
 
 The file covers `WorkloadCoordinator` on `InMemoryTelemetry`, `RecordingTaskMigrator` and
 `RecordingRebalanceStrategy`. The four beat tests call `beat()`, the evaluation one heartbeat makes,

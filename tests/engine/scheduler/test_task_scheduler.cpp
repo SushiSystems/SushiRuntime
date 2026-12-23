@@ -33,6 +33,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <future>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -62,6 +63,7 @@
 #include <SushiRuntime/runtime_assembly/context_factory.hpp>
 #include <SushiRuntime/device/in_memory_queue_factory.hpp>
 #include <SushiRuntime/runtime_assembly/scheduler_factory.hpp>
+#include <SushiRuntime/scheduler/manual_idle_pause.hpp>
 #include <SushiRuntime/scheduler/task_scheduler.hpp>
 #include <SushiRuntime/scheduler/worker_pool_settings.hpp>
 #include <SushiRuntime/sycl/sycl_compat.hpp>
@@ -205,6 +207,17 @@ namespace
         node->mode = Node::ExecutionMode::Host;
         node->submits_device_work_ = false;
         node->native_work = [&runs] { runs.fetch_add(1, std::memory_order_relaxed); };
+        return node;
+    }
+
+    /** @brief Builds a host node that fulfils @p ran when the pool runs it.
+     *  @param ran Must outlive the node; the node runs once. */
+    sushi_ptr<Node> make_announcing_node(std::promise<void>& ran)
+    {
+        sushi_ptr<Node> node = make_sushi<Node>();
+        node->mode = Node::ExecutionMode::Host;
+        node->submits_device_work_ = false;
+        node->native_work = [&ran] { ran.set_value(); };
         return node;
     }
 
@@ -663,6 +676,81 @@ TEST_F(Small_OffloadSeam, Regression_ARunDoesNotEndWhileANodeIsOut)
     ASSERT_EQ(coordinator_.accepted().size(), 1u);
     EXPECT_EQ(while_out, 0) << "the run ended while its node was out";
     EXPECT_EQ(ends, 1);
+}
+
+/** @brief Runs a pool of one worker, which each test finds in a pause that only a wake ends. */
+class Medium_PausedPool : public ::testing::Test
+{
+    protected:
+        Medium_PausedPool()
+            : hardware_(hardware_without_devices({}, 1)),
+              scheduler_(hardware_->make(WorkerPoolSettings{1, 0, PinPolicy::Float}))
+        {
+            scheduler_->set_idle_pause(&pause_);
+            scheduler_->start();
+            scheduler_->arm_for_execution();
+            pause_.wait_for_pauses(1);
+        }
+
+        ~Medium_PausedPool() override
+        {
+            scheduler_->stop();
+        }
+
+        /// @brief How long a woken worker may take.
+        static constexpr std::chrono::seconds K_DEADLINE{5};
+        /// @brief The pause of the worker; declared first, so it outlives the scheduler.
+        Internal::Scheduler::ManualIdlePause pause_;
+        /// @brief The parts the scheduler is built on; no node of these tests asks for a device.
+        std::unique_ptr<Hardware> hardware_;
+        /// @brief The scheduler under test, started and armed.
+        std::unique_ptr<TaskScheduler> scheduler_;
+};
+
+/** @brief Tests that the end of a node that ran elsewhere wakes the worker for its successor. */
+TEST_F(Medium_PausedPool, Regression_TheEndOfARemoteNodeWaitsForNoPause)
+{
+    std::atomic<int> runs{0};
+    std::promise<void> ran;
+    const sushi_ptr<Node> remote = make_counting_node(runs);
+    const sushi_ptr<Node> successor = make_announcing_node(ran);
+    remote->add_successor(successor.get());
+    successor->region.intra_in_degree = 1;
+    successor->arm_in_degree();
+    // The reference is the one a coordinator holds from its accepted offer on.
+    remote->add_ref();
+
+    scheduler_->complete_remote(*remote);
+    const std::future_status released = ran.get_future().wait_for(K_DEADLINE);
+    // The nodes write into this frame, so the pool ends first.
+    scheduler_->stop();
+
+    EXPECT_EQ(released, std::future_status::ready);
+    EXPECT_EQ(runs.load(), 0) << "the pool ran the node that had run elsewhere";
+}
+
+/** @brief Tests that the roots of a local run wake no paused worker. */
+TEST_F(Medium_PausedPool, ABatchOfRootsEndsNoPause)
+{
+    std::atomic<int> runs{0};
+    const sushi_ptr<Node> root = make_counting_node(runs);
+
+    scheduler_->submit_batch({root.get()});
+    const std::size_t wakes = pause_.wakes();
+    // The node writes into this frame, so the pool ends first.
+    scheduler_->stop();
+
+    EXPECT_EQ(wakes, 0u);
+    EXPECT_EQ(runs.load(), 1) << "stop() dropped the root";
+}
+
+/** @brief Tests that stopping the pool ends the pause of its worker. */
+TEST_F(Medium_PausedPool, StoppingThePoolEndsThePause)
+{
+    const std::future<void> stopped =
+        std::async(std::launch::async, [this] { scheduler_->stop(); });
+
+    EXPECT_EQ(stopped.wait_for(K_DEADLINE), std::future_status::ready);
 }
 
 /** @brief Tests that the scheduler runs exactly the tasks submitted. */

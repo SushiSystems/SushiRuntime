@@ -9,6 +9,7 @@ sushiruntime_add_module_tests(
         compile_event_readiness.cpp
         compile_heartbeat_clock.cpp
         compile_heartbeat_drive.cpp
+        compile_idle_pause.cpp
         compile_rebalancer_interfaces.cpp
         compile_scheduler_log_category.cpp
         compile_worker_pool_settings.cpp
@@ -20,6 +21,7 @@ sushiruntime_add_module_tests(
         test_in_memory_event_readiness.cpp
         test_in_memory_telemetry.cpp
         test_manual_heartbeat_clock.cpp
+        test_manual_idle_pause.cpp
         test_offload_gate.cpp
         test_part_ledger.cpp
         test_quiescence_latch.cpp
@@ -33,5 +35,6 @@ sushiruntime_add_module_tests(
         test_task_scheduler.cpp
         test_thermal_proxy_strategy.cpp
         test_thread_heartbeat_drive.cpp
+        test_timed_idle_pause.cpp
         test_worker_pool_sizing.cpp
         test_workload_coordinator.cpp)

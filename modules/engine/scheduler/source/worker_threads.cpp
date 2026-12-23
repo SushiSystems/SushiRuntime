@@ -31,6 +31,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <functional>
 #include <string>
 
 #include <SushiRuntime/log/logger.hpp>
@@ -48,14 +49,25 @@ namespace SushiRuntime
         {
         }
 
+        void WorkerThreads::set_idle_pause(IdlePause* pause) noexcept
+        {
+            idle_pause_ = pause != nullptr ? pause : &timed_pause_;
+        }
+
         void WorkerThreads::start()
         {
             for (std::size_t i = 0; i < rounds_.worker_count(); ++i)
                 workers_[i] = std::thread([this, i] { dispatch_loop(static_cast<int>(i)); });
         }
 
+        void WorkerThreads::wake_one() noexcept
+        {
+            idle_pause_->wake_one();
+        }
+
         void WorkerThreads::join()
         {
+            idle_pause_->wake_all();
             for (std::size_t i = 0; i < rounds_.worker_count(); ++i)
                 if (workers_[i].joinable()) workers_[i].join();
         }
@@ -77,6 +89,8 @@ namespace SushiRuntime
 
             using sclock = std::chrono::steady_clock;
 
+            const std::function<bool()> has_work = [this]
+            { return pending_.has_any() || pending_.is_shutdown(); };
             int spin_count = 0;
             while (true)
             {
@@ -95,12 +109,12 @@ namespace SushiRuntime
                     pending_.wait_for_work();
                 else
                 {
-                    // Idle: spin briefly, then sleep, unless events are in flight to poll.
+                    // Idle: spin briefly, then pause, unless events are in flight to poll.
                     ++spin_count;
                     if (spin_count < 100 || !rounds_.events_empty(thread_id))
                         std::this_thread::yield();
                     else
-                        std::this_thread::sleep_for(std::chrono::microseconds(100));
+                        idle_pause_->enter(has_work);
                 }
                 if (prof)
                     rounds_.add_idle_ns(thread_id, static_cast<std::uint64_t>(

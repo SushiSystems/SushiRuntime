@@ -134,6 +134,11 @@ namespace SushiRuntime
             parts_->executor_rounds.set_executor(executor);
         }
 
+        void TaskScheduler::set_idle_pause(IdlePause* pause) noexcept
+        {
+            parts_->threads.set_idle_pause(pause);
+        }
+
         void TaskScheduler::start()
         {
             bool expected = false;
@@ -218,6 +223,7 @@ namespace SushiRuntime
             task->add_ref();
             parts_->run.quiescence.add();
             parts_->pending.push(task);
+            parts_->threads.wake_one();
             parts_->post_rounds();
         }
 

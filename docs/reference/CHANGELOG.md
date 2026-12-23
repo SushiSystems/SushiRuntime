@@ -6,6 +6,7 @@
 - 2026-12-23 — cli: Raised sushicore to 0.27.0 with the other repositories of the stack (`cli/pyproject.toml`).
 - 2026-12-23 — transfer: Fixed an access violation in copies between devices of two SYCL contexts, such as a CPU and a GPU (B-222, B-238, `host_staged_path.cpp`, `submit_host_join()`).
 - 2026-12-23 — memory: Added the `HostAccess` port and its USM adapter, which copies shared and device memory on the device that owns it (`host_access.hpp`, `usm_host_access.hpp`).
+- 2026-12-23 — scheduler: Ended the pause of an idle worker when a task comes back from another machine; on Windows the pause lasted up to 15.6 ms (`idle_pause.hpp`, `TaskScheduler::submit()`).
 - 2026-12-23 — scheduler: Fixed a `RunBatch` on a cluster, which began its next step or returned while a node of the step was out at a worker (`quiescence_latch.hpp`, `TaskScheduler::close_run()`).
 - 2026-12-23 — execution: Fixed a `RunBatch` started right after another run, which could run its plans out of list order (`scheduler_execution_engine.cpp`, `host_execution_engine.cpp`).
 - 2026-12-23 — core: Added `steady_time()`, a `Clock` reading as a point of the steady clock (`clock.hpp`).
