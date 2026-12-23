@@ -48,9 +48,9 @@ namespace SushiRuntime
 {
     namespace Distributed
     {
-        DispatchRecorder::DispatchRecorder(Graph graph, Interop interop)
+        DispatchRecorder::DispatchRecorder(Graph graph, Interop interop, Ended ended)
             : graph_(std::move(graph)), interop_(std::move(interop)),
-              pinned_life_(make_liveness())
+              pinned_life_(make_liveness()), ended_(std::move(ended))
         {
 
         }
@@ -106,20 +106,27 @@ namespace SushiRuntime
                 }
 
                 // &entry lives in the batch's deque; clear() drops this task before the next batch.
-                auto on_queue = [&entry](sycl::queue& queue,
-                                         const std::vector<sycl::event>& dependencies)
+                auto on_host = [this, &entry]()
+                {
+                    entry.execute_host();
+                    ended_(entry);
+                };
+                auto on_queue = [this, &entry, on_host](sycl::queue& queue,
+                                                        const std::vector<sycl::event>& dependencies)
                 {
                     if (entry.host_kernel != nullptr)
-                        entry.execute_host();
-                    else
-                        entry.execute(queue, dependencies);
+                    {
+                        on_host();
+                        return sycl::event{};
+                    }
+                    entry.execute(queue, dependencies);
+                    ended_(entry);
                     return sycl::event{};
                 };
                 if (entry.host_kernel == nullptr)
                     graph_.recorder().task(std::move(access), std::move(on_queue), On(device));
                 else
-                    graph_.recorder().task(std::move(access), std::move(on_queue),
-                                           [&entry]() { entry.execute_host(); }, On(device));
+                    graph_.recorder().task(std::move(access), std::move(on_queue), on_host, On(device));
             }
             catch (const std::exception& error)
             {

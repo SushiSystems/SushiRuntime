@@ -124,7 +124,12 @@ namespace SushiRuntime
             : kernels_(std::move(kernels)), transport_(transport), device_count_(device_count),
               options_(options), held_(std::make_shared<HeldTasks>()),
               pinner_(cache, transport, options.pull_idle_timeout),
-              recorder_(std::move(graph), std::move(interop)), settler_(transport, held_)
+              recorder_(std::move(graph), std::move(interop),
+                        [this](DispatchEntry& entry)
+                        {
+                            settle(entry, std::string());
+                        }),
+              settler_(transport, held_)
         {
 
         }
@@ -459,19 +464,24 @@ namespace SushiRuntime
             }
 
             for (DispatchEntry& entry : batch.entries())
+                if (!entry.settled)
+                    settle(entry, run_failure);
+        }
+
+        void DispatchExecutor::settle(DispatchEntry& entry, const std::string& run_failure) noexcept
+        {
+            entry.settled = true;
+            try
             {
-                try
-                {
-                    settler_.settle(entry, run_failure);
-                }
-                catch (const std::exception& error)
-                {
-                    settler_.abandon(entry.job, error.what());
-                }
-                catch (...)
-                {
-                    settler_.abandon(entry.job, "unknown exception");
-                }
+                settler_.settle(entry, run_failure);
+            }
+            catch (const std::exception& error)
+            {
+                settler_.abandon(entry.job, error.what());
+            }
+            catch (...)
+            {
+                settler_.abandon(entry.job, "unknown exception");
             }
         }
 

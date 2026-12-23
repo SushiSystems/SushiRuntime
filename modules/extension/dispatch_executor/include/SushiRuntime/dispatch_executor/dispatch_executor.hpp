@@ -186,8 +186,16 @@ namespace SushiRuntime
                  */
                 void put_back(DispatchJob& job);
 
-                /** @brief Runs the recorded batch and settles each of its jobs. */
+                /** @brief Runs the recorded batch, then settles each job whose task never started. */
                 void run_batch(Batch& batch);
+
+                /**
+                 * @brief Reports a job's outcome, or lets its task go when the report fails.
+                 *
+                 * A job whose kernel ended is settled on the pool thread that ran it.
+                 * @param run_failure Why the run failed, or empty.
+                 */
+                void settle(DispatchEntry& entry, const std::string& run_failure) noexcept;
 
                 /**
                  * @brief Decides whether this worker can run a dispatch, and logs one it cannot.

@@ -324,7 +324,9 @@ Put the ids and the kernels in one header that both programs include, as
 A kernel may throw. The worker catches the exception, reports the task as failed and keeps
 running, and the master resubmits the task. A worker runs the tasks of a batch at the same time,
 each on the device its dispatch names, except tasks where one writes a buffer the other reads or
-writes, which run in recording order.
+writes, which run in recording order. Each result leaves when its kernel ends. A task that arrives
+while a batch runs starts with the next batch, so give a worker of long host kernels a `max_jobs` of
+about twice its threads and cut the work into tasks of a second or two.
 
 ### Adding the task on the master
 

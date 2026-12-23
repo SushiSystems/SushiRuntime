@@ -31,6 +31,7 @@
 #pragma once
 
 #include <cstddef>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -60,11 +61,15 @@ namespace SushiRuntime
         class SUSHIRUNTIME_API DispatchRecorder final
         {
             public:
+                /** @brief Names what a job's task calls last, on the pool thread that ran its kernel. */
+                using Ended = std::function<void(DispatchEntry&)>;
+
                 /**
                  * @brief Builds a recorder over an empty graph of the worker's runtime.
                  * @param interop The interop facade of that runtime.
+                 * @param ended Called once per task that ran, several at once; it does not throw.
                  */
-                DispatchRecorder(Graph graph, Interop interop);
+                DispatchRecorder(Graph graph, Interop interop, Ended ended);
 
                 DispatchRecorder(const DispatchRecorder&) = delete;
                 DispatchRecorder& operator=(const DispatchRecorder&) = delete;
@@ -110,6 +115,9 @@ namespace SushiRuntime
 
                 /// @brief The owner every borrowed buffer names; the pins keep the memory.
                 LivenessToken pinned_life_;
+
+                /// @brief Told of each job whose kernel ended.
+                Ended ended_;
         };
 
     } // namespace Distributed

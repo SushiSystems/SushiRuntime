@@ -40,7 +40,9 @@ one frame carries, and takes that for 0. The executor asks them and acts on the 
 
 The exec thread takes the queued jobs into one batch: it checks each job's kernel and device, has
 `OperandPinner` pin its buffers, records one task per job and runs the batch as one run of the
-executor's `Graph`; `DispatchSettler` reports each job. `step()` does the same for one batch on the
+executor's `Graph`. `DispatchSettler` reports a job on the pool thread that ran its kernel, as the last
+step of its task, so the master can fill its place while the rest of the batch runs; the exec thread
+reports the jobs a failed run never started. `step()` does the same for one batch on the
 calling thread, so a caller that owns the cache and the transport drives the executor without the
 thread. The executor reads no time itself: `pull_idle_timeout` bounds the cache's wait for a chunk.
 

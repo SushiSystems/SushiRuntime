@@ -257,7 +257,8 @@ scheduler on that device, which closes KI-6.
 The owner chose on 2026-10-24 how the worker reaches its scheduler: `Interop::borrow()` wraps the
 memory of the worker's buffer cache as `Buffer`s the recorder tracks, without taking ownership,
 and each dispatch is one task placed on its device; a batch of dispatches runs in one graph run,
-so dispatches over disjoint buffers overlap and writers of one buffer keep their order. He also
+so dispatches over disjoint buffers overlap and writers of one buffer keep their order, and each
+result leaves when its kernel ends, so the master refills the worker during the run. He also
 ruled that a stated placement wins over the device that owns a node's memory when both share a
 SYCL context, and is refused when they do not, so the cache allocates through the runtime.
 

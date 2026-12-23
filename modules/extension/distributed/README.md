@@ -526,12 +526,14 @@ returns a completed event, so each kernel in flight holds one worker thread. At 
 size, worker threads)` kernels are in flight; a batch holds at most `max_jobs` jobs, because the
 queue does.
 
-After the run the exec thread settles each job in recording order. A job that ran sends the copies of
-its outputs as its output stream, and one that threw or never ran sends `KernelFailed`. The cache
+A task settles its job as its last step, on the pool thread that ran the kernel, so a result does not
+wait for the longer jobs of its batch and the master fills the free place at once. A job that ran sends
+the copies of its outputs as its output stream, and one that threw sends `KernelFailed`. After the run
+the exec thread sends the same for each job the run never started. The cache
 keeps an output as the buffer's next version only for a whole task that ran and whose master is still
 connected; it drops the others. An output stream sends its copy, so a later task that writes the same
 buffer cannot change what an earlier one sends, and the stream holds no cache pin. The batch gives
-every pin back when the jobs are settled.
+every pin back when its run has ended and every job is settled.
 
 An output is pinned without a pull, so unless the job also reads the buffer its memory holds
 uninitialised bytes or an older version, and the stream of a whole task sends the whole buffer back,
@@ -554,8 +556,8 @@ job that asks next.
 | Thread | Runs |
 | --- | --- |
 | Transport reader | every `on_` call of the agent that names a peer, so the routing table and the handlers above |
-| Exec (`DispatchExecutor`; `WorkerAgent::step()` when `own_threads` is false) | batch gathering, `OperandPinner` and its waits, `Graph::run()`, results |
-| Runtime worker pool | the task of each dispatch: its kernel and the copy of its outputs |
+| Exec (`DispatchExecutor`; `WorkerAgent::step()` when `own_threads` is false) | batch gathering, `OperandPinner` and its waits, `Graph::run()`, the results of jobs the run never started |
+| Runtime worker pool | the task of each dispatch: its kernel, the copy of its outputs and its result |
 | Transport service | `on_peer_refused()` and `on_connect_abandoned()` of the agent, which go to `MasterLink` |
 | Heartbeat (`MasterLink`) | `HEARTBEAT`, a `REGISTER` that got no answer, the master watch, `Transport::stop()` for a link that ended |
 | Transport writer | output streams |

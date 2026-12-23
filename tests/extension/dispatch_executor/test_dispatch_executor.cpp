@@ -53,6 +53,7 @@
 #include <SushiRuntime/transport/message_type.hpp>
 #include <SushiRuntime/wire/wire_frame.hpp>
 
+#include "support/eventually.hpp"
 #include "support/executor_fabric.hpp"
 #include "support/fake_instance_memory.hpp"
 #include "support/host_runtime.hpp"
@@ -625,6 +626,30 @@ TEST_F(Small_DispatchExecutor, ADispatchReadingAQueuedOutputRunsAfterIt)
     EXPECT_EQ(received(MessageType::BufferRequest).size(), 0u)
         << "the reader asked the master for an output this worker makes";
     EXPECT_EQ(first_output_of(2), std::vector<std::byte>(16, std::byte{0x33}));
+}
+
+/** @brief Tests that a result leaves when its kernel ends, while another job of its batch still runs. */
+TEST_F(Small_DispatchExecutor, Regression_AResultLeavesBeforeTheRestOfItsBatchEnds)
+{
+    const OperationID quick(25);
+    const OperationID waiting(26);
+    int calls = 0;
+    bool had_left = false;
+    kernels_->register_host_kernel(quick, counting_host_kernel(calls));
+    kernels_->register_host_kernel(
+        waiting,
+        [this, &had_left](span<const BufferView>, span<const BufferView>, const NodeOptions&)
+        {
+            had_left = TestSupport::eventually([this] { return executor_.statistics().tasks_run == 1; },
+                                               std::chrono::milliseconds(500));
+        });
+
+    enqueue(dispatch_of(1, quick, {}, {handle_of(3, 1, 8)}));
+    enqueue(dispatch_of(2, waiting, {}, {handle_of(4, 1, 8)}));
+    step();
+
+    EXPECT_TRUE(had_left) << "the first result waited for the whole batch";
+    EXPECT_EQ(received(MessageType::TaskResult).size(), 2u);
 }
 
 /**

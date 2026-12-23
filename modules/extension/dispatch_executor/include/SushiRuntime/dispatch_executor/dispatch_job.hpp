@@ -92,8 +92,8 @@ namespace SushiRuntime
         /**
          * @brief Holds one job of a batch from its leases to its outcome.
          *
-         * Its task writes ran, failure and copies on a pool thread while the batch runs; the
-         * exec thread reads them only after the run returned.
+         * Its task runs the kernel and settles the job on a pool thread while the batch runs; the
+         * exec thread reads the entry only after the run returned.
          */
         struct DispatchEntry
         {
@@ -144,6 +144,9 @@ namespace SushiRuntime
 
             /// @brief Whether the kernel ran to its end and the outputs were copied.
             bool ran = false;
+
+            /// @brief Whether the outcome was reported; the run never started the task of one that was not.
+            bool settled = false;
         };
 
     } // namespace Distributed

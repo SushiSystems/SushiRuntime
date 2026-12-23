@@ -112,6 +112,7 @@ replies at the master end of a `TestSupport::ExecutorFabric`.
 | `AHostRuntimesEngineRunsNoQueueBody` | `runs_queue_bodies()` is false on a host runtime, the fact the worker agent sets `has_device_queues` from. |
 | `GenericLambdaRegistersAsAHostKernel` | A generic lambda is accepted and runs. |
 | `DispatchesWritingOneBufferRunOneAfterTheOther`, `ADispatchReadingAQueuedOutputRunsAfterIt` | Two writers of one buffer keep their order, and a reader of a queued output opens the next batch. |
+| `Regression_AResultLeavesBeforeTheRestOfItsBatchEnds` | The job of a short kernel is settled while a second job of the same batch is still inside its kernel. |
 | `PartsThatUpdateOneOperandShareABatch` | Two parts that each read what the other writes are taken into one batch. |
 
 ## test_dispatch_plan.cpp
