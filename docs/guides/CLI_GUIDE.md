@@ -253,7 +253,8 @@ The name is matched exactly first, then as a substring.
 An example the build did not produce, such as the distributed demo in a build without
 `--distributed`, is left out. `--all` lists every executable of the tree instead.
 
-Everything after `--` goes to the program:
+Everything after `--` goes to the program. Name the program when you pass it arguments, because without
+a name the first word after `--` is taken as one:
 
 ```bash
 sr run sr_execution_benchmarks -- --gtest_filter='Benchmark_GraphCompile.*'
