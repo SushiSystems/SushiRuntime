@@ -176,6 +176,7 @@ reversed range. All tests are deterministic.
 | `RefusesAPlacementPastTheDeviceCount` | `place_on(2)` with two devices is refused with `InvalidGraph`, naming the index and the count, and nothing is cached. |
 | `PlacesARebindableNodeWhoseRegionsSpanTwoDevicesOnItsAnchor` | A rebindable node that writes on device 0 and reads on device 1 is placed on device 0, the owner of its written region, and marked placed; a fixed node over the two contexts is refused, as `tests/engine/task` checks. |
 
+| `Regression_ACopyOnALowerDeviceDoesNotMoveTheNode` | A node whose written buffer was made on device 1 stays on device 1 when a coherence plan has put a copy of the buffer on device 0. |
 ## test_task_scheduler.cpp
 
 The file builds each scheduler from a topology view over `InMemoryTopologyProvider` and

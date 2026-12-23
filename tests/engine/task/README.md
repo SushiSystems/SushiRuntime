@@ -76,6 +76,8 @@ includes the adapter header alone.
 | Test | What it checks |
 | --- | --- |
 | `LocateFindsTheLowestDeviceWithAnInstance` | `locate()` gives the device and address of the instance, and nothing past the device count. |
+| `ABufferBelongsToTheDeviceItWasMadeOn` | A buffer made on device 1 with a copy on device 0 has device 1 as its home, whatever `locate()` finds first. |
+| `ABufferMadeOnNoDeviceBelongsToTheLowestThatHoldsIt` | With its home in host memory, a buffer belongs to the lowest device that holds an instance, and to none when none does. |
 | `NullAndRetiredHandlesHaveNoLocation` | The null handle and a retired handle have no location. |
 | `ResolveOnDeviceGivesThatDevicesInstance` | `resolve_on_device()` gives the instance on that device and null on another. |
 

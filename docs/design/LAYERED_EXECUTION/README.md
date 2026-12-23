@@ -27,6 +27,7 @@ Read from the source on 2026-10-19 and 2026-10-20.
 ### One machine
 
 A tracked node (`kernel()`, `task()`) runs on the device that owns the buffer of
+A buffer belongs to the device it was made on; a copy a plan adds on another device does not move it.
 its first write region, else of its first read region; a node that names no buffer runs on device
 0 (`modules/engine/task/source/node_placement.cpp`, `placement_of()`; `K_DEFAULT_PLACEMENT = 0`).
 A node whose buffers span two devices runs with the copies the coherence planner adds

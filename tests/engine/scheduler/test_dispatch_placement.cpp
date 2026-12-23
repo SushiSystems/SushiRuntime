@@ -85,6 +85,23 @@ TEST_F(Small_DispatchPlacement, CachesTheOwnerOfTheNodesRegion)
     EXPECT_EQ(node_->cached_queue_index_, 1);
 }
 
+/**
+ * @brief Tests that a copy a coherence plan made on a lower device does not move the node off its
+ *        buffer's device.
+ */
+TEST_F(Small_DispatchPlacement, Regression_ACopyOnALowerDeviceDoesNotMoveTheNode)
+{
+    int made = 0;
+    int copy = 0;
+    const SushiRuntime::GlobalHandle handle = handles_.place_made_on(&made, sizeof(made), 1);
+    handles_.add_instance(handle, &copy, 0);
+    node_->io_writes_.emplace_back(handle);
+
+    ASSERT_TRUE(place_for_dispatch(*node_, memory_, handles_.resolver(), K_DEVICES));
+
+    EXPECT_EQ(node_->cached_queue_index_, 1);
+}
+
 /** @brief Tests that a placed node keeps its device when its region's owner changes before a later dispatch. */
 TEST_F(Small_DispatchPlacement, APlacedNodeKeepsItsDeviceOnALaterDispatch)
 {

@@ -45,10 +45,7 @@ namespace SushiRuntime
 
         std::optional<std::size_t> USMPlacementMemory::recorded_device(GlobalHandle handle) const
         {
-            const std::optional<HandleLocation> location = locate(handles_, handle, memory_.device_count());
-            if (!location)
-                return std::nullopt;
-            return location->device;
+            return home_device_of(handles_, handle, memory_.device_count());
         }
 
         std::optional<std::size_t> USMPlacementMemory::owning_device(GlobalHandle handle) const

@@ -32,6 +32,7 @@
 
 #include <gtest/gtest.h>
 
+#include <SushiRuntime/handle/element_layout.hpp>
 #include <SushiRuntime/handle/global_handle.hpp>
 #include <SushiRuntime/memory/residency_directory.hpp>
 #include <SushiRuntime/task/handle_location.hpp>
@@ -81,6 +82,36 @@ namespace
 
         EXPECT_FALSE(locate(directory, GlobalHandle::null(), 1).has_value());
         EXPECT_FALSE(locate(directory, handle, 1).has_value());
+    }
+
+    /**
+     * @brief Tests that a buffer belongs to the device it was made on, whichever device holds a
+     *        copy.
+     */
+    TEST(Small_HandleLocation, ABufferBelongsToTheDeviceItWasMadeOn)
+    {
+        Internal::Memory::ResidencyDirectory directory(0);
+        int made = 0;
+        int copy = 0;
+        const GlobalHandle handle = placed(directory, &made, 1);
+        ASSERT_EQ(directory.describe(handle, sizeof(made), ElementLayout{}, device_memory_space(1)),
+                  HandleStatus::Ok);
+        ASSERT_EQ(directory.set_instance(handle, device_memory_space(0), &copy), HandleStatus::Ok);
+
+        EXPECT_EQ(home_device_of(directory, handle, 2), std::optional<std::size_t>(1));
+    }
+
+    /** @brief Tests that a buffer made on no device belongs to the lowest device that holds it. */
+    TEST(Small_HandleLocation, ABufferMadeOnNoDeviceBelongsToTheLowestThatHoldsIt)
+    {
+        Internal::Memory::ResidencyDirectory directory(0);
+        int higher = 0;
+        int lower = 0;
+        const GlobalHandle handle = placed(directory, &higher, 2);
+        ASSERT_EQ(directory.set_instance(handle, device_memory_space(1), &lower), HandleStatus::Ok);
+
+        EXPECT_EQ(home_device_of(directory, handle, 3), std::optional<std::size_t>(1));
+        EXPECT_EQ(home_device_of(directory, GlobalHandle::null(), 3), std::nullopt);
     }
 
     /** @brief Tests that resolve_on_device() gives the instance on that device and null elsewhere. */

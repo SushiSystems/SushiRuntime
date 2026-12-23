@@ -156,6 +156,10 @@ first run and of a replayed run both equal a host reference.
 the planned buffer makes the next run call the planner once more, and the result holds the written
 values plus one, so the node read the bytes written after the steady plan.
 
+`Regression_ANodeAfterACopyToALowerDeviceWritesItsBufferAtHome` records three nodes over a buffer made
+on device 1: one fills it, one reads it into a buffer on device 0, and one adds one to it. The second
+puts a copy on device 0, and the sum the third leaves in the buffer shows that it ran on device 1.
+
 ## test_plan_cache/test_plan_reuse.cpp
 
 `Small_PlanReuse` holds the reuse of a plan for a recording of equal shape, phase R17 of

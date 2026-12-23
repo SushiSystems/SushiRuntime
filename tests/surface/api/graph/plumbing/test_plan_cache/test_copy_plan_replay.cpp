@@ -178,6 +178,33 @@ namespace StaticCopyPlanReplayTests
     }
 
     /**
+     * @brief Tests that a node writes the buffer it names on that buffer's device, although an
+     *        earlier node of the run read a copy of it on a lower device.
+     */
+    TEST_F(Medium_StaticCopyPlanReplay,
+           Regression_ANodeAfterACopyToALowerDeviceWritesItsBufferAtHome)
+    {
+        const Runtime& rt = runtime();
+        auto counted = rt.buffer<std::uint32_t>(K_COUNT, second_).value();
+        auto read_below = rt.buffer<std::uint32_t>(K_COUNT, first_).value();
+        auto graph = rt.graph();
+        graph.add(K_COUNT, Out(counted), [](std::size_t index, std::uint32_t* target)
+                  { target[index] = static_cast<std::uint32_t>(index) * K_SPREAD; });
+        graph.add(K_COUNT, In(counted), Out(read_below),
+                  [](std::size_t index, const std::uint32_t* source, std::uint32_t* target)
+                  { target[index] = source[index]; });
+        graph.add(K_COUNT, InOut(counted),
+                  [](std::size_t index, std::uint32_t* target)
+                  {
+                      target[index] += 1u;
+                  });
+
+        ASSERT_TRUE(graph.run());
+
+        EXPECT_EQ(TestSupport::contents(counted), reference_result());
+    }
+
+    /**
      * @brief Tests that a write_range() on a planned buffer after a steady plan makes the next
      *        run plan its copies again, so the node reads the written bytes.
      */

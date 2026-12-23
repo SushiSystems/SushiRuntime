@@ -35,6 +35,7 @@
 #include <optional>
 
 #include <SushiRuntime/handle/global_handle.hpp>
+#include <SushiRuntime/handle/handle_home_reader.hpp>
 #include <SushiRuntime/handle/handle_resolver.hpp>
 #include <SushiRuntime/handle/memory_space_id.hpp>
 
@@ -106,6 +107,27 @@ namespace SushiRuntime
         {
             const ResolveOutcome outcome = resolver.resolve(handle, device_memory_space(device));
             return outcome.status == HandleStatus::Ok ? outcome.address : nullptr;
+        }
+
+        /**
+         * @brief Returns the device a handle's buffer belongs to: the one it was made on, whatever
+         *        copies a plan made elsewhere, or, made on none, the lowest with an instance.
+         * @param device_count Devices to look on.
+         * @return Nothing for a handle that is not live or has no device instance.
+         */
+        [[nodiscard]] inline std::optional<std::size_t>
+        home_device_of(const HandleHomeReader& handles, GlobalHandle handle,
+                       std::size_t device_count)
+        {
+            const HandleHome home = handles.home_of(handle);
+            if (home.status == HandleStatus::Ok && home.resident)
+            {
+                const std::optional<std::size_t> made_on = device_of_space(home.home);
+                if (made_on && *made_on < device_count)
+                    return made_on;
+            }
+            const std::optional<HandleLocation> lowest = locate(handles, handle, device_count);
+            return lowest ? std::optional<std::size_t>(lowest->device) : std::nullopt;
         }
     } // namespace Internal::Graph
 } // namespace SushiRuntime

@@ -36,6 +36,7 @@
 
 #include <gtest/gtest.h>
 
+#include <SushiRuntime/handle/element_layout.hpp>
 #include <SushiRuntime/handle/global_handle.hpp>
 #include <SushiRuntime/handle/handle_status.hpp>
 #include <SushiRuntime/memory/handle_ports.hpp>
@@ -101,6 +102,33 @@ class HandleTable
                       SushiRuntime::HandleStatus::Ok);
             placed_.emplace(address, minted.handle);
             return minted.handle;
+        }
+
+        /**
+         * @brief Returns the handle of a buffer made on @p device at @p address: its home is there,
+         *        as the home of a buffer the runtime makes is.
+         */
+        [[nodiscard]] SushiRuntime::GlobalHandle
+        place_made_on(const void* address, std::size_t bytes, std::size_t device)
+        {
+            const SushiRuntime::GlobalHandle handle = place(address, device);
+            EXPECT_EQ(ports_.registry.describe(
+                          handle, bytes, SushiRuntime::ElementLayout{},
+                          SushiRuntime::Internal::Graph::device_memory_space(device)),
+                      SushiRuntime::HandleStatus::Ok);
+            return handle;
+        }
+
+        /**
+         * @brief Adds an instance of @p handle at @p address on @p device, as a coherence plan
+         *        does.
+         */
+        void add_instance(SushiRuntime::GlobalHandle handle, void* address, std::size_t device)
+        {
+            EXPECT_EQ(
+                ports_.residency_writer.set_instance(
+                    handle, SushiRuntime::Internal::Graph::device_memory_space(device), address),
+                SushiRuntime::HandleStatus::Ok);
         }
 
         /**

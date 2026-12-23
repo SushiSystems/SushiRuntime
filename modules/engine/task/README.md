@@ -49,7 +49,7 @@ fields it stores behind `OffloadState::payload`.
 | `dispatch_device.hpp` | `Internal::Graph::DispatchDeviceScope`, the thread-local scope that names the device a command group runs on |
 | `dispatch_events.hpp` | `Internal::DispatchEvents::DispatchEventScope`, the thread-local scope that collects the events a task body hands over |
 | `node_placement.hpp` | `Internal::Graph::K_DEFAULT_PLACEMENT`, `Internal::Graph::placement_of`, `Internal::Graph::anchor_of` and `Internal::Graph::anchor_device` (defined in `modules/engine/task/source/node_placement.cpp`): the one anchor rule, the handle a node is anchored to and its owning device, and the device a node runs on |
-| `handle_location.hpp` | The memory space of each device (host 0, device i at i + 1), `locate()`, the lowest device instance of a handle, and `resolve_on_device()`, the pointer a node dispatched on a device works on; both read a `HandleResolver` only |
+| `handle_location.hpp` | The memory space of each device (host 0, device i at i + 1), `locate()`, the lowest device instance of a handle, and `resolve_on_device()`, the pointer a node dispatched on a device works on; both read a `HandleResolver` only. `home_device_of()`, the device a buffer belongs to, reads a `HandleHomeReader` |
 | `placed_split.hpp` | `Internal::Graph::PlacedSplit` and `Internal::Graph::PlacedSplitAccess`: the parts a partitioner cut a node into, each part's `PartExecutor`, axis range and bytes |
 | `split_stage.hpp` | `Internal::Graph::SplitStage`: which commands of a split node one dispatch submits, its parts, its fold or both |
 | `part_record.hpp` | `Internal::Graph::PartRecord`: the device, operation kind, operations and submit, start and end times of one part, the record a profiled run keeps per part |
@@ -246,9 +246,11 @@ the table takes no lock. The scope's pointer is a `thread_local` defined once in
 
 The function needs no queue. It reads both answers through `PlacementMemory`, which is asked about
 a region's `GlobalHandle`; the form that takes a `DeviceContexts` and a `HandleHomeReader` wraps them
-in `USMPlacementMemory`. Its `owning_device()` is the lowest device the handle resolves to an
-instance on, read from the resolver alone; the allocator keeps no address table and answers only
-`shares_context()`. A test passes
+in `USMPlacementMemory`. Its `owning_device()` is `home_device_of()`: the device the buffer was made
+on, and for a buffer made on no device, such as a planned one, the lowest device that holds an
+instance. A coherence plan adds instances on other devices before a node's first dispatch, so a rule
+that asked for the lowest device alone would run a node away from the device the plan was made for.
+The allocator keeps no address table and answers only `shares_context()`. A test passes
 `InMemoryPlacementMemory` and needs no device. The scheduler's `place_for_dispatch()` passes the refusal on and
 refuses an index past the device count; `modules/engine/scheduler/README.md` holds why.
 
