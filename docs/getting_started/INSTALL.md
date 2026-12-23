@@ -8,7 +8,7 @@ without it joins a SushiHub workspace later without any change.
 
 You need:
 
-- Git, Python 3.11 or later and CMake 3.20 or later.
+- Git, Python 3.11 or later and CMake 3.29 or later.
 - A SYCL 2020 compiler. `sr setup` installs the default one, the intel/llvm bundle, and
   [`CLI_GUIDE.md`](../guides/CLI_GUIDE.md), "Requirements", lists the other two.
 - Network access, for the toolchain, hwloc, googletest and the two sibling libraries below.

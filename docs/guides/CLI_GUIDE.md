@@ -13,7 +13,7 @@ For a first build, read [the introduction](../getting_started/INTRODUCTION.md).
     container image builds with.
   - `adaptivecpp`: AdaptiveCpp (`acpp`).
   - `oneapi`: Intel oneAPI DPC++ (`icpx` on Linux, `icx-cl` on Windows).
-- CMake 3.20 or newer.
+- CMake 3.29 or newer.
 - hwloc.
 - GoogleTest, for the tests.
 - A C++17 standard library.
@@ -222,15 +222,15 @@ Kokkos, in `build/contenders-release` and runs each one's rows the same way.
 ```bash
 sr bench graph_runtimes                                # SushiRuntime's rows
 sr bench graph_runtimes --contenders -- --workload chain
+sr bench cluster_transfer --distributed                # one worker, over loopback or a network
 ```
 
+`cluster_transfer` waits for a worker that you start yourself, on this machine or another one.
+
 [`applications/benchmarks/graph_runtimes/README.md`](../../applications/benchmarks/graph_runtimes/README.md)
-sr bench cluster_transfer --distributed                # one worker, over loopback or a network
 lists the workloads, the options and the result file of the comparison, and
 [`applications/benchmarks/cluster_transfer/README.md`](../../applications/benchmarks/cluster_transfer/README.md)
 the two commands, the options and the report of the transfers.
-
-`cluster_transfer` waits for a worker that you start yourself, on this machine or another one.
 
 ## `sr run`
 
