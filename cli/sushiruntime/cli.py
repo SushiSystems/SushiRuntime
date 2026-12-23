@@ -21,6 +21,7 @@ from sushicore.diag_commands import register_diagnostic_commands
 from sushicore.docs_bundle import ApiSource, register_docs_commands
 from sushicore.provision.commands import ModuleProvision, register_provision_commands
 from sushicore.root_options import register_root_options
+from sushicore.testing import filter_option
 from sushicore.typer_help import help_group
 
 from . import console
@@ -169,7 +170,7 @@ def build(
     epilog="sr test  # Every size, without the quarantined tests\n"
            "sr test --label small\n"
            "sr test --module scheduler  # The tests of one module\n"
-           "sr test --filter 'sr_engine_tests.scheduler'  # ctest -R over shard names\n"
+           "sr test --filter 'Small_OffloadGate.*'  # The cases a GoogleTest filter names\n"
            "sr test --repeat 5  # Hunt a flaky test",
 )
 def test(
@@ -179,9 +180,7 @@ def test(
         help="Run one size (small, medium, large), the quarantined tests or the package check."),
     distributed: bool = typer.Option(
         False, "--distributed", help="Run the tests of the tree built with --distributed."),
-    filter: Optional[str] = typer.Option(
-        None, "--filter", "-f",
-        help="ctest -R regex over the shard names <program>.<module>.<size>_shard_<i>of<N>."),
+    filter: Optional[str] = filter_option(),
     module: Optional[str] = typer.Option(
         None, "--module", "-m",
         help="Run the tests of one module (its folder name); replaces --label."),

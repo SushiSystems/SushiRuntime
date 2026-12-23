@@ -181,7 +181,7 @@ fails there. It configures and compiles a second CMake project, and a run takes 
 the test bed.
 
 ```bash
-sr test --filter 'sr_engine_tests.scheduler'     # only tests whose shard name matches the regex
+sr test --filter 'Small_OffloadGate.*'           # only the cases the GoogleTest filter names
 sr test --type release                           # run the Release tree instead of the Debug one
 sr test --asan                                   # run the build/asan-release tree (--type asan)
 sr test --distributed                            # run against a build made with --distributed
@@ -190,8 +190,11 @@ sr test --repeat 50                              # re-run each test up to 50 tim
 sr test --jobs 3                                 # run at most 3 tests at once
 ```
 
-`--filter` (`-f`) is a `ctest -R` regex matched against the shard names `<program>.<module>.<size>_shard_<i>of<N>`; `tests/README.md` describes the shards. `--repeat` (`-r`)
-uses CTest's `--repeat until-fail`. `--jobs` (`-j`) sets how many tests run at once and is passed
+`--filter` (`-f`) is a GoogleTest filter over `Suite.Case` names: globs joined by `:`, then `-` and the
+globs to leave out. The command runs each shard whose program can hold such a case, with the filter
+narrowed to it, and warns when no shard can; `tests/README.md` describes the shards. A shard with no
+matching case runs 0 tests and passes, so read the counts. `--repeat` (`-r`) uses CTest's `--repeat
+until-fail`, and with `--filter` runs the cases of each shard that many times. `--jobs` (`-j`) sets how many tests run at once and is passed
 to ctest as `--parallel`; left out, the command runs one per core, lowered to fit the free memory.
 
 For a GoogleTest option CTest does not expose, run the program with `sr run` and pass the

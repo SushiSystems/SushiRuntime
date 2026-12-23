@@ -23,6 +23,7 @@
 - 2026-12-23 — worker_types: Broke queue kernels that read a view on the calling thread: a worker hands them device memory, and host kernels pinned memory (`buffer_view.hpp`, `KernelRegistry::register_host_kernel()`).
 - 2026-12-23 — distributed: Accepted device buffers in `Cluster::share()`, which refuses only `Residency::Planned` (`cluster.hpp`).
 - 2026-12-23 — transfer: Fixed an access violation in copies between devices of two SYCL contexts, such as a CPU and a GPU (B-222, B-238, `host_staged_path.cpp`, `submit_host_join()`).
+- 2026-12-23 — cli: Corrected the help of `sr test --filter`, which takes a GoogleTest filter over `Suite.Case` names (`cli/sushiruntime/cli.py`).
 - 2026-12-23 — distributed: Refused a host runtime in `Cluster::attach()` with `Unsupported`; the process stopped before (`cluster.cpp`, `RuntimeContext::runs_offload()`).
 - 2026-12-23 — memory: Added the `HostAccess` port and its USM adapter, which copies shared and device memory on the device that owns it (`host_access.hpp`, `usm_host_access.hpp`).
 - 2026-12-23 — dispatch_executor: Kept a worker's buffers per memory space under one budget and asked for all inputs of a job at once (`cache_budget.hpp`, `cache_lease.hpp`, `operand_pinner.hpp`).
