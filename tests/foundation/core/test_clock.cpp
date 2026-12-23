@@ -28,6 +28,7 @@
  * @author Mustafa Garip
  */
 
+#include <chrono>
 #include <cstdint>
 
 #include <gtest/gtest.h>
@@ -37,6 +38,8 @@
 #include "support/clock_contract.hpp"
 
 using SushiRuntime::ManualClock;
+using SushiRuntime::SteadyClock;
+using SushiRuntime::steady_time;
 
 namespace TestSupport
 {
@@ -63,4 +66,28 @@ TEST(Small_ManualClock, AdvanceMovesTheReadingByTheStep)
     clock.advance(5);
 
     EXPECT_EQ(clock.now_ns(), 15u);
+}
+
+/** @brief Tests that two steady times of one clock lie as far apart as its two readings. */
+TEST(Small_ManualClock, SteadyTimeMovesByTheStepOfTheClock)
+{
+    ManualClock clock(10);
+    const std::chrono::steady_clock::time_point before = steady_time(clock);
+
+    clock.advance(1'000'000);
+
+    EXPECT_EQ(steady_time(clock) - before, std::chrono::milliseconds(1));
+}
+
+/** @brief Tests that the steady time of the machine's clock is what std::chrono reads. */
+TEST(Medium_SteadyClock, SteadyTimeLiesBetweenTwoReadingsOfTheMachine)
+{
+    const SteadyClock clock;
+
+    const std::chrono::steady_clock::time_point before = std::chrono::steady_clock::now();
+    const std::chrono::steady_clock::time_point read = steady_time(clock);
+    const std::chrono::steady_clock::time_point after = std::chrono::steady_clock::now();
+
+    EXPECT_LE(before, read);
+    EXPECT_LE(read, after);
 }

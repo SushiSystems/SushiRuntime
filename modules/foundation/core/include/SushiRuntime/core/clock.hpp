@@ -111,4 +111,13 @@ namespace SushiRuntime
             /** @brief The time the clock holds, in nanoseconds. */
             std::atomic<std::uint64_t> now_;
     };
+
+    /** @brief Returns a clock's reading as a point of std::chrono::steady_clock. */
+    [[nodiscard]] inline std::chrono::steady_clock::time_point
+    steady_time(const Clock& clock) noexcept
+    {
+        return std::chrono::steady_clock::time_point(
+            std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+                std::chrono::nanoseconds(clock.now_ns())));
+    }
 } // namespace SushiRuntime

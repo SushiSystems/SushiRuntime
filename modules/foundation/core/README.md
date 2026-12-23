@@ -16,7 +16,7 @@ The twenty-six public headers under `include/SushiRuntime/core/`:
 | `bit.hpp` | `popcount_u64` and `countr_zero_u64`, two 64-bit bit queries for the C++17 baseline |
 | `capture_fingerprint.hpp` | `Detail::CaptureFingerprint`, the type and bytes a kernel's command group submits, so two equal fingerprints submit equal work; one that cannot read its capture equals none |
 | `cancel_signal.hpp` | `Detail::CancelSignal`, whether a run was cancelled: any thread sets it, a reader pays one atomic load |
-| `clock.hpp` | `Clock`, the port every timed part reads in nanoseconds, with `SteadyClock`, which reads the steady clock, and `ManualClock`, which a test advances |
+| `clock.hpp` | `Clock`, the port every timed part reads in nanoseconds, with `SteadyClock`, which reads the steady clock, `ManualClock`, which a test advances, and `steady_time()`, a reading as a `std::chrono::steady_clock` point |
 | `common.hpp` | The size constants `K_CACHE_LINE_SIZE`, `K_MAX_NUMA_NODES`, `K_MAX_WORKER_THREADS` and `K_DEFAULT_ALIGNMENT` |
 | `delegate.hpp` | `Delegate`, a move-only callable stored inline, with no heap allocation |
 | `determinism.hpp` | `Determinism`, the contract a recorder states for a node's result: `Unstated`, `Bitwise`, `Tolerant` or `Cosmetic` |

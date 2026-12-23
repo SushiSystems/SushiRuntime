@@ -320,6 +320,18 @@ The file tests popcount_u64() and countr_zero_u64() on edge and mixed words.
 | `ACancelHoldsUntilCleared` | A cancel holds through repeated reads. |
 | `ClearDropsTheCancel` | `clear()` drops a cancel. |
 
+## test_clock.cpp
+
+The file runs `ClockContract` (`tests/support/clock_contract.hpp`) on `ManualClock` and on `SteadyClock`,
+and adds what each promises of its own.
+
+| Test | What it proves |
+| --- | --- |
+| `ClockContract.ALaterReadingIsNeverSmaller` | No reading of either clock is smaller than the one before. |
+| `Small_ManualClock.ReadsItsStartTime`, `AdvanceMovesTheReadingByTheStep` | A manual clock reads its start time and moves by the step a test gives it. |
+| `Small_ManualClock.SteadyTimeMovesByTheStepOfTheClock` | Two `steady_time()` readings lie as far apart as the clock moved. |
+| `Medium_SteadyClock.SteadyTimeLiesBetweenTwoReadingsOfTheMachine` | `steady_time()` of the machine's clock is what `std::chrono::steady_clock` reads. |
+
 ## test_common.cpp
 
 The file tests the powers of two the alignment constants of common.hpp promise. The values themselves
