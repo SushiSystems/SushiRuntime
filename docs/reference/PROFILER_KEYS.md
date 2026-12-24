@@ -126,4 +126,4 @@ The environment contributor sets these when a session starts; the `build` facts 
 | `sushiruntime.build_type` | build | `release` when assertions are off, `debug` otherwise |
 | `sushiruntime.profile_level` | build | The compiled `SR_PROFILE_LEVEL` |
 | `sushiruntime.sanitizer` | build | `address`, `thread` or `none` |
-| `sushiruntime.sycl_toolchain` | build | The SYCL compiler version, or `unknown` |
+| `sushiruntime.sycl_toolchain` | build | The version of the DPC++ compiler, `sushisycl` and its version, or `unknown` |

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 2026-12-25 — profiling: Named SushiSYCL and its version in the `sushiruntime.sycl_toolchain` fact, which read `unknown` (`runtime_environment.cpp`).
 - 2026-12-25 — execution: Granted peer access on every SYCL that has the extension, not on DPC++ alone (`runtime_transfer_paths.cpp`).
 - 2026-12-25 — memory_exchange: Added the import of external memory on SushiSYCL, which has the functions without the bindless images (`external_memory_extension.hpp`).
 - 2026-12-25 — cli: Added `sr test --build-dir`, which runs the tests of a tree `sr build --build-dir` built (`cli/sushiruntime/cli.py`).

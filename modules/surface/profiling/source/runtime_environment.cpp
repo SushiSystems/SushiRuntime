@@ -116,11 +116,15 @@ namespace SushiRuntime
 #endif
             }
 
-            /** @brief Returns the SYCL compiler version this library was compiled with, or "unknown". */
+            /** @brief Returns the version of the SYCL this library was compiled with, or "unknown". */
             std::string sycl_toolchain()
             {
 #if defined(__SYCL_COMPILER_VERSION)
                 return std::to_string(__SYCL_COMPILER_VERSION);
+#elif defined(SYCL_IMPLEMENTATION_SUSHISYCL)
+                return "sushisycl " + std::to_string(SUSHISYCL_VERSION_MAJOR) + "." +
+                       std::to_string(SUSHISYCL_VERSION_MINOR) + "." +
+                       std::to_string(SUSHISYCL_VERSION_PATCH);
 #else
                 return "unknown";
 #endif
