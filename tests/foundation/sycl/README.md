@@ -17,6 +17,11 @@ number of steps each of the 12,288 work-items takes.
 | `Benchmark_EventWait.AKernelUnderEachWait` | A kernel from its submission until the event's own `wait()` returns, and until the library's returns, for 1,000, 10,000 and 100,000 steps. The two waits take turns. |
 | `Benchmark_EventWait.SharedKernelsByWaitingThreads` | Twelve kernels of 100,000 steps that 1, 4 and 12 threads submit in equal shares and wait for at once. |
 
+## compile_external_memory_extension.cpp
+
+The file compiles the header alone and holds at compile time that DPC++ and SushiSYCL import external
+memory, so a renamed macro of either stops the build and no test skips in silence.
+
 ## test_error_translation.cpp
 
 The file tests the SYCL error translation: device codes, allocation failures and other throws.

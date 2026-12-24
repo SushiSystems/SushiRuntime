@@ -55,7 +55,7 @@ byte. `insert`, `erase` and `contains` take a kind; `is_empty` tells whether the
 
 `InteropCapabilities::importable_kinds` holds the kinds `import_device` accepts on the device.
 `memory_exchange` fills it by asking SYCL's `supports_importing_handle_type` once per kind, and
-leaves it empty on a toolchain without the bindless-images extension, such as AdaptiveCpp, and on
+leaves it empty on a toolchain that imports no external memory, such as AdaptiveCpp, and on
 a device that is not a GPU. `device_import` is true only when the set holds a kind.
 
 ## Tests

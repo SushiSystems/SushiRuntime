@@ -19,7 +19,7 @@ the RuntimeContext, and so
 does every Buffer it returns, so the context stays alive until the last of them is destroyed.
 
 capabilities() is the question to ask before either call below. host_export is true when the device
-offers host USM (sycl::aspect::usm_host_allocations). device_import is true only when the toolchain has the bindless-images extension, the
+offers host USM (sycl::aspect::usm_host_allocations). device_import is true only when the toolchain imports external memory, the
 device is a GPU, it reports the external-memory-import aspect and it reports a UUID. device_uuid is
 empty when the device does not report one.
 

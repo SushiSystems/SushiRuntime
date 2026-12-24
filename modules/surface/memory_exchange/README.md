@@ -66,8 +66,8 @@ first check can always be matched against `descriptor.device`.
 ### Capabilities and their cache
 
 `probe_device_capabilities()`, in `capability_cache.cpp`, asks one `sycl::device` for host USM,
-its UUID and, behind `SYCL_EXT_ONEAPI_BINDLESS_IMAGES`, `supports_importing_handle_type` once per
-kind of `K_NAMED_HANDLE_KINDS`. Without that extension, as on AdaptiveCpp, no kind is importable
+its UUID and, behind `SR_HAS_EXTERNAL_MEMORY`, `supports_importing_handle_type` once per
+kind of `K_NAMED_HANDLE_KINDS`. Without that function, as on AdaptiveCpp, no kind is importable
 and `device_import` stays false. `capabilities_for()` then clears `device_import` and
 `importable_kinds` when the context does not count the device as a GPU.
 

@@ -2,7 +2,8 @@
 
 The module holds what every SYCL user of the tree shares. `sycl_compat.hpp` hides the
 differences between SYCL toolchains, so the rest of the tree is written once for intel-llvm,
-oneAPI and AdaptiveCpp. `error_translation.hpp` turns what SYCL code throws into an `Error`,
+oneAPI, AdaptiveCpp and SushiSYCL. `external_memory_extension.hpp` does the same for the import of
+memory from another API. `error_translation.hpp` turns what SYCL code throws into an `Error`,
 `host_join.hpp` orders work of one SYCL context after events of another, and `event_wait.hpp` waits
 for an event.
 The module is internal: its headers are for the other modules of the library and are not installed.
@@ -14,6 +15,10 @@ It depends on the SYCL headers of the toolchain and on `core`, for `Error` and `
 `sycl_compat.hpp` declares the helpers that submit a host task the same way on every
 toolchain. A module that needs a toolchain-specific spelling adds it here, not at its call
 site.
+
+`external_memory_extension.hpp` defines `SR_HAS_EXTERNAL_MEMORY` and, where it is 1, the namespace
+`Internal::SYCL::ExternalMemoryExtension`. Code that imports external memory checks the macro and names
+the extension through the namespace.
 
 `error_translation.hpp` defines `Internal::SYCL::translate_exceptions()`. Every catch ladder
 around SYCL code in the engine and the surface sources is a call of it.
@@ -42,6 +47,13 @@ uses it. AdaptiveCpp has none, so the callable goes through AdaptiveCpp_enqueue_
 the custom operation runs on the host once its dependencies are satisfied. Its interop_handle
 argument is unused, and the lambda accepts it generically so that its type need not be named. The
 callable takes no arguments.
+
+## external_memory_extension.hpp
+
+The import of a handle from Vulkan is part of DPC++'s bindless-images extension, which
+`SYCL_EXT_ONEAPI_BINDLESS_IMAGES` announces. SushiSYCL offers the same functions in the same header and
+has no images, so it leaves that macro undefined and announces the functions with
+`SUSHISYCL_EXT_EXTERNAL_MEMORY`. AdaptiveCpp has neither. The header turns the two into one answer.
 
 ## event_wait.hpp
 

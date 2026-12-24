@@ -6,6 +6,7 @@
 sushiruntime_add_module_tests(
     MODULE sycl
     SOURCES
+        compile_external_memory_extension.cpp
         test_error_translation.cpp
         test_event_wait.cpp
         test_host_join.cpp

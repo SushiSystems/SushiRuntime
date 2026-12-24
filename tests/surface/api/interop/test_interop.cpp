@@ -53,6 +53,7 @@
 #include <SushiRuntime/region/buffer_region.hpp>
 #include <SushiRuntime/region/liveness.hpp>
 #include <SushiRuntime/report/run_report.hpp>
+#include <SushiRuntime/sycl/external_memory_extension.hpp>
 
 #include "support/buffer_contents.hpp"
 #include "support/host_runtime.hpp"
@@ -205,8 +206,8 @@ class Medium_InteropImportOnADeviceWithoutImport : public TestSupport::RuntimeTe
         /** @brief Finds the device, or skips when every device imports or the toolchain refuses earlier. */
         void SetUp() override
         {
-#if !defined(SYCL_EXT_ONEAPI_BINDLESS_IMAGES)
-            GTEST_SKIP() << "This toolchain has no bindless images, so import_device refuses before it reads a device.";
+#if !SR_HAS_EXTERNAL_MEMORY
+            GTEST_SKIP() << "This toolchain imports no external memory, so import_device refuses before it reads a device.";
 #else
             const std::optional<std::size_t> found = first_device_where_import_is(runtime(), false);
             if (!found)

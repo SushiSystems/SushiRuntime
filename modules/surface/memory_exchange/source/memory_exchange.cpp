@@ -49,13 +49,10 @@
 #include <SushiRuntime/log/logger.hpp>
 #include <SushiRuntime/memory_exchange/memory_exchange_log_category.hpp>
 #include <SushiRuntime/sycl/error_translation.hpp>
+#include <SushiRuntime/sycl/external_memory_extension.hpp>
 #include <SushiRuntime/memory/usm_allocation_owner.hpp>
 #include <SushiRuntime/memory/usm_allocator.hpp>
 #include <SushiRuntime/memory/usm_request.hpp>
-
-#if defined(SYCL_EXT_ONEAPI_BINDLESS_IMAGES)
-#include <sycl/ext/oneapi/bindless_images.hpp>
-#endif
 
 namespace SushiRuntime
 {
@@ -65,8 +62,8 @@ namespace SushiRuntime
         using Internal::MemoryExchange::device_refusal;
         using Internal::MemoryExchange::kind_name;
 
-#if defined(SYCL_EXT_ONEAPI_BINDLESS_IMAGES)
-        namespace Experimental = sycl::ext::oneapi::experimental;
+#if SR_HAS_EXTERNAL_MEMORY
+        namespace Experimental = Internal::SYCL::ExternalMemoryExtension;
 #endif
 
         /// @brief Rounds @p bytes up to a multiple of @p alignment.
@@ -95,7 +92,7 @@ namespace SushiRuntime
             return capabilities;
         }
 
-#if defined(SYCL_EXT_ONEAPI_BINDLESS_IMAGES)
+#if SR_HAS_EXTERNAL_MEMORY
         /// @brief Runs one step of releasing an import and logs a failure in place of a throw.
         template <typename Step>
         void run_release_step(const char* name, std::size_t device_index, Step&& step) noexcept
@@ -374,7 +371,7 @@ namespace SushiRuntime
             CapabilityCache& cache, const ExternalMemoryDescriptor& descriptor,
             std::size_t bytes, std::size_t device_index)
         {
-#if defined(SYCL_EXT_ONEAPI_BINDLESS_IMAGES)
+#if SR_HAS_EXTERNAL_MEMORY
             return translated<Detail::Allocation>(
                 ErrorCode::InvalidAccess, ErrorCode::AllocationFailed,
                 [&context, &cache, &descriptor, bytes, device_index]()

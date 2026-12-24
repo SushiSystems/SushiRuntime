@@ -35,17 +35,14 @@
 
 #include <SushiRuntime/interop/device_uuid.hpp>
 #include <SushiRuntime/interop/external_memory.hpp>
-
-#if defined(SYCL_EXT_ONEAPI_BINDLESS_IMAGES)
-#include <sycl/ext/oneapi/bindless_images.hpp>
-#endif
+#include <SushiRuntime/sycl/external_memory_extension.hpp>
 
 namespace SushiRuntime::Internal::MemoryExchange
 {
     namespace
     {
-#if defined(SYCL_EXT_ONEAPI_BINDLESS_IMAGES)
-        namespace Experimental = sycl::ext::oneapi::experimental;
+#if SR_HAS_EXTERNAL_MEMORY
+        namespace Experimental = Internal::SYCL::ExternalMemoryExtension;
 
         /// @brief Returns the SYCL handle type that stands for @p kind, or nothing for Unspecified.
         std::optional<Experimental::external_mem_handle_type> sycl_handle_type(
@@ -77,7 +74,7 @@ namespace SushiRuntime::Internal::MemoryExchange
             capabilities.device_uuid = uuid;
         }
 #endif
-#if defined(SYCL_EXT_ONEAPI_BINDLESS_IMAGES)
+#if SR_HAS_EXTERNAL_MEMORY
         if (capabilities.device_uuid.has_value() &&
             device.has(sycl::aspect::ext_oneapi_external_memory_import))
         {
