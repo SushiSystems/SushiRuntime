@@ -193,11 +193,14 @@ sr test --jobs 3                                 # run at most 3 tests at once
 
 `--filter` (`-f`) is a GoogleTest filter over `Suite.Case` names: globs joined by `:`, then `-` and the
 globs to leave out. The command runs each shard whose program can hold such a case, with the filter
-narrowed to it, and warns when no shard can; `tests/README.md` describes the shards. A shard with no
-matching case runs 0 tests and passes, so read the counts. `--repeat` (`-r`) uses CTest's `--repeat
-until-fail`, and with `--filter` runs the cases of each shard that many times. `--jobs` (`-j`) sets
-how many tests run at once and is passed to ctest as `--parallel`. Left out, it is the hardware
-threads less four, lowered to fit the free memory.
+narrowed to it, and warns when no shard can; `tests/README.md` describes the shards. With `--module`
+or `--label package` it runs every test of that label under the filter. A shard with no matching case
+runs 0 tests and passes, so read the counts. `--repeat` (`-r`) uses CTest's `--repeat until-fail`, and
+with `--filter` runs the cases of each shard that many times.
+
+`--jobs` (`-j`) sets how many tests run at once: ctest gets it as `--parallel`, and a run with
+`--filter` starts that many shards at once, the shards that need an accelerator one after another.
+Left out, it is the hardware threads less four, lowered to fit the free memory.
 
 For a GoogleTest option CTest does not expose, run the program with `sr run` and pass the
 option after `--`.

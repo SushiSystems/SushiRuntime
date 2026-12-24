@@ -140,10 +140,10 @@ that connects and says nothing is closed after `TCPMasterOptions::handshake_time
 
 ## A worker is refused after it had a session
 
-The two cases above end a worker at once only while it has never registered. Its secret file or its
-build is then wrong, and the person who has just started it is waiting for the exit code.
+The two cases above end a worker at once only while it has never completed a handshake. Its secret
+file or its build is then wrong, and the person who has just started it is waiting for the exit code.
 
-A worker that has registered before knows that its own secret and version were right. The master may
+A worker that has completed one knows that its own secret and version were right. The master may
 have been restarted with a new key, or an upgrade may have reached it first. The worker logs the
 refusal, the first and every tenth, and goes on connecting. When it has met nothing but refusals for
 60 s it exits with code 3 or 4, and a supervisor can start it again with the new file or the new build.

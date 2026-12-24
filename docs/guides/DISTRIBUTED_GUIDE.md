@@ -49,7 +49,7 @@ payload is encrypted, and a tag covers the header and the payload:
 | --- | --- | --- |
 | reaches the port without the secret | open connections, each of which the master closes after `handshake_timeout` at the latest | register as a worker, receive a task, read or write a buffer, or take a place from a registered worker (§12) |
 | listens on the wire | see which machines talk, and the type, the length and the time of every frame | read a buffer, a task or the name of a worker, also when they recorded the traffic and get hold of the secret file later; learn the secret |
-| sits on the path and can change packets | end a connection, keep it from coming back while they stay there, and end a worker with forged refusals: at the first when it has never registered, after 60 s of them when it has | change, drop, repeat or reorder a frame unnoticed, since the first such frame ends the connection; pass the handshake as either side, or replay a recorded one |
+| sits on the path and can change packets | end a connection, keep it from coming back while they stay there, and end a worker with forged refusals: at the first when it has never completed a handshake, after 60 s of them when it has | change, drop, repeat or reorder a frame unnoticed, since the first such frame ends the connection; pass the handshake as either side, or replay a recorded one |
 | holds the secret | register as a worker, pose as the master, request the bytes of any shared buffer, return any bytes as a task's output | |
 
 A worker is trusted to run the kernel it registered. The layer defends against a worker that
@@ -242,9 +242,11 @@ with code 130 and runs no destructor.
 ### Reconnection
 
 The worker tries the master again after every failure, waiting 100 ms and doubling up to 5 s. It
-resolves the host name on every attempt. `--connect-timeout-s` bounds only the first connection; a
-worker that has registered reconnects for as long as it runs, unless `--no-reconnect` was given. A master that answers with another secret or another protocol version ends it all the same: at
-the first answer for a worker that never registered, after 60 s of nothing else for one that did.
+resolves the host name on every attempt. `--connect-timeout-s` bounds only the wait for the first
+completed handshake; from then on the worker reconnects for as long as it runs, unless
+`--no-reconnect` was given. A master that answers with another secret or another protocol version
+ends it all the same: at the first answer before that handshake, after 60 s of nothing else once
+the worker has completed one.
 
 A worker that reconnects is a new worker to the master, with a new id. When it finds a master
 process other than the one it knew, its `registered` line ends in `new session` and it empties
