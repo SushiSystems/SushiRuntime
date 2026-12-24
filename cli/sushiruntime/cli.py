@@ -193,7 +193,8 @@ def test(
              "(ctest --repeat until-fail). Handy for hunting flaky tests."),
     jobs: Optional[int] = typer.Option(
         None, "--jobs", "-j", min=1,
-        help="Tests run at once. When omitted, one per core, lowered to fit the free memory."),
+        help="Tests run at once. When omitted, the hardware threads less four, lowered to fit the "
+             "free memory."),
 ):
     """Run the tests through the shared test command, which shuffles them and judges their times.
 
