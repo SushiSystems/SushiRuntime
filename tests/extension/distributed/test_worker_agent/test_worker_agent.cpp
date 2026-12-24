@@ -595,8 +595,23 @@ TEST(Medium_DispatchExecutorTest, Regression_NoThreadOfAWorkerTouchesDeviceMemor
     EXPECT_EQ(rig.output_of(1), bytes);
 }
 
+namespace
+{
+/** @brief Returns the kind @p context reads back from memory allocated as @p kind. */
+sycl::usm::alloc kind_read_back(sycl::usm::alloc kind, const sycl::context& context)
+{
+    void* const block = sycl::malloc(16, context.get_devices().front(), context, kind);
+    const sycl::usm::alloc read = sycl::get_pointer_type(block, context);
+    sycl::free(block, context);
+    return read;
+}
+} // namespace
+
 /**
  * @brief Tests that a queue kernel is handed device memory and a host kernel pinned host memory.
+ *
+ * A CPU backend may read both kinds back as host memory, so each is held to what the backend reads
+ * from an allocation of that kind.
  */
 TEST(Medium_DispatchExecutorTest, AKernelIsHandedTheMemoryOfItsKind)
 {
@@ -625,8 +640,8 @@ TEST(Medium_DispatchExecutorTest, AKernelIsHandedTheMemoryOfItsKind)
     rig.run(K_MASTER, dispatch_of(1, queue_op, {}, {handle_of(1, 1, 16)}), 1);
     rig.run(K_MASTER, dispatch_of(2, host_op, {}, {handle_of(2, 1, 16)}), 2);
 
-    EXPECT_EQ(on_queue.load(), sycl::usm::alloc::device);
-    EXPECT_EQ(on_host.load(), sycl::usm::alloc::host);
+    EXPECT_EQ(on_queue.load(), kind_read_back(sycl::usm::alloc::device, context));
+    EXPECT_EQ(on_host.load(), kind_read_back(sycl::usm::alloc::host, context));
 }
 
 namespace
