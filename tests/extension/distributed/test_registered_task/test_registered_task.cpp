@@ -146,8 +146,8 @@ TEST(Medium_RegisteredHostKernel, Regression_TwoThatStayHereRunAtOnceWithTheSubm
             *outputs[0].as<int>() = met ? 1 : 0;
         });
 
-    Buffer<int> first = runtime.buffer<int>(1, Residency::Host).value();
-    Buffer<int> second = runtime.buffer<int>(1, Residency::Host).value();
+    Buffer<int> first = runtime.buffer<int>(1, DeviceIndex{0}, Residency::Host).value();
+    Buffer<int> second = runtime.buffer<int>(1, DeviceIndex{0}, Residency::Host).value();
     Graph graph = runtime.graph();
     record_host_task(graph, *kernels, first);
     record_host_task(graph, *kernels, second);
