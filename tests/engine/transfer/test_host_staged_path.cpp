@@ -93,7 +93,12 @@ namespace
             HostStagedPath subject_{queues_, rings_, submitter_, &observer_};
     };
 
-    /** @brief Records each copy it is handed and runs none, so no event it returns stands for finished work. */
+    /**
+     * @brief Records each copy it is handed and runs none of them.
+     *
+     * The event it returns is that of a one-byte copy of its own: two default-made events compare
+     * equal in some SYCL libraries, and the tests tell the copies apart by their events.
+     */
     class RecordingCopySubmitter final : public CopySubmitter
     {
         public:
@@ -113,9 +118,13 @@ namespace
                                              std::size_t bytes,
                                              const std::vector<sycl::event>& dependencies) override
             {
+                const std::uint8_t mark = 0;
+                std::uint8_t landing = 0;
+                sycl::event event = queue.memcpy(&landing, &mark, sizeof(mark));
+                event.wait();
                 submitted.push_back(Submitted{from, to, bytes, dependencies.size(), dependencies,
-                                              &queue, sycl::event{}});
-                return submitted.back().event;
+                                              &queue, event});
+                return event;
             }
 
             /** @brief Returns how often a copy waited for the event of a copy on another queue. */
