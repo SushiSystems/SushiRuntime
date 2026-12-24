@@ -35,36 +35,8 @@ set(SR_QUARANTINED_TESTS
     # B-223: lost a span once on the oneAPI job.
     Medium_RuntimeSession.ARunAsyncStepWaitedForLateStillLandsInItsPeriod
 )
-# The tests AdaptiveCpp's CPU backend fails, B-75 in docs/backlog/.
-if(SR_SYCL_TOOLCHAIN STREQUAL "adaptivecpp")
-    list(APPEND SR_QUARANTINED_TESTS
-        Medium_UsmAllocatorFailure.LogsTheRefusedRequest
-        Medium_MemoryExchangeImport.AKindTheDeviceDoesNotImportIsRefusedByName
-        Medium_PlacementScopeDevice.AKindOrMemoryNoDeviceHasIsAbsent
-        Medium_RuntimeSession.ResolvesEverySubmitThreadToAnEnclosingZone
-        Medium_InteropBorrow.ARangeCopyReachesBorrowedMemoryTheRuntimeDidNotAllocate
-        # B-173: a held host step on the part queue stops the split behind it.
-        Medium_SplitDispatch.ANoneJoinEventWaitsOnEveryPart
-        Medium_SplitDispatch.TheNodeEventDoesNotWaitOnUnrelatedWorkOnThePartsQueue
-        # B-173: the tests AdaptiveCpp failed in November.
-        Medium_SYCLUSMSource/USMSourceContract/0.AnAllocationReportsItsKindAndForeignMemoryNone
-        Medium_MemoryExchangeImport.AnImportWithNoKindIsRefused
-        Medium_DistributedTcpFaultsTest.MasterKilledWorkerSurvivesAndReconnects
-        Medium_DistributedTcpFaultsTest.ThrottledTransferKeepsWorkerAlive
-        Medium_DistributedTcpFaultsTest.OversizedLengthClosesPeerNotProcess
-        Medium_DistributedTcpFaultsTest.ManyChunkBufferCrossesIntact
-        Medium_DistributedTcpFaultsTest.GarbageBytesClosedMasterLives
-        Medium_DistributedTcpFaultsTest.DispatchReturnsWhilePeerStalled
-        Medium_DistributedTcpFaultsTest.StalledLinkReapedThenWorkerRejoins
-        Medium_NestedRunProbe.WorkerKernelRunningAGraphOfItsOwnRuntimeIsRefused
-        Medium_NestedRunProbe.TheWorkerRuntimeIsUsableAfterTheRefusal
-        Medium_NestedRunProbe.WorkerKernelRunsAGraphOfASecondRuntime
-        Medium_DispatchExecutorTest.KernelSeesBufferSizes
-        Medium_DispatchExecutorTest.DispatchesOverDisjointBuffersAreInFlightTogether
-        # KI-48.
-        Medium_SplitDispatch.TheJoinDoesNotWaitOnUnrelatedWorkOnThePartsQueue
-    )
-endif()
+# The tests that fail on the toolchain of this build alone, from its file in cmake/sycl/.
+list(APPEND SR_QUARANTINED_TESTS ${SR_SYCL_QUARANTINED_TESTS})
 
 if(NOT SR_BUILD_TESTS)
     function(sushiruntime_add_test_program)

@@ -74,29 +74,23 @@ sushiruntime_gpu_publish_arch(SR_CUDA_ARCH
 string(REPLACE ";" ", " _sr_arch_report "${SR_CUDA_ARCH}")
 message(STATUS "GPU backend: NVIDIA CUDA (nvptx64 sm_${_sr_arch_report})")
 
-if(SR_SYCL_TOOLCHAIN STREQUAL "adaptivecpp")
-    # AdaptiveCpp lists several devices of one backend inside a single target
-    # spec: cuda:sm_61,sm_86 — not one cuda: entry per arch, which it rejects
-    # as a duplicate backend.
-    set(_sr_acpp_devices "")
-    foreach(_sr_arch IN LISTS SR_CUDA_ARCH)
-        list(APPEND _sr_acpp_devices "sm_${_sr_arch}")
-    endforeach()
-    string(REPLACE ";" "," _sr_acpp_devices "${_sr_acpp_devices}")
-    sushiruntime_gpu_add_acpp_target("cuda:${_sr_acpp_devices}")
-else()
-    # The clang toolchains take the architecture as a -fsycl-targets alias
-    # (nvidia_gpu_sm_86) rather than the bare nvptx64-nvidia-cuda triple plus a
-    # -Xsycl-target-backend --cuda-gpu-arch=. The alias form is what supports
-    # more than one NVIDIA arch in a single binary: --cuda-gpu-arch cannot be
-    # repeated, but the target list can carry one alias per architecture.
-    foreach(_sr_arch IN LISTS SR_CUDA_ARCH)
-        sushiruntime_gpu_add_clang_triple("nvidia_gpu_sm_${_sr_arch}")
-    endforeach()
-    set(SR_GPU_NVIDIA TRUE)
-    # The located root is passed only where it holds libdevice, so an apt layout keeps
-    # the driver's own detection. GpuBackend.cmake keeps it out of the exported options.
-    if(SR_CUDA_TOOLKIT_ROOT AND EXISTS "${SR_CUDA_TOOLKIT_ROOT}/nvvm/libdevice")
-        set(SR_GPU_CUDA_PATH "${SR_CUDA_TOOLKIT_ROOT}")
-    endif()
+# AdaptiveCpp lists several devices of one backend inside a single target spec:
+# cuda:sm_61,sm_86 — not one cuda: entry per arch, which it rejects as a duplicate backend.
+list(TRANSFORM SR_CUDA_ARCH PREPEND "sm_" OUTPUT_VARIABLE _sr_acpp_devices)
+string(REPLACE ";" "," _sr_acpp_devices "${_sr_acpp_devices}")
+sushiruntime_gpu_add_acpp_target("cuda:${_sr_acpp_devices}")
+
+# The clang toolchains take the architecture as an alias (nvidia_gpu_sm_86) rather than the bare
+# nvptx64-nvidia-cuda triple plus a -Xsycl-target-backend --cuda-gpu-arch=. The alias form is what
+# supports more than one NVIDIA arch in a single binary: --cuda-gpu-arch cannot be repeated, but
+# the target list can carry one alias per architecture.
+foreach(_sr_arch IN LISTS SR_CUDA_ARCH)
+    sushiruntime_gpu_add_clang_triple("nvidia_gpu_sm_${_sr_arch}")
+endforeach()
+set(SR_GPU_NVIDIA TRUE)
+set(SR_GPU_HAS_DISCRETE TRUE)
+# The located root is passed only where it holds libdevice, so an apt layout keeps
+# the driver's own detection. The toolchain keeps it out of the exported options.
+if(SR_CUDA_TOOLKIT_ROOT AND EXISTS "${SR_CUDA_TOOLKIT_ROOT}/nvvm/libdevice")
+    set(SR_GPU_CUDA_PATH "${SR_CUDA_TOOLKIT_ROOT}")
 endif()

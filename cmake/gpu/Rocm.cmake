@@ -103,13 +103,12 @@ sushiruntime_gpu_publish_arch(SR_AMD_ARCH
 string(REPLACE ";" ", " _sr_arch_report "${SR_AMD_ARCH}")
 message(STATUS "GPU backend: AMD ROCm (amdgcn-amd-amdhsa ${_sr_arch_report})")
 
-if(SR_SYCL_TOOLCHAIN STREQUAL "adaptivecpp")
-    # AdaptiveCpp lists several devices of one backend inside a single target
-    # spec: hip:gfx1030,gfx1100 — not one hip: entry per ISA, which it rejects as
-    # a duplicate backend.
-    string(REPLACE ";" "," _sr_acpp_devices "${SR_AMD_ARCH}")
-    sushiruntime_gpu_add_acpp_target("hip:${_sr_acpp_devices}")
-elseif(SR_ROCM_DEVICE_LIBS AND NOT SR_SYCL_TOOLCHAIN STREQUAL "sushisycl")
+# AdaptiveCpp lists several devices of one backend inside a single target spec:
+# hip:gfx1030,gfx1100 — not one hip: entry per ISA, which it rejects as a duplicate backend.
+string(REPLACE ";" "," _sr_acpp_devices "${SR_AMD_ARCH}")
+sushiruntime_gpu_add_acpp_target("hip:${_sr_acpp_devices}")
+
+if(SR_ROCM_DEVICE_LIBS AND SR_SYCL_TAKES_DRIVER_OPTIONS)
     # The device libraries come from a separate tree (SR_ROCM_DEVICE_LIBS, passed by the CLI)
     # because the toolkit's own bitcode is newer than the compiler reads. That route is the
     # measured one: the bare triple, with the ISA stated to the backend. --offload-arch takes
@@ -137,7 +136,7 @@ elseif(SR_ROCM_DEVICE_LIBS AND NOT SR_SYCL_TOOLCHAIN STREQUAL "sushisycl")
         "--rocm-path=${SR_ROCM_TOOLKIT_ROOT}"
         "--rocm-device-lib-path=${SR_ROCM_DEVICE_LIBS}")
 else()
-    # The clang toolchains take the ISA as a -fsycl-targets alias
+    # The clang toolchains take the ISA as an alias
     # (amd_gpu_gfx1030) rather than the bare amdgcn-amd-amdhsa triple plus a
     # -Xsycl-target-backend --offload-arch=. The alias form is what carries more
     # than one ISA in a single binary, one alias per architecture, and it mirrors

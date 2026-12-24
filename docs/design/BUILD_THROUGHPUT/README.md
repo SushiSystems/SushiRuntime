@@ -99,6 +99,13 @@ repeated test kernels alongside shared PCH and host test unity batching.
   `-gline-tables-only`, sanitizers, shared PCH and unity test helpers. Keep `cmake/Sycl.cmake` and
   `cmake/gpu/` as SushiRuntime's unique responsibility (selecting the SYCL toolchain and publishing
   `SushiRuntime::gpu_offload` for the rest of the stack).
+- **One file per SYCL toolchain (`cmake/sycl/`).** What a toolchain needs before `project()`, how it
+  spells the devices, which units take its device pass, the libraries it runs with and the tests that
+  fail on it alone are answers of its own file, and `sycl/Toolchains.cmake` lists the files and the
+  questions. The shared files ask and compare no name, so a fifth toolchain is two files and one
+  line. `sycl/package/<File>.cmake` provides `IntelSYCL::SYCL_CXX` and `add_sycl_to_target()` to this
+  tree and is installed for a consumer, so both take the same path. The GPU vendors of
+  `gpu/DetectGpu.cmake` are declared the same way.
 
 ### Alternatives set aside
 

@@ -6,18 +6,13 @@
 # gpu/GpuBackend.cmake — the GPU backend mechanism (Strategy pattern core).
 #
 # Single responsibility: provide the vocabulary a vendor backend uses to declare
-# how it offloads, and one finalize step that renders those declarations into the
-# compiler/linker flags of the active SYCL toolchain, published on one target. It knows NOTHING
-# about any specific vendor — CUDA/ROCm/Intel/CPU each live in their own file and
-# call the primitives below. Adding a vendor never touches this file (Open-Closed).
+# how it offloads, and one finalize step that has the active SYCL toolchain publish those
+# declarations on one target. It knows NOTHING about any specific vendor, each of which lives in
+# its own file and calls the primitives below, nor about any toolchain, each of which spells the
+# devices in its own file (cmake/sycl/). Adding either never touches this file (Open-Closed).
 #
-# Three rendering targets, because the toolchains speak different dialects:
-#   * clang-based (intel-llvm, oneapi): a single combined
-#         -fsycl-targets=spir64,<accel-triples...>
-#     plus per-triple -Xsycl-target-backend options.
-#   * AdaptiveCpp (acpp): an ACPP_TARGETS list (generic;cuda:sm_XX;hip:gfxXXX).
-#   * SushiSYCL: a SUSHISYCL_TARGETS list (nvidia_gpu_sm_XX;host) of the clang triples; its
-#     driver finds the vendors' tools itself, so it takes none of the options.
+# A vendor declares its devices in both spellings the toolchains read, and each toolchain takes
+# its own: the clang triples and options, or AdaptiveCpp's targets.
 #
 # Accumulators (plain directory-scope vars; backend files are include()d into this
 # same scope, so their appends are visible here at finalize time):
@@ -28,8 +23,9 @@
 #   SR_GPU_CLANG_BUILD_OPTIONS  driver flags that name a path of this machine (a vendor's
 #                         toolkit or device-library root). They reach the options through
 #                         $<BUILD_INTERFACE:> only, so an installed package never carries them.
-#   SR_GPU_NVIDIA         TRUE once an NVIDIA triple was added; the package config then
-#                         finds the consumer's CUDA toolkit at find_package time.
+#   SR_GPU_NVIDIA         TRUE once an NVIDIA GPU was declared.
+#   SR_GPU_PACKAGE_NEEDS_CUDA  TRUE once the toolchain published options that need a CUDA
+#                         toolkit; the package config then finds the consumer's own.
 #   SR_GPU_CUDA_PATH      the CUDA root this build passes as --cuda-path, or empty. It
 #                         reaches the options through $<BUILD_INTERFACE:> only.
 #   SR_GPU_ACPP_TARGETS   seeded with generic; accelerators append their target.
@@ -42,6 +38,7 @@ set(SR_GPU_CLANG_TRIPLES "spir64")
 set(SR_GPU_CLANG_OPTIONS "")
 set(SR_GPU_CLANG_BUILD_OPTIONS "")
 set(SR_GPU_NVIDIA FALSE)
+set(SR_GPU_PACKAGE_NEEDS_CUDA FALSE)
 set(SR_GPU_CUDA_PATH "")
 set(SR_GPU_ACPP_TARGETS "generic")
 set(SR_GPU_OFFLOAD_ADDED FALSE)
@@ -235,75 +232,17 @@ macro(sushiruntime_gpu_publish_arch _var _noun _pattern _hint _doc)
     endforeach()
 endmacro()
 
-# --- Finalize: render accumulators into flags ----------------------------------
+# --- Finalize: publish the declared devices ------------------------------------
 #
-# A macro so ACPP_TARGETS and the messages land in the caller's (root) scope. The device
-# flags are published on the sushiruntime_gpu_offload INTERFACE target
-# (SushiRuntime::gpu_offload) and on nothing else: cmake/SushiRuntimeSyclTarget.cmake reads
-# them for this tree's device units and binaries, and a consumer reads them the same way.
+# A macro so what the toolchain sets lands in the caller's (root) scope. Device flags are
+# published on the sushiruntime_gpu_offload INTERFACE target (SushiRuntime::gpu_offload) and
+# on nothing else: the toolchain's files read them for this tree's device units and binaries,
+# and a consumer reads them the same way.
 macro(sushiruntime_gpu_finalize)
-    # sushiruntime_gpu_offload carries the device targets to this tree and to its consumers.
     if(NOT TARGET sushiruntime_gpu_offload)
         add_library(sushiruntime_gpu_offload INTERFACE)
         add_library(SushiRuntime::gpu_offload ALIAS sushiruntime_gpu_offload)
         set_target_properties(sushiruntime_gpu_offload PROPERTIES EXPORT_NAME gpu_offload)
     endif()
-
-    if(SR_SYCL_TOOLCHAIN STREQUAL "adaptivecpp")
-        # AdaptiveCpp selects backends through ACPP_TARGETS. Respect an explicit
-        # caller/preset value; otherwise publish what the backends declared.
-        if(NOT DEFINED ACPP_TARGETS OR ACPP_TARGETS STREQUAL "")
-            string(REPLACE ";" ";" _sr_acpp "${SR_GPU_ACPP_TARGETS}")
-            set(ACPP_TARGETS "${_sr_acpp}" CACHE STRING "AdaptiveCpp targets" FORCE)
-        endif()
-        message(STATUS "GPU backend: AdaptiveCpp (ACPP_TARGETS=${ACPP_TARGETS})")
-
-    elseif(SR_SYCL_TOOLCHAIN STREQUAL "sushisycl")
-        # The list follows SR_GPU_BACKEND and the architectures at every configure, so the
-        # cache never keeps the devices of an earlier one.
-        sushiruntime_sushisycl_targets(_sr_targets ${SR_GPU_CLANG_TRIPLES})
-        set(SUSHISYCL_TARGETS "${_sr_targets}" CACHE INTERNAL "Devices sushisycl++ compiles for")
-        # The package config adds a CUDA path to the options of an NVIDIA build; there are none.
-        set(SR_GPU_NVIDIA FALSE)
-        message(STATUS "GPU backend: SushiSYCL targets = ${SUSHISYCL_TARGETS}")
-
-    elseif(SR_SYCL_TOOLCHAIN STREQUAL "intel-llvm" OR SR_SYCL_TOOLCHAIN STREQUAL "oneapi")
-        if(SR_GPU_OFFLOAD_ADDED)
-            string(REPLACE ";" "," _sr_targets "${SR_GPU_CLANG_TRIPLES}")
-            target_compile_options(sushiruntime_gpu_offload INTERFACE
-                -fsycl-targets=${_sr_targets} ${SR_GPU_CLANG_OPTIONS})
-            target_link_options(sushiruntime_gpu_offload INTERFACE
-                -fsycl-targets=${_sr_targets} ${SR_GPU_CLANG_OPTIONS})
-            # An ahead-of-time device lowers fp32 division and sqrt to approximations unless
-            # told otherwise, so a Bitwise kernel would round apart from its host pass. The
-            # device code is generated at link, so the link carries the options too.
-            if(SR_DETERMINISTIC_FP)
-                target_compile_options(sushiruntime_gpu_offload INTERFACE
-                    -foffload-fp32-prec-div -foffload-fp32-prec-sqrt)
-                target_link_options(sushiruntime_gpu_offload INTERFACE
-                    -foffload-fp32-prec-div -foffload-fp32-prec-sqrt)
-            endif()
-            # The build machine's CUDA root stays out of the export set; the installed
-            # SushiRuntimeConfig.cmake adds the consumer's own root (RW-74).
-            if(SR_GPU_CUDA_PATH)
-                target_compile_options(sushiruntime_gpu_offload INTERFACE
-                    "$<BUILD_INTERFACE:--cuda-path=${SR_GPU_CUDA_PATH}>")
-                target_link_options(sushiruntime_gpu_offload INTERFACE
-                    "$<BUILD_INTERFACE:--cuda-path=${SR_GPU_CUDA_PATH}>")
-            endif()
-            foreach(_sr_build_option IN LISTS SR_GPU_CLANG_BUILD_OPTIONS)
-                target_compile_options(sushiruntime_gpu_offload INTERFACE
-                    "$<BUILD_INTERFACE:${_sr_build_option}>")
-                target_link_options(sushiruntime_gpu_offload INTERFACE
-                    "$<BUILD_INTERFACE:${_sr_build_option}>")
-            endforeach()
-            message(STATUS "GPU backend: SYCL targets = ${_sr_targets}")
-        else()
-            # Only spir64 => JIT default; emit nothing (CPU/Intel-GPU/Windows path).
-            message(STATUS "GPU backend: CPU/OpenCL (spir64 JIT); no offload triple.")
-        endif()
-
-    else()
-        message(STATUS "GPU backend: none for toolchain '${SR_SYCL_TOOLCHAIN}'.")
-    endif()
+    sushiruntime_sycl_toolchain_publish_devices()
 endmacro()

@@ -33,7 +33,6 @@ def _configure(tmp_path: Path, **cache) -> subprocess.CompletedProcess:
     (source / "CMakeLists.txt").write_text(
         "cmake_minimum_required(VERSION 3.20)\n"
         "project(gpu NONE)\n"
-        'set(SR_SYCL_TOOLCHAIN "intel-llvm")\n'
         # The two settings below keep find_program off the host's search paths; see cli/README.md.
         "set(CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH FALSE)\n"
         "set(CMAKE_FIND_USE_CMAKE_SYSTEM_PATH FALSE)\n"

@@ -34,7 +34,7 @@ include("${CMAKE_CURRENT_LIST_DIR}/SushiRuntimeSycl.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/SushiRuntimeTargets.cmake")
 
 # The exported options name no CUDA path; the consumer's toolkit supplies it.
-set(SushiRuntime_NVIDIA "@SR_GPU_NVIDIA@")
+set(SushiRuntime_NVIDIA "@SR_GPU_PACKAGE_NEEDS_CUDA@")
 if(SushiRuntime_NVIDIA AND TARGET SushiRuntime::gpu_offload)
     find_package(CUDAToolkit QUIET)
     if(NOT CUDAToolkit_FOUND)

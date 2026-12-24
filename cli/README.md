@@ -22,8 +22,8 @@ others borrow. It carries seven overrides of its own, for the toolchain selectio
 module makes. SushiRuntime is the module that selects a SYCL toolchain, so it is the one that
 cares about the oneAPI, Intel and CUDA environment variables listed in `env_of_interest`.
 
-`TOOLCHAINS` holds the names of the classes in `sushiruntime/toolchains/` and must match
-`SR_SYCL_TOOLCHAIN` in `cmake/Sycl.cmake`.
+`TOOLCHAINS` holds the names of the classes in `sushiruntime/toolchains/`, the same names
+`cmake/sycl/Toolchains.cmake` declares; a test compares the two.
 
 `INTEL_LLVM_BUNDLE_DIRS` names the directories an intel/llvm bundle may sit under, in
 preference order. `hub install` writes `llvm-sycl`, the bundle SushiEngine configures with and
@@ -305,9 +305,9 @@ does not force it from the compiler name (icx-cl implying oneapi, for example), 
 diverge from the environment the CLI snapshots.
 
 `CMAKE_CXX_FLAGS` holds `BASE_CXX_FLAGS`, which is empty, and the ASan flags of an ASan build.
-It carries no `-fsycl`: `cmake/SushiRuntimeSyclTarget.cmake` gives `-fsycl` and the device
-targets to the units that instantiate a kernel, and AdaptiveCpp and SushiSYCL inject their own flags
-through `add_sycl_to_target`. The entry is passed on every configure, and `BASE_CXX_FLAGS` is part of
+It carries no `-fsycl`: `sushiruntime_apply_sycl()` gives the device pass to the units that
+instantiate a kernel, as the toolchain's file in `cmake/sycl/` says, and AdaptiveCpp and SushiSYCL
+inject their own flags through `add_sycl_to_target`. The entry is passed on every configure, and `BASE_CXX_FLAGS` is part of
 the configure stamp, so a tree configured with other flags there is configured again.
 
 ### Test and run environment
@@ -448,8 +448,8 @@ made `sr toolchain <name>` a no-op, and neither said anything.
 
 CMake's side inferred the toolchain from the compiler's file name under a guard that claimed
 to check "the caller left the default" but only checked that a compiler had been pinned. An
-explicit `-DSR_SYCL_TOOLCHAIN` was overwritten, and every `STREQUAL` dispatch downstream took
-the branch for a toolchain nobody asked for.
+explicit `-DSR_SYCL_TOOLCHAIN` was overwritten, and the build configured for a toolchain nobody
+asked for.
 
 The CLI's side keyed its configure stamp on the build type, distribution, GPU backend and test
 flag, but not on the toolchain. So `sr build`, `sr toolchain adaptivecpp`, `sr build` matched
@@ -463,6 +463,19 @@ that stating `sushisycl` with a clang++ draws no mismatch warning. The last test
 `sushiruntime_sushisycl_targets()` of `cmake/sycl/SushiSycl.cmake` over the triples the GPU backends
 declare: `spir64` is the CPU of the clang toolchains and `host` is SushiSYCL's, so leaving `spir64` in
 would compile every kernel once more for an Intel GPU nobody asked for.
+
+## tests/test_sycl_toolchains.py
+
+The tests hold what each toolchain's file in `cmake/sycl/` gives the build. They configure a project of
+three programs that enables no language, with a compiler that is a path and packages that record how
+their commands were called, so the four toolchains run on every machine. CMake refuses to generate a
+program without a language after the configure, so the tests read what the project reported and not
+the exit code.
+
+One test asks every file for the whole contract of `sycl/Toolchains.cmake`, since a missing answer
+would fail on that toolchain alone. The package tests configure a second project with the two files an
+install writes, as a consumer would. `SR_NVCC` is preset, so the options carry no CUDA folder of the
+machine.
 
 ## tests/test_sushisycl_toolchain.py
 

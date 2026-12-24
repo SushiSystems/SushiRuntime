@@ -85,12 +85,12 @@ include("${SR_CMAKE_DIR}/SushiRuntimeLanguage.cmake") # policies and the C++17 b
 include("${SR_CMAKE_DIR}/BuildPolicy.cmake")
 
 include("${SR_CMAKE_DIR}/Dependencies.cmake")       # hwloc (+ Windows pkgconf resolution)
-sushiruntime_sycl_configure()      # find_package(SYCL) dispatch + add_sycl_to_target shim + gcc-toolchain
+sushiruntime_sycl_configure()      # the toolchain's package, IntelSYCL::SYCL_CXX, gcc-toolchain
 
 # GPU backend selection (Strategy). GpuBackend defines the mechanism; DetectGpu
-# resolves the vendor and includes exactly one backend file; finalize renders the
-# accumulated offload declarations into compiler/linker flags. Adding a vendor is
-# a new file under cmake/gpu/ + one branch in DetectGpu — nothing here changes.
+# resolves the vendors and includes the file of each; finalize has the toolchain publish
+# the declared devices. Adding a vendor is two files under cmake/gpu/ and one line in
+# DetectGpu — nothing here changes.
 include("${SR_CMAKE_DIR}/gpu/GpuBackend.cmake")
 include("${SR_CMAKE_DIR}/gpu/DetectGpu.cmake")
 sushiruntime_gpu_finalize()

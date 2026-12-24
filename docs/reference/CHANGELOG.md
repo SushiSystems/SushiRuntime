@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 2026-12-25 — cmake: Gave each SYCL toolchain a file that answers what the build and the installed package ask, in place of comparisons of its name in nine files (`cmake/sycl/`).
 - 2026-12-25 — toolchains: Added SushiSYCL as the fourth SYCL toolchain, `sr toolchain sushisycl` (`sushi_sycl.py`, `cmake/sycl/SushiSycl.cmake`).
 - 2026-12-25 — toolchains: Gave each SYCL toolchain one class that holds all the CLI knows of it (`cli/sushiruntime/toolchains/`).
 - 2026-12-25 — api: Skipped the allocation baseline on SushiSYCL where the counter does not see its library (`test_sushiruntime.cpp`).

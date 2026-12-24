@@ -59,11 +59,8 @@ function(sushiruntime_install_package)
         INSTALL_DESTINATION "${SR_INSTALL_CMAKEDIR}"
     )
 
-    # The SYCL toolchain the library was built for, as a file the package config includes.
-    configure_file(
-        "${SR_CMAKE_DIR}/SushiRuntimeSycl.cmake.in"
-        "${PROJECT_BINARY_DIR}/SushiRuntimeSycl.cmake"
-        @ONLY)
+    # The SYCL toolchain the library was built for, which the package config includes.
+    sushiruntime_sycl_write_package("${PROJECT_BINARY_DIR}")
 
     # SameMinorVersion: the project is pre-1.0 and its API is not frozen, so a
     # consumer asking for 0.2 must not be handed 0.3. Revisit at the v1.0.0 freeze,
@@ -78,6 +75,7 @@ function(sushiruntime_install_package)
         "${PROJECT_BINARY_DIR}/SushiRuntimeConfig.cmake"
         "${PROJECT_BINARY_DIR}/SushiRuntimeConfigVersion.cmake"
         "${PROJECT_BINARY_DIR}/SushiRuntimeSycl.cmake"
+        "${PROJECT_BINARY_DIR}/SushiRuntimeSyclToolchain.cmake"
         DESTINATION "${SR_INSTALL_CMAKEDIR}"
     )
 

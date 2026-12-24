@@ -17,9 +17,7 @@
 # A box with an NVIDIA card and an AMD card is the same shape of question, so it
 # gets the same shape of answer: every vendor that reports hardware is targeted,
 # and the accumulators in gpu/GpuBackend.cmake carry all of them, because a triple
-# list was always additive. This file used to answer it by election instead --
-# an if/elseif chain that found nvcc and never looked for ROCm -- which was the
-# one place the codebase contradicted its own doctrine.
+# list was always additive.
 #
 # Precedence (first that applies wins):
 #   1. explicit SR_GPU_BACKEND != auto     (a vendor list, or cpu / none)
@@ -39,25 +37,29 @@ set(SR_GPU_BACKEND "auto" CACHE STRING
     "GPU compute backends: auto (detect), a list of cuda/rocm/intel, or cpu / none")
 set_property(CACHE SR_GPU_BACKEND PROPERTY STRINGS auto cuda rocm intel cpu none)
 
+# sushiruntime_gpu_declare_vendor(<name> <strategy> <locator>)
+#   Adds a vendor: gpu/<strategy>.cmake declares its devices through the primitives of
+#   GpuBackend.cmake, and gpu/locate/<locator>.cmake finds its toolkit. Nothing else names one.
+macro(sushiruntime_gpu_declare_vendor name strategy locator)
+    list(APPEND SR_GPU_VENDORS "${name}")
+    set(SR_GPU_STRATEGY_${name} "${strategy}")
+    set(SR_GPU_LOCATOR_${name} "${locator}")
+endmacro()
+
 # The vendors that compose. cpu and none are not on this list because they are not
 # vendors: they name the absence of an accelerator, which is a statement about the
 # whole build rather than a member of a set (see the rejection below).
-set(SR_GPU_VENDORS cuda rocm intel)
+set(SR_GPU_VENDORS "")
+sushiruntime_gpu_declare_vendor(cuda Cuda CudaToolkit)
+sushiruntime_gpu_declare_vendor(rocm Rocm RocmToolkit)
+sushiruntime_gpu_declare_vendor(intel IntelGpu IntelToolkit)
 
 # Every vendor answers where its toolkit lives through one function in gpu/locate/,
 # with the operating-system branches inside it. The roots are published for the
 # vendor strategy files, which need them for flags such as intel/llvm's --cuda-path.
 foreach(_sr_vendor IN LISTS SR_GPU_VENDORS)
     string(TOUPPER "${_sr_vendor}" _sr_vendor_upper)
-    if(_sr_vendor STREQUAL "cuda")
-        include("${CMAKE_CURRENT_LIST_DIR}/locate/CudaToolkit.cmake")
-    elseif(_sr_vendor STREQUAL "rocm")
-        include("${CMAKE_CURRENT_LIST_DIR}/locate/RocmToolkit.cmake")
-    elseif(_sr_vendor STREQUAL "intel")
-        include("${CMAKE_CURRENT_LIST_DIR}/locate/IntelToolkit.cmake")
-    else()
-        message(FATAL_ERROR "gpu/locate/ has no toolkit locator for vendor '${_sr_vendor}'.")
-    endif()
+    include("${CMAKE_CURRENT_LIST_DIR}/locate/${SR_GPU_LOCATOR_${_sr_vendor}}.cmake")
     cmake_language(CALL sushiruntime_gpu_locate_${_sr_vendor}_toolkit
         _sr_toolkit_root _sr_toolkit_searched)
     set(SR_${_sr_vendor_upper}_TOOLKIT_ROOT "${_sr_toolkit_root}")
@@ -151,9 +153,9 @@ foreach(_sr_entry IN LISTS _sr_request)
     endif()
 endforeach()
 
-# Dispatch to each vendor strategy. Every file is self-contained and only appends
-# to the GpuBackend accumulators; adding a vendor means adding a branch here, a
-# strategy file, a toolkit locator in gpu/locate/, and an entry in SR_GPU_VENDORS above.
+# Dispatch to each vendor strategy. Every file is self-contained and only declares
+# through the GpuBackend primitives. One whose GPUs are cards of their own sets
+# SR_GPU_HAS_DISCRETE, which a later vendor reads to leave out an integrated GPU.
 #
 # A vendor may also decline. Selecting it proves a toolkit is installed and not
 # that a device exists, so a backend can discover at include time that it has no
@@ -171,19 +173,9 @@ set(SR_GPU_HAS_DISCRETE FALSE)
 foreach(_sr_entry IN LISTS _sr_request)
     set(SR_GPU_BACKEND_DECLINED FALSE)
 
-    if(_sr_entry STREQUAL "cuda")
-        include("${CMAKE_CURRENT_LIST_DIR}/Cuda.cmake")
-    elseif(_sr_entry STREQUAL "rocm")
-        include("${CMAKE_CURRENT_LIST_DIR}/Rocm.cmake")
-    elseif(_sr_entry STREQUAL "intel")
-        include("${CMAKE_CURRENT_LIST_DIR}/IntelGpu.cmake")
-    endif()
-
+    include("${CMAKE_CURRENT_LIST_DIR}/${SR_GPU_STRATEGY_${_sr_entry}}.cmake")
     if(NOT SR_GPU_BACKEND_DECLINED)
         list(APPEND _sr_resolved "${_sr_entry}")
-        if(_sr_entry STREQUAL "cuda")
-            set(SR_GPU_HAS_DISCRETE TRUE)
-        endif()
     endif()
 endforeach()
 

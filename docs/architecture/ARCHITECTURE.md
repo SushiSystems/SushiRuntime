@@ -283,9 +283,10 @@ result.
 
 ### GPU backend
 
-`SR_GPU_BACKEND` resolves in `cmake/gpu/` to one backend.
+`SR_GPU_BACKEND` resolves in `cmake/gpu/` to a set of vendors, and the file of the SYCL toolchain in
+`cmake/sycl/` spells their devices for its compiler.
 
-- `auto` looks for an installed toolkit and otherwise builds the CPU path.
+- `auto` takes every vendor whose toolkit is installed and otherwise builds the CPU path.
 - `cuda` and `rocm` build for the architectures in `SR_CUDA_ARCH` and `SR_AMD_ARCH`. Neither
   has a default. When one is not given, `cmake/gpu/Cuda.cmake` asks `nvidia-smi` and
   `cmake/gpu/Rocm.cmake` asks `rocm_agent_enumerator`.

@@ -94,8 +94,10 @@ program.
 | `Large_` | `large` | A real GPU; the test skips when none is present | 120 seconds |
 
 An intermittent test is quarantined by naming it in `SR_QUARANTINED_TESTS` in
-`cmake/SushiRuntimeTests.cmake`, with an entry in `docs/backlog/README.md`. It keeps its
-size and gains the label `quarantined`, and it runs in a test of its own, apart from the shards.
+`cmake/SushiRuntimeTests.cmake`, with an entry in `docs/backlog/README.md`. A test that fails on one
+SYCL toolchain alone is named in `SR_SYCL_QUARANTINED_TESTS` of that toolchain's file in
+`cmake/sycl/`. Either keeps its size and gains the label `quarantined`, and it runs in a test of its
+own, apart from the shards.
 
 ### Shards
 

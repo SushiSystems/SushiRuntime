@@ -22,63 +22,26 @@
 set(SUSHIRUNTIME_REDIST_COMPONENT "sushiruntime_redist"
     CACHE STRING "Install component carrying third-party runtime libraries")
 
-# Libraries the target graph cannot see. $<TARGET_RUNTIME_DLLS> resolves imported
-# targets that name a runtime artifact, which covers neither of the two cases
-# here: the UR adapters are dlopen'd by sycl8 at device-discovery time and appear
-# in no import table, and hwloc arrives as PkgConfig::HWLOC, a pkg-config-derived
-# target carrying link flags and a search path but no IMPORTED_LOCATION.
-# The three lists below are plain variables, not cache entries, so that a change to them
-# reaches a build tree that was configured before it; a cache entry keeps its first value.
+# Libraries the target graph cannot see. $<TARGET_RUNTIME_DLLS> resolves imported targets that
+# name a runtime artifact, which covers neither hwloc, which arrives as PkgConfig::HWLOC, a
+# pkg-config-derived target with link flags and a search path but no IMPORTED_LOCATION, nor the
+# SYCL runtime and what it opens by name. Those the toolchain names, in SR_SYCL_RUNTIME_PATTERNS
+# and SR_SYCL_OPTIONAL_LIBRARIES (cmake/sycl/).
 #
-# Libraries an installed consumer cannot start without. These are the direct
-# imports of sushiruntime.dll, minus what the target graph can already resolve:
-# hwloc arrives as PkgConfig::HWLOC, a pkg-config-derived target carrying link
-# flags and a search path but no IMPORTED_LOCATION.
+# The libraries an installed consumer cannot start without, beside the SYCL runtime. A plain
+# variable, so that a change reaches a build tree that was configured before it.
 set(SUSHIRUNTIME_REQUIRED_RUNTIME_LIBRARIES
     hwloc-15)
 
-# The SYCL runtime, also a direct import, but its major version is part of the
-# file name — sycl8.dll on one bundle, sycl9.dll on the next — so it is matched
-# by pattern. Pinning the version produced a package that installed cleanly and
-# then could not start, which is how a toolchain upgrade slipped past everything
-# except the packaging oracle. The patterns deliberately do not match the debug
-# variants (sycl9d.dll).
-set(SUSHIRUNTIME_RUNTIME_LIBRARY_PATTERNS
-    "sycl.dll" "sycl[0-9].dll" "sycl[0-9][0-9].dll")
-# SushiSYCL opens the backends beside its library by name, so they are matched with it.
-if(SR_SYCL_TOOLCHAIN STREQUAL "sushisycl")
-    set(SUSHIRUNTIME_RUNTIME_LIBRARY_PATTERNS "sushisycl.dll" "sushisycl_backend_*.dll")
-endif()
-
-# Unified Runtime adapters. The SYCL runtime dlopen's these by name at device
-# discovery, so they appear in no import table, and a bundle ships only the ones
-# whose backend it supports — a newer bundle folded the loader into the SYCL
-# runtime and dropped ur_loader and ur_adapter_opencl entirely. Absence is
-# therefore normal and silent: it means that backend is not offered, not that the
-# package is broken. Whether the package actually runs is the oracle's question,
-# not this list's.
-set(SUSHIRUNTIME_OPTIONAL_RUNTIME_LIBRARIES
-    ur_loader
-    ur_adapter_opencl
-    ur_adapter_cuda
-    ur_adapter_level_zero
-    ur_adapter_level_zero_v2
-    ur_win_proxy_loader)
-
-# Where to look for them: beside the SYCL compiler or library, and in the vcpkg tree. Both
+# Where to look for them: in the SYCL runtime's folder and in the vcpkg tree. Both
 # are derived rather than configured, so a machine that can build the runtime can
 # also stage it without a second set of paths to keep in sync.
 function(sushiruntime_runtime_library_search_directories out_var)
     set(directories "")
 
-    get_filename_component(compiler_directory "${CMAKE_CXX_COMPILER}" DIRECTORY)
-    if(TARGET SushiSYCL::SushiSYCL)
-        # Its library lies in its own package; the DLLs beside the host compiler are DPC++'s.
-        get_target_property(sushisycl_library SushiSYCL::SushiSYCL LOCATION)
-        get_filename_component(compiler_directory "${sushisycl_library}" DIRECTORY)
-    endif()
-    if(compiler_directory)
-        list(APPEND directories "${compiler_directory}")
+    sushiruntime_sycl_toolchain_runtime_folder(sycl_directory)
+    if(sycl_directory)
+        list(APPEND directories "${sycl_directory}")
     endif()
 
     # The vcpkg toolchain file sets VCPKG_INSTALLED_DIR as a normal variable, not
@@ -129,7 +92,7 @@ function(sushiruntime_install_runtime_dependencies)
     sushiruntime_runtime_library_search_directories(search_directories)
 
     foreach(library IN LISTS SUSHIRUNTIME_REQUIRED_RUNTIME_LIBRARIES
-                              SUSHIRUNTIME_OPTIONAL_RUNTIME_LIBRARIES)
+                              SR_SYCL_OPTIONAL_LIBRARIES)
         set(found "found-NOTFOUND")
         find_file(found
             NAMES "${library}.dll"
@@ -151,7 +114,7 @@ function(sushiruntime_install_runtime_dependencies)
 
     set(matched_patterns "")
     foreach(directory IN LISTS search_directories)
-        foreach(pattern IN LISTS SUSHIRUNTIME_RUNTIME_LIBRARY_PATTERNS)
+        foreach(pattern IN LISTS SR_SYCL_RUNTIME_PATTERNS)
             file(GLOB matches "${directory}/${pattern}")
             foreach(match IN LISTS matches)
                 list(APPEND matched_patterns "${match}")
@@ -168,7 +131,7 @@ function(sushiruntime_install_runtime_dependencies)
     else()
         message(WARNING
             "sushiruntime: no SYCL runtime library matched "
-            "[${SUSHIRUNTIME_RUNTIME_LIBRARY_PATTERNS}] in [${search_directories}]. "
+            "[${SR_SYCL_RUNTIME_PATTERNS}] in [${search_directories}]. "
             "The installed package will not run on a machine that lacks it.")
     endif()
 endfunction()
