@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 2026-12-25 — api: Skipped the allocation baseline on SushiSYCL where the counter does not see its library (`test_sushiruntime.cpp`).
 - 2026-12-25 — execution: Removed a helper of the engine tests that no test called (`test_execution_engine.cpp`).
 - 2026-12-25 — profiling: Named SushiSYCL and its version in the `sushiruntime.sycl_toolchain` fact, which read `unknown` (`runtime_environment.cpp`).
 - 2026-12-25 — execution: Granted peer access on every SYCL that has the extension, not on DPC++ alone (`runtime_transfer_paths.cpp`).

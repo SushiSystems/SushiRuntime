@@ -349,6 +349,10 @@ class Medium_SteadyStateBaseline : public TestSupport::RuntimeTest
 #if defined(__ADAPTIVECPP__) || defined(__HIPSYCL__)
             GTEST_SKIP() << "AdaptiveCpp's submission allocates a different number of times per call, so "
                             "the counts these tests compare are not stable there; see README.md.";
+#elif defined(SYCL_IMPLEMENTATION_SUSHISYCL)
+            if (!K_COUNTER_SEES_THE_LIBRARY)
+                GTEST_SKIP() << "SushiSYCL submits inside its own library, which the allocation counter "
+                                "does not see in this build; see README.md.";
 #endif
         }
 
