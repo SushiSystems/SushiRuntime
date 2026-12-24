@@ -136,6 +136,7 @@ source, and as `Medium_SYCLUSMSource` on `make_sycl_usm_source()` over the progr
 | `RefusesARequestOverTheLargestObjectSize` | The host source refuses a request over `PTRDIFF_MAX` bytes with its overhead with null, and never asks the heap. |
 | `TwoDevicesShareOneContext` | Every pair of host devices shares one context. |
 | `CountsTheDevicesItWasMadeWith` | A host source counts the devices it was made with. |
+| `Medium_SYCLUSMSourceOnACPUDevice.RegressionACopyWaitsForNothingOnTheQueue` | On a CPU device a copy into and out of a Shared or a Device allocation ends while a host task holds the device's in-order queue. It skips where SYCL reports no CPU device. |
 
 ## test_guarded_usm_source.cpp
 

@@ -32,6 +32,7 @@
 #include <SushiRuntime/memory/sycl_queues.hpp>
 
 #include <cstddef>
+#include <cstring>
 #include <memory>
 #include <optional>
 #include <string>
@@ -138,7 +139,11 @@ namespace SushiRuntime
         {
             // The queue is copied, not mutated: a sycl::queue is a handle to one shared queue.
             sycl::queue queue = queue_at(device_index);
-            queue.memcpy(destination, source, bytes).wait();
+            // Every kind of USM of a CPU device is host memory (modules/platform/memory/README.md).
+            if (queue.get_device().is_cpu())
+                std::memcpy(destination, source, bytes);
+            else
+                queue.memcpy(destination, source, bytes).wait();
         }
 
         std::string SYCLUSMSource::device_name(std::size_t index) const

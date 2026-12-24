@@ -38,8 +38,14 @@ Eight more faults sat in the same code:
 
 No thread of the layer touches the bytes of a buffer through its address. They move through the port
 `HostAccess` of `memory`. Its USM adapter copies shared and device memory with a queue copy on the
-device that owns it, and pinned host memory with `memcpy` on the calling thread. The rule holds on
+device that owns it, and pinned host memory with `memcpy` on the calling thread. On a CPU device
+every kind is host memory, so the calling thread copies it and waits for no queue. The rule holds on
 the master and on every worker.
+
+A thread of the layer that waits for an event asks for its status and never blocks inside the device
+runtime: the transport, pool and exec threads of a master and its workers may wait at once, and
+Intel's OpenCL CPU runtime can
+[block such threads for good](../../../modules/foundation/sycl/README.md#wait-and-wait_and_throw).
 
 ## On the worker
 

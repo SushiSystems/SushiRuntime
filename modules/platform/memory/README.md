@@ -287,8 +287,13 @@ its factory and holds it as a `USMSource`.
 ### make_sycl_usm_source
 
 The device adapter: `sycl::malloc_*` and `sycl::aligned_alloc_*` on one queue per device,
-`sycl::free` on release and `queue.memcpy()` for a copy. The header includes no SYCL header: the factory takes a
-`SYCLQueues`, a move-only handle that holds the queues behind a pointer.
+`sycl::free` on release and `queue.memcpy()` for a copy. The header includes no SYCL header: the
+factory takes a `SYCLQueues`, a move-only handle that holds the queues behind a pointer.
+
+Every kind of USM of a CPU device is host memory, so its copy is a `std::memcpy` on the calling
+thread and waits for no queue. The transport threads of a cluster move the bytes of every task this
+way, and threads that wait at once for events of a CPU device
+[can block each other](../../foundation/sycl/README.md#wait-and-wait_and_throw).
 
 ## sycl_queues.hpp
 
@@ -457,7 +462,8 @@ The port orders nothing: a caller that copies bytes a kernel is writing gets an 
 ### USMHostAccess
 
 The adapter asks `USMAllocator::kind_of()` about the allocation. Shared and Device USM go through
-`USMAllocator::copy()` on the named device. Host USM, and memory the source does not know, such as a
+`USMAllocator::copy()` on the named device, which on a CPU device is a `std::memcpy` on the calling
+thread too (see `make_sycl_usm_source`). Host USM, and memory the source does not know, such as a
 borrowed heap range, is copied with `std::memcpy` on the calling thread, which is valid while kernels
 run and spares a device round trip. On a guarded source the copy opens the pages itself, so the port
 reaches a Device allocation outside a run too.

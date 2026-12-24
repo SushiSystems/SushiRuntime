@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 2026-12-24 — memory: Copied the USM of a CPU device on the calling thread, which waits for no queue (`sycl_usm_source.cpp`).
 - 2026-12-24 — guides: Corrected when a refused worker ends and which tests `sr test --filter` runs beside `--module` (`DISTRIBUTED_GUIDE.md`, `CLI_GUIDE.md`).
 - 2026-12-24 — dispatch_executor: Sent a worker's result when its kernel ends; it waited for every task of its batch, and the master sent nothing meanwhile (`dispatch_recorder.hpp`).
 - 2026-12-24 — distributed: Ran a registered host kernel that stays on the master on a worker thread; it ran on the submit funnel's one thread and needed a device (`record_registered_task()`).

@@ -23,11 +23,14 @@
 
 /**
  * @file test_sycl_usm_source.cpp
- * @brief Tests the SYCL USMSource against the USMSource contract on the program's device.
+ * @brief Tests the SYCL USMSource: the USMSource contract, and its copies on a CPU device.
  * @see tests/platform/memory/README.md
  * @author Mustafa Garip
  */
 
+#include <chrono>
+#include <cstddef>
+#include <future>
 #include <memory>
 #include <vector>
 
@@ -36,12 +39,17 @@
 
 #include <SushiRuntime/memory/sycl_queues.hpp>
 #include <SushiRuntime/memory/sycl_usm_source.hpp>
+#include <SushiRuntime/memory/usm_request.hpp>
+#include <SushiRuntime/sycl/sycl_compat.hpp>
 
 #include "support/runtime_environment.hpp"
 #include "support/usm_source_contract.hpp"
 
+using SushiRuntime::Detail::enqueue_host_task;
 using SushiRuntime::Internal::Memory::make_sycl_queues;
 using SushiRuntime::Internal::Memory::make_sycl_usm_source;
+using SushiRuntime::Internal::Memory::USMKind;
+using SushiRuntime::Internal::Memory::USMRequest;
 using SushiRuntime::Internal::Memory::USMSource;
 
 namespace
@@ -56,7 +64,52 @@ namespace
                 std::vector<sycl::queue>{TestSupport::RuntimeEnvironment::queue()}));
         }
     };
+
+    /** @brief Runs a case once per kind of USM a CPU device hands out for its kernels. */
+    class Medium_SYCLUSMSourceOnACPUDevice : public ::testing::TestWithParam<USMKind>
+    {
+    };
 } // namespace
+
+/**
+ * @brief Tests that a copy on a CPU device ends while the device's queue is held, since the
+ *        calling thread makes it.
+ */
+TEST_P(Medium_SYCLUSMSourceOnACPUDevice, RegressionACopyWaitsForNothingOnTheQueue)
+{
+    const std::vector<sycl::device> devices =
+        sycl::device::get_devices(sycl::info::device_type::cpu);
+    if (devices.empty())
+        GTEST_SKIP() << "SYCL reports no CPU device.";
+    sycl::queue queue(devices.front(), sycl::property::queue::in_order());
+    const std::unique_ptr<USMSource> source =
+        make_sycl_usm_source(make_sycl_queues(std::vector<sycl::queue>{queue}));
+    const std::vector<std::byte> written(64, std::byte{0x3C});
+    std::vector<std::byte> back(written.size());
+    void* const allocation = source->allocate(USMRequest{GetParam(), written.size(), 0, 0});
+    ASSERT_NE(allocation, nullptr);
+    std::promise<void> released;
+    const std::shared_future<void> release = released.get_future().share();
+    sycl::event held = queue.submit([release](sycl::handler& handler)
+                                    { enqueue_host_task(handler, [release] { release.wait(); }); });
+
+    std::future<void> copies = std::async(std::launch::async, [&]
+    {
+        source->copy(allocation, written.data(), written.size(), 0);
+        source->copy(back.data(), allocation, back.size(), 0);
+    });
+    const std::future_status status = copies.wait_for(std::chrono::seconds(2));
+    released.set_value();
+    copies.get();
+    held.wait();
+
+    EXPECT_EQ(status, std::future_status::ready) << "the copy waited for the held queue";
+    EXPECT_EQ(back, written);
+    source->free(allocation, 0);
+}
+
+INSTANTIATE_TEST_SUITE_P(Kinds, Medium_SYCLUSMSourceOnACPUDevice,
+                         ::testing::Values(USMKind::Shared, USMKind::Device));
 
 namespace TestSupport
 {
