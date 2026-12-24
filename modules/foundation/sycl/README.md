@@ -53,15 +53,33 @@ the bytes visible to the host and throws what the work threw.
 
 The thread stays out of the device runtime because Intel's OpenCL CPU runtime can block it for good.
 A thread inside `clWaitForEvents` joins the device's thread pool and runs commands there, those of
-other queues included. Eight threads that shared two queues of one context, each waiting for its own
-copies of USM, blocked each other in 5 of 5 runs on four hardware threads. Kernels in place of copies
-blocked in 4 of 4 runs there and in 2 of 5 runs on twelve. One queue, or a context for each queue, did
-not block in three runs each (intel-llvm clang 21, Windows, 2026-12-24). SYCL gives the queues of two
-runtimes of one process one default context, so an in-process cluster on a CPU device meets the case;
-its nightly benchmark stopped there on a runner of four processors.
+other queues included. The table counts runs whose threads each submit thousands of kernels of a few
+microseconds and wait for every one (intel-llvm clang 21, Windows, 2026-12-24). A run that had not
+ended after 12 to 20 s counts as blocked; the others took under 2 s.
 
-The chain layer waits for a whole in-order queue that no other thread uses. 12 runs of up to eight
-such threads did not block, so it calls `sycl::queue::wait_and_throw()`.
+| Threads that wait at once | Blocked on four processors | Blocked on twelve |
+| --- | --- | --- |
+| Two or eight in `sycl::event::wait()`, two queues of one context | 7 of 7 | 2 of 5 |
+| Two or eight in `sycl::event::wait()`, one queue | 0 of 14 | 0 of 6 |
+| Two or four in `sycl::queue::wait_and_throw()`, an in-order queue each | 0 of 45 | 0 of 15 |
+| One in each of the two calls, two queues of one context | 11 of 15 | 1 of 10 |
+| One in each of the two calls, a context for each queue | 4 of 12 | 2 of 8 |
+| Two in this module's `wait()`, one in `sycl::event::wait()` | 0 of 6 | not run |
+
+The two runtimes of an in-process cluster waited in `sycl::event::wait()` on a queue each; its nightly
+benchmark stopped there on a runner of four processors.
+
+The chain layer waits for its in-order queue with `sycl::queue::wait_and_throw()`, so chain runs do
+not block each other. A chain run on a CPU device can still stop beside a thread of the program that
+is in `sycl::event::wait()`, and beside a SYCL host task that depends on an event of that device.
+[The integration guide](../../../docs/guides/INTEGRATION.md#7-troubleshooting) says what a program
+calls in its place.
+
+The device counts the thread that waits inside as one of its own, and runs on one thread fewer while
+the library waits. `Benchmark_EventWait.AKernelUnderEachWait` measured kernels of 0.1, 1 and 10 ms at
+1.07, 1.09 and 1.03 times their time under the event's own wait on twelve processors. On four, where
+they take 0.25, 2.4 and 25 ms, the ratios were 1.32, 1.37 and 1.31 (medians of 7 and of 5 runs of 15
+samples).
 
 The loop never asks an event for its backend. On intel-llvm `event::get_backend()` ends in an access
 violation for a host task that is still pending, since a host task belongs to no context.

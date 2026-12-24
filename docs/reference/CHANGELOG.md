@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- 2026-12-24 — sycl: Added a benchmark of the library's wait beside the event's own, which lends a CPU device the thread that waits (`benchmark_event_wait.cpp`).
+- 2026-12-24 — guides: Named the case in which a program's own `sycl::event::wait()` stops it beside a graph run on a CPU device, and what to call in its place (`INTEGRATION.md`).
+
 ## v0.10.0 — 2026-12-24
 
 - 2026-12-24 — memory: Copied the USM of a CPU device on the calling thread, which waits for no queue (`sycl_usm_source.cpp`).

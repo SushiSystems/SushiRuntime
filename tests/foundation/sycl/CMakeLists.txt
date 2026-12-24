@@ -9,4 +9,8 @@ sushiruntime_add_module_tests(
         test_error_translation.cpp
         test_event_wait.cpp
         test_host_join.cpp
-        test_sycl_compat.cpp)
+        test_sycl_compat.cpp
+    BENCHMARK_SOURCES
+        benchmark_event_wait.cpp
+    DEVICE_SOURCES
+        benchmark_event_wait.cpp)

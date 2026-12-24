@@ -6,6 +6,17 @@ the rest; `sr run sr_foundation_tests -- --gtest_filter='<pattern>'` runs one pr
 
 A section is named after a test file, and a subsection after the test, helper or topic it describes.
 
+## benchmark_event_wait.cpp
+
+`sr bench` runs it as `sr_sycl_benchmarks`, on a CPU device; it skips where SYCL reports none. Each case
+takes 3 untimed and 15 timed samples and prints `SR_MEASUREMENT` lines in microseconds. `size` is the
+number of steps each of the 12,288 work-items takes.
+
+| Benchmark | What it measures |
+| --- | --- |
+| `Benchmark_EventWait.AKernelUnderEachWait` | A kernel from its submission until the event's own `wait()` returns, and until the library's returns, for 1,000, 10,000 and 100,000 steps. The two waits take turns. |
+| `Benchmark_EventWait.SharedKernelsByWaitingThreads` | Twelve kernels of 100,000 steps that 1, 4 and 12 threads submit in equal shares and wait for at once. |
+
 ## test_error_translation.cpp
 
 The file tests the SYCL error translation: device codes, allocation failures and other throws.

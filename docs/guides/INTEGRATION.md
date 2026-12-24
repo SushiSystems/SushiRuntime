@@ -324,6 +324,13 @@ in this repository.
 `SushiRuntime_SYCL_TOOLCHAIN` names, so configure that toolchain before
 `find_package(SushiRuntime)`, or add its installation to `CMAKE_PREFIX_PATH`.
 
+**The program stops for good while a graph runs on a CPU device.** Another of its threads waits for
+SYCL work of its own on that device with `sycl::event::wait()`, and Intel's OpenCL CPU runtime can
+block two threads that wait inside it. Ask the event for
+`sycl::info::event::command_execution_status` until it is `complete`, and call `wait()` then.
+[The sycl module](../../modules/foundation/sycl/README.md#wait-and-wait_and_throw) counts the runs
+that blocked.
+
 **The process stops in `Runtime::create()` with a message naming two versions.** The loader
 found a shared library of another release. See §5.
 
