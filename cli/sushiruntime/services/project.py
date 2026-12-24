@@ -621,24 +621,30 @@ def build(build_type: BuildType, distributed: bool = False, force: bool = False,
 
 def test(label: Label | None, distributed: bool = False, filter: str | None = None,
          build_type: BuildType = K_DEFAULT_TYPE, repeat: int = 0, module: str | None = None,
-         jobs: int | None = None, surroundings: Surroundings | None = None) -> int:
+         jobs: int | None = None, build_dir: str | None = None,
+         surroundings: Surroundings | None = None) -> int:
+    """Run the tests of a built tree.
+
+    Args:
+        build_dir: The tree to run, below the project root; the tree of the type when None.
+    """
     ws = surroundings or Surroundings()
     console = ws.console
     console.header("Project Test")
     root = ws.root
     cfg = ws.cfg
-    build_dir = build_tree(root, build_type, distributed=distributed)
-    if not build_dir.is_dir():
-        console.error(f"{build_dir.name}/ not found. Run `sr build` first.")
+    tree = build_tree(root, build_type, build_dir, distributed)
+    if not tree.is_dir():
+        console.error(f"{tree.name}/ not found. Run `sr build` first.")
         return 1
-    if cmake_cache.is_stale(build_dir, root):
+    if cmake_cache.is_stale(tree, root):
         console.error(
-            f"{build_dir.name}/ was configured for a different source path "
+            f"{tree.name}/ was configured for a different source path "
             "(e.g. a Docker volume build reused on this host).\n"
             "  - run `sr build` to reconfigure it cleanly first.")
         return 1
     # ctest spawns the test binaries, so it needs the same LD_LIBRARY_PATH repair as `run`.
-    env = _run_environment(cfg, build_dir)
+    env = _run_environment(cfg, tree)
     # An inherited CUDA_LAUNCH_BLOCKING=1 serializes every kernel and breaks the overlap tests.
     env.pop("CUDA_LAUNCH_BLOCKING", None)
     # A module's tests carry its folder name as a label, whatever their size; the package check is its own label.
@@ -660,8 +666,8 @@ def test(label: Label | None, distributed: bool = False, filter: str | None = No
     # A named label is applied only by the CTest call, so a filtered shard run must not bypass it.
     tests = ModuleTests(
         profile=PROFILE, project_root=lambda: root, console=lambda: console,
-        build_tree=lambda: build_dir, run=ws.runner.run, run_ctest=run_ctest,
-        run_program=ProgramRunner(build_dir, ws.runner.run, env) if named is None else None,
+        build_tree=lambda: tree, run=ws.runner.run, run_ctest=run_ctest,
+        run_program=ProgramRunner(tree, ws.runner.run, env) if named is None else None,
         rebuilt=lambda directory: ws.driver.tree_is_current(cfg, directory, env))
     # A sanitizer slows every test several times over, so its tree is not judged by the time limits.
     return run_tests(tests, selection, name_filter=filter, repeat=repeat, jobs=jobs,

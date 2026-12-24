@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 2026-12-25 — cli: Added `sr test --build-dir`, which runs the tests of a tree `sr build --build-dir` built (`cli/sushiruntime/cli.py`).
 - 2026-12-24 — sycl: Added a benchmark of the library's wait beside the event's own, which lends a CPU device the thread that waits (`benchmark_event_wait.cpp`).
 - 2026-12-24 — guides: Named the case in which a program's own `sycl::event::wait()` stops it beside a graph run on a CPU device, and what to call in its place (`INTEGRATION.md`).
 

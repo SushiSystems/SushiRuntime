@@ -42,6 +42,18 @@ def test_the_label_regex_and_the_exclusion_follow_the_choice(rig, options, label
     assert (_option(argv, "-L"), _option(argv, "-LE")) == (label, excluded)
 
 
+def test_build_dir_names_the_tree_ctest_runs(rig):
+    """--build-dir runs the tests of the tree `sr build --build-dir` built, not of the type's."""
+    built = rig()
+    tree = built.root / "build" / "mine"
+    tree.mkdir(parents=True)
+    assert project.test(label=None, build_dir="build/mine",
+                        surroundings=built.surroundings) == 0
+    ctest = [built.argv(index) for index, _ in enumerate(built.runner.commands)
+             if built.argv(index)[0] == "ctest"]
+    assert [_option(argv, "--test-dir") for argv in ctest] == [str(tree)]
+
+
 def test_jobs_reach_ctest_as_given(rig):
     """The number of tests run at once is handed to ctest as given."""
     assert _option(_ctest(rig, label=None, jobs=3), "--parallel") == "3"

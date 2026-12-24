@@ -189,6 +189,7 @@ sr test --distributed                            # run against a build made with
 sr test --module scheduler                       # the tests of one module, whatever their size
 sr test --repeat 50                              # re-run each test up to 50 times, stop on the first failure
 sr test --jobs 3                                 # run at most 3 tests at once
+sr test --build-dir build/mine                   # run the tests of this tree, not of the type's
 ```
 
 `--filter` (`-f`) is a GoogleTest filter over `Suite.Case` names: globs joined by `:`, then `-` and the

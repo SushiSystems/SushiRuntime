@@ -195,6 +195,10 @@ def test(
         None, "--jobs", "-j", min=1,
         help="Tests run at once. When omitted, the hardware threads less four, lowered to fit the "
              "free memory."),
+    build_dir: Optional[str] = typer.Option(
+        None, "--build-dir", metavar="PATH",
+        help="Run the tests of this tree, below the checkout, instead of the tree of the build "
+             "type."),
 ):
     """Run the tests through the shared test command, which shuffles them and judges their times.
 
@@ -202,7 +206,7 @@ def test(
     sr run sr_surface_tests -- --gtest_break_on_failure
     """
     raise typer.Exit(project_svc.test(
-        label, distributed, filter, _tree_type(type, asan), repeat, module, jobs,
+        label, distributed, filter, _tree_type(type, asan), repeat, module, jobs, build_dir,
         surroundings=_surroundings(ctx)))
 
 
