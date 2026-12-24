@@ -108,20 +108,6 @@ namespace
             SushiRuntime::Detail::CancelSignal cancel_; /**< Never cancelled. */
     };
 
-    /** @brief Compiles a graph of one host task that runs @p work. */
-    template <class Work>
-    CompiledGraph compile_host_task(Work work)
-    {
-        TaskGraph graph;
-        graph.add_task(TaskMetadata{"probe"}, {}, {},
-                       [work](sycl::queue&, const std::vector<sycl::event>&) -> sycl::event
-                       {
-                           work();
-                           return {};
-                       });
-        return graph.compile().value();
-    }
-
     /** @brief Compiles a graph of one host node that runs @p work, which has a host form. */
     template <class Work>
     CompiledGraph compile_native_task(Work work)
