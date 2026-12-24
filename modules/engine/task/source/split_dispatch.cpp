@@ -36,6 +36,7 @@
 #include <vector>
 
 #include <SushiRuntime/core/error.hpp>
+#include <SushiRuntime/sycl/event_wait.hpp>
 
 namespace SushiRuntime
 {
@@ -49,7 +50,7 @@ namespace SushiRuntime
                 for (const sycl::event& event : events)
                 {
                     sycl::event waited = event;
-                    waited.wait_and_throw();
+                    Internal::SYCL::wait_and_throw(waited);
                 }
             }
 

@@ -38,6 +38,7 @@
 
 #include <SushiRuntime/core/error.hpp>
 #include <SushiRuntime/sycl/error_translation.hpp>
+#include <SushiRuntime/sycl/event_wait.hpp>
 #include <SushiRuntime/task/handle_location.hpp>
 
 namespace SushiRuntime
@@ -76,7 +77,7 @@ namespace SushiRuntime
             {
                 return Internal::SYCL::translate_exceptions([&dependencies]()
                 {
-                    sycl::event::wait(dependencies);
+                    Internal::SYCL::wait(dependencies);
                 });
             }
 

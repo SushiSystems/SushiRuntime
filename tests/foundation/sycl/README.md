@@ -17,6 +17,18 @@ The file tests the SYCL error translation: device codes, allocation failures and
 | `AStandardExceptionTakesTheOtherCode` | A standard exception takes the other code. |
 | `AReturningCallGivesAValue` | A call that returns gives a value. |
 
+## test_event_wait.cpp
+
+The file tests the waits of `event_wait.hpp` on a CPU device and skips where SYCL reports none.
+
+| Test | What it proves |
+| --- | --- |
+| `Medium_EventWaitOnACPUDevice.WaitReturnsOnceTheWorkEnded` | `wait()` returns after a copy, which has written its bytes. |
+| `Medium_EventWaitOnACPUDevice.WaitReturnsOnceEveryEventEnded` | `wait()` of a list returns after the copies of two queues. |
+| `Medium_EventWaitOnACPUDevice.WaitReturnsOnAnEventOfNoWork` | A default event ends the wait at once. |
+| `Medium_EventWaitOnACPUDevice.RegressionThreadsThatWaitAtOnceAllReturn` | Eight threads that share two queues of one context and wait for 2,000 copies each all return. With `sycl::event::wait()` in its place the case hung in 5 of 5 runs on four hardware threads. |
+| `Medium_EventWaitOnACPUDevice.WaitAndThrowRaisesTheErrorOfAPendingHostTask` | `wait_and_throw()` on a pending host task returns after it and raises what it threw. oneAPI toolchains only. |
+
 ## test_host_join.cpp
 
 The file tests submit_host_join() on two queues of the program's device, each in a SYCL context of its own.

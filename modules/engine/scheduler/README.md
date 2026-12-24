@@ -76,11 +76,11 @@ returns at once, but it guarantees that the SYCL runtime flushes memory visibili
 
 Some SYCL runtimes (AdaptiveCpp) use a lazy event model: command_execution_status never advances to
 complete through non-blocking polling, and only an explicit wait() drives the DAG. After a few
-consecutive polls with no progress, poll_events() blocks on the oldest pending event to force it
+consecutive polls with no progress, poll_events() waits for the oldest pending event to force it
 forward and marks it ready, so it is reaped on the next pass however the runtime reports status. On
-runtimes whose status advances on its own (Intel), polling completes before the threshold, so the
-stall drive rarely fires and the hot path is unchanged. Each drive adds one to a relaxed counter,
-and `disarm()` logs the count of the run at `DEBUG` under `sushiruntime.scheduler` and clears it.
+runtimes whose status advances on its own (Intel) the stall drive rarely fires, and its wait only
+[asks for the status](../../foundation/sycl/README.md#wait-and-wait_and_throw). Each drive adds one to
+a counter, which `disarm()` logs at `DEBUG` under `sushiruntime.scheduler` and clears.
 
 ### poll_events: order of completion
 

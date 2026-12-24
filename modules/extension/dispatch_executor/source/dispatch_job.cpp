@@ -39,6 +39,7 @@
 
 #include <SushiRuntime/core/result.hpp>
 #include <SushiRuntime/core/span.hpp>
+#include <SushiRuntime/sycl/event_wait.hpp>
 
 #include "dispatch_options.hpp"
 
@@ -130,7 +131,7 @@ namespace SushiRuntime
                     failure = submitted.error().message;
                     return;
                 }
-                submitted.value().wait_and_throw();
+                Internal::SYCL::wait_and_throw(submitted.value());
                 finish(*this);
             }
             catch (const std::exception& error)

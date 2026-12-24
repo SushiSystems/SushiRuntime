@@ -2,8 +2,9 @@
 
 The module holds what every SYCL user of the tree shares. `sycl_compat.hpp` hides the
 differences between SYCL toolchains, so the rest of the tree is written once for intel-llvm,
-oneAPI and AdaptiveCpp. `error_translation.hpp` turns what SYCL code throws into an `Error`, and
-`host_join.hpp` orders work of one SYCL context after events of another.
+oneAPI and AdaptiveCpp. `error_translation.hpp` turns what SYCL code throws into an `Error`,
+`host_join.hpp` orders work of one SYCL context after events of another, and `event_wait.hpp` waits
+for an event.
 The module is internal: its headers are for the other modules of the library and are not installed.
 
 It depends on the SYCL headers of the toolchain and on `core`, for `Error` and `Result`.
@@ -16,6 +17,10 @@ site.
 
 `error_translation.hpp` defines `Internal::SYCL::translate_exceptions()`. Every catch ladder
 around SYCL code in the engine and the surface sources is a call of it.
+
+`event_wait.hpp` defines `Internal::SYCL::wait()` and `Internal::SYCL::wait_and_throw()`. A thread
+that may wait for an event of a CPU device while another thread waits too goes through them and never
+calls the event's own wait.
 
 `host_join.hpp` defines `Internal::SYCL::submit_host_join()`. Every submission of the library that must
 wait for an event of another context waits for the event of a join instead.
@@ -37,6 +42,32 @@ uses it. AdaptiveCpp has none, so the callable goes through AdaptiveCpp_enqueue_
 the custom operation runs on the host once its dependencies are satisfied. Its interop_handle
 argument is unused, and the lambda accepts it generically so that its type need not be named. The
 callable takes no arguments.
+
+## event_wait.hpp
+
+### wait and wait_and_throw
+
+Both ask the event for its status and yield the processor until the work behind it has ended or
+failed. They then call the event's own `wait()` or `wait_and_throw()`, which returns at once, makes
+the bytes visible to the host and throws what the work threw.
+
+The thread stays out of the device runtime because Intel's OpenCL CPU runtime can block it for good.
+A thread inside `clWaitForEvents` joins the device's thread pool and runs commands there, those of
+other queues included. Eight threads that shared two queues of one context, each waiting for its own
+copies of USM, blocked each other in 5 of 5 runs on four hardware threads. Kernels in place of copies
+blocked in 4 of 4 runs there and in 2 of 5 runs on twelve. One queue, or a context for each queue, did
+not block in three runs each (intel-llvm clang 21, Windows, 2026-12-24). SYCL gives the queues of two
+runtimes of one process one default context, so an in-process cluster on a CPU device meets the case;
+its nightly benchmark stopped there on a runner of four processors.
+
+The chain layer waits for a whole in-order queue that no other thread uses. 12 runs of up to eight
+such threads did not block, so it calls `sycl::queue::wait_and_throw()`.
+
+The loop never asks an event for its backend. On intel-llvm `event::get_backend()` ends in an access
+violation for a host task that is still pending, since a host task belongs to no context.
+
+An AdaptiveCpp event may advance only while a thread waits for it, so on that toolchain both
+functions are the event's own call.
 
 ## host_join.hpp
 

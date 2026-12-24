@@ -51,6 +51,7 @@
 #include <SushiRuntime/execution/dropped_dispatches.hpp>
 #include <SushiRuntime/execution/run_failures.hpp>
 #include <SushiRuntime/execution/execution_log_category.hpp>
+#include <SushiRuntime/sycl/event_wait.hpp>
 #include <SushiRuntime/sycl/sycl_compat.hpp>
 #include <SushiRuntime/task/node.hpp>
 #include <SushiRuntime/graph/compiled_graph.hpp>
@@ -339,7 +340,7 @@ namespace SushiRuntime
                         const sycl::event no_event{};
                         for (auto e : dependencies)
                             if (e != no_event)
-                                e.wait();
+                                SYCL::wait(e);
 
                         // The run's own answer, stored when it was armed, so a plan needs no rewiring for timing.
                         const bool profiling = plan->profiling;

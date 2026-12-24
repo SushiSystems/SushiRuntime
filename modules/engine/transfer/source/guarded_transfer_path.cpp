@@ -38,6 +38,7 @@
 #include <SushiRuntime/core/error.hpp>
 #include <SushiRuntime/memory/device_access_scope.hpp>
 #include <SushiRuntime/sycl/error_translation.hpp>
+#include <SushiRuntime/sycl/event_wait.hpp>
 
 namespace SushiRuntime
 {
@@ -81,7 +82,8 @@ namespace SushiRuntime
                         if (!copied)
                             return copied;
                         // The gate closes when this returns, so the copy ends inside it.
-                        Result<void> waited = Internal::SYCL::translate_exceptions([&copied]() { copied.value().wait(); });
+                        Result<void> waited = Internal::SYCL::translate_exceptions(
+                            [&copied]() { Internal::SYCL::wait(copied.value()); });
                         if (!waited)
                             return make_error(std::move(waited.error()));
                         return copied;

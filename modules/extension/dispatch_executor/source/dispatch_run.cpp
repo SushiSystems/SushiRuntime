@@ -38,6 +38,7 @@
 #include <SushiRuntime/dispatch_executor/dispatch_job.hpp>
 #include <SushiRuntime/handle/bound_operands.hpp>
 #include <SushiRuntime/machine/split_part.hpp>
+#include <SushiRuntime/sycl/event_wait.hpp>
 
 #include "dispatch_options.hpp"
 
@@ -91,8 +92,7 @@ namespace SushiRuntime
                     [[nodiscard]] Result<sycl::event> submit(const DispatchEntry& entry, sycl::queue& queue,
                                                              const std::vector<sycl::event>& dependencies) const override
                     {
-                        for (sycl::event dependency : dependencies)
-                            dependency.wait();
+                        Internal::SYCL::wait(dependencies);
                         return (*kernel_)(queue,
                                           SushiRuntime::span<const BufferView>(entry.inputs.data(), entry.inputs.size()),
                                           SushiRuntime::span<const BufferView>(entry.outputs.data(), entry.outputs.size()),

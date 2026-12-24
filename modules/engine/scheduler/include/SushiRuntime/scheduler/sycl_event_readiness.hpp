@@ -33,6 +33,7 @@
 #include <sycl/sycl.hpp>
 
 #include <SushiRuntime/scheduler/event_readiness.hpp>
+#include <SushiRuntime/sycl/event_wait.hpp>
 
 namespace SushiRuntime
 {
@@ -53,7 +54,7 @@ namespace SushiRuntime
 
                 void wait(sycl::event& event) override
                 {
-                    event.wait();
+                    SYCL::wait(event);
                 }
         };
     } // namespace Internal::Scheduler

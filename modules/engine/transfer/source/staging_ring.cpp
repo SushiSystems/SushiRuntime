@@ -32,6 +32,7 @@
 
 #include <SushiRuntime/core/error.hpp>
 #include <SushiRuntime/log/logger.hpp>
+#include <SushiRuntime/sycl/event_wait.hpp>
 #include <SushiRuntime/transfer/transfer_log_category.hpp>
 
 #include <algorithm>
@@ -53,7 +54,7 @@ namespace SushiRuntime
             {
                 try
                 {
-                    last_use_[index].wait();
+                    Internal::SYCL::wait(last_use_[index]);
                 }
                 catch (const sycl::exception& error)
                 {

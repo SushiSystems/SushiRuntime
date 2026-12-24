@@ -20,5 +20,5 @@ sushiruntime_add_module(
         operand_pinner.cpp
         worker_buffer_cache.cpp
     DEPENDS core handle log api region machine transport wire worker_types
-    PRIVATE_DEPENDS coherence frame_transport memory task
+    PRIVATE_DEPENDS coherence frame_transport memory sycl task
     EXTERNAL SushiLog::text)

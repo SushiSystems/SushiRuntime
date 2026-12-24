@@ -7,5 +7,6 @@ sushiruntime_add_module_tests(
     MODULE sycl
     SOURCES
         test_error_translation.cpp
+        test_event_wait.cpp
         test_host_join.cpp
         test_sycl_compat.cpp)

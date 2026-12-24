@@ -48,7 +48,7 @@ its own README.
 | foundation | [profile](../../modules/foundation/profile/README.md) | internal | The front over SushiProfiler: the compiled level and the `SR_ZONE` macros |
 | foundation | [machine](../../modules/foundation/machine/README.md) | public | `DeviceFilter`, `PinPolicy`, `DeviceDescription`, `WorkerPool`, `NodeFacts`, `DeviceFacts` |
 | foundation | [placement](../../modules/foundation/placement/README.md) | public | `PlacementRule` and `PlacementRules`: the placement rules a caller writes, their checks and their resolution |
-| foundation | [sycl](../../modules/foundation/sycl/README.md) | internal | The differences between SYCL toolchains, and the translation of a SYCL exception to an `Error` |
+| foundation | [sycl](../../modules/foundation/sycl/README.md) | internal | The differences between SYCL toolchains, the wait for a SYCL event, and the translation of a SYCL exception to an `Error` |
 | platform | [topology](../../modules/platform/topology/README.md) | internal | Hardware discovery, NUMA mapping, thread affinity |
 | platform | [memory](../../modules/platform/memory/README.md) | internal | The USM allocator, the residency directory and its coherence map, the memory spaces, epoch-based reclamation |
 | platform | [device](../../modules/platform/device/README.md) | internal | The device inventory and the SYCL queues of each device |

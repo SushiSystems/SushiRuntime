@@ -38,6 +38,7 @@
 
 #include <SushiRuntime/core/error.hpp>
 #include <SushiRuntime/sycl/error_translation.hpp>
+#include <SushiRuntime/sycl/event_wait.hpp>
 
 namespace SushiRuntime
 {
@@ -125,7 +126,7 @@ namespace SushiRuntime
             {
                 const Result<void> waited = Internal::SYCL::translate_exceptions([&dependencies]()
                 {
-                    sycl::event::wait(dependencies);
+                    Internal::SYCL::wait(dependencies);
                 });
                 if (!waited)
                     return make_error(Error{waited.error()});
@@ -155,7 +156,7 @@ namespace SushiRuntime
                     Result<void> staged = Internal::SYCL::translate_exceptions([&slot]()
                     {
                         sycl::event previous = slot.previous_use;
-                        previous.wait();
+                        Internal::SYCL::wait(previous);
                     });
                     if (staged)
                         staged = read_exactly(file, slot.data, chunk, path);

@@ -41,6 +41,7 @@
 #include <SushiRuntime/core/error.hpp>
 #include <SushiRuntime/memory/coherence_intervals.hpp>
 #include <SushiRuntime/sycl/error_translation.hpp>
+#include <SushiRuntime/sycl/event_wait.hpp>
 
 namespace SushiRuntime
 {
@@ -283,7 +284,7 @@ namespace SushiRuntime
                     Result<sycl::event> copied = path->copy(request, {});
                     Result<void> finished = copied ? Internal::SYCL::translate_exceptions([&copied]()
                                                      {
-                                                         copied.value().wait();
+                                                         Internal::SYCL::wait(copied.value());
                                                      })
                                                    : Result<void>(make_error(Error{copied.error()}));
                     if (!finished)
