@@ -21,6 +21,8 @@ from sushicore.profile import ModuleProfile
 from sushicore.provision import probe
 from sushicore.stack_config import StackConfig
 
+from .toolchains import K_DEFAULT_TOOLCHAIN, K_TOOLCHAINS, toolchain_named
+
 
 # PROFILE names no siblings, because SushiRuntime is the bottom of the stack; see cli/README.md.
 PROFILE = ModuleProfile(
@@ -36,6 +38,7 @@ PROFILE = ModuleProfile(
         "icx_compiler": "SR_ICX",
         "llvm_root": "SR_LLVM_ROOT",
         "acpp_exe": "SR_ACPP",
+        "sushisycl_root": "SR_SUSHISYCL_ROOT",
         "cuda_root": "SR_CUDA_ROOT",
         "kokkos_root": "SR_KOKKOS_ROOT",
         "taskflow_root": "SR_TASKFLOW_ROOT",
@@ -75,18 +78,11 @@ _ENV_OVERRIDES = PROFILE.env_overrides()
 K_STACK_CXX_ENV = "SUSHISTACK_CXX"
 
 # TOOLCHAINS must match SR_SYCL_TOOLCHAIN in CMakeLists.txt.
-TOOLCHAINS = ("intel-llvm", "adaptivecpp", "oneapi")
+TOOLCHAINS = tuple(toolchain.name for toolchain in K_TOOLCHAINS)
 
 # Bundle directory names are listed in preference order; see cli/README.md.
 INTEL_LLVM_BUNDLE_DIRS = ("llvm-sycl", "llvm-sycl-nightly")
 
-# Holds the default (cc, cxx) pair per toolchain, used when the config pins no compiler.
-TOOLCHAIN_COMPILERS = {
-    # acpp is C++-only, so the C slot holds a plain C compiler the CXX-only project never runs.
-    "adaptivecpp": ("gcc", "acpp"),
-    "intel-llvm": ("clang", "clang++"),
-    "oneapi": ("icx", "icpx"),
-}
 
 @dataclass
 class Config(StackConfig):
@@ -100,9 +96,12 @@ class Config(StackConfig):
     # llvm_root and acpp_exe locate the non-oneAPI SYCL compilers; see cli/README.md.
 
     # `sr toolchain` persists this value and configure passes it as -DSR_SYCL_TOOLCHAIN.
-    toolchain: str = "intel-llvm"
+    toolchain: str = K_DEFAULT_TOOLCHAIN.name
 
-    # An empty cc or cxx is derived from the toolchain through TOOLCHAIN_COMPILERS.
+    # The prefix SushiSYCL is installed in; empty is found as cli/README.md says.
+    sushisycl_root: str = ""
+
+    # An empty cc or cxx is the one the toolchain names.
     cc: str = ""
 
     # The compiler SUSHISTACK_CXX names; empty outside a package build. It outranks `cxx`.
@@ -120,11 +119,10 @@ class Config(StackConfig):
         """Return (cc, cxx), deriving them from the toolchain when not pinned.
 
         An explicit cc/cxx in the config always wins; otherwise the pair is
-        taken from TOOLCHAIN_COMPILERS so selecting a toolchain is sufficient. The compiler
+        the toolchain's own, so selecting a toolchain is sufficient. The compiler
         ``SUSHISTACK_CXX`` names outranks the configured ``cxx``.
         """
-        default_cc, default_cxx = TOOLCHAIN_COMPILERS.get(
-            self.toolchain, TOOLCHAIN_COMPILERS["intel-llvm"])
+        default_cc, default_cxx = toolchain_named(self.toolchain).compilers
         return (self.cc or default_cc, self.stack_cxx or self.cxx or default_cxx)
 
     def resolved_llvm_root(self) -> str:
@@ -152,20 +150,13 @@ class Config(StackConfig):
     def resolved_windows_compiler(self) -> str:
         """Return the C++ compiler to drive the Windows build for the toolchain.
 
-        Windows has no system SYCL compiler, so each toolchain points at its own:
-        intel-llvm -> clang++ from the intel/llvm bundle, oneapi -> icx-cl,
-        adaptivecpp -> acpp. Falls back to a bare command name when the path is
-        not configured so PATH resolution still has a chance.
+        Windows has no system SYCL compiler, so each toolchain points at its own. Falls back
+        to a bare command name when the path is not configured, so PATH resolution still has
+        a chance.
         """
         if self.stack_cxx:
             return self.expand(self.stack_cxx)
-        if self.toolchain == "oneapi":
-            return self.expand(self.icx_compiler) or "icx-cl"
-        if self.toolchain == "adaptivecpp":
-            return self.expand(self.acpp_exe) or "acpp"
-        # intel-llvm (default)
-        bin_dir = self.llvm_bin()
-        return str(Path(bin_dir) / "clang++.exe") if bin_dir else "clang++"
+        return toolchain_named(self.toolchain).windows_compiler(self)
 
 
 def load_config(load: Callable[[type[Config]], Config] | None = None) -> Config:
@@ -181,7 +172,7 @@ def load_config(load: Callable[[type[Config]], Config] | None = None) -> Config:
     cfg.stack_cxx = os.environ.get(K_STACK_CXX_ENV, "")
     # Guard against a stale/typo'd toolchain leaking through from config or env.
     if cfg.toolchain not in TOOLCHAINS:
-        cfg.toolchain = "intel-llvm"
+        cfg.toolchain = K_DEFAULT_TOOLCHAIN.name
     return cfg
 
 

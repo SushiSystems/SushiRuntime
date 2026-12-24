@@ -12,43 +12,12 @@ See cli/README.md.
 
 from __future__ import annotations
 
-import shutil
-from pathlib import Path
-
 from rich.table import Table
-from sushicore.provision import probe
 
 from .. import console
 from ..config import TOOLCHAINS, load_config, set_toolchain
+from ..toolchains import K_TOOLCHAINS, toolchain_named
 from .install_hint import toolchain_install_command
-
-# Short, user-facing description for each toolchain shown by `sr toolchain`.
-_DESCRIPTIONS = {
-    "intel-llvm": "Primary, vendor-neutral. intel/llvm nightly (clang++ -fsycl).",
-    "adaptivecpp": "Secondary, vendor-neutral, smallest. AdaptiveCpp (acpp).",
-    "oneapi": "Intel oneAPI (icpx / icx-cl). For VTune/Advisor profiling.",
-}
-
-
-def _toolchain_installed(name: str, cfg) -> bool:
-    """Best-effort check: is the compiler for *name* actually present?"""
-    win = cfg.is_windows
-    if name == "intel-llvm":
-        root = cfg.resolved_llvm_root()
-        return bool(root) and \
-            (Path(root) / "bin" / ("clang++.exe" if win else "clang++")).is_file()
-    if name == "adaptivecpp":
-        if cfg.acpp_exe and Path(cfg.expand(cfg.acpp_exe)).is_file():
-            return True
-        if any(probe.installed_toolchain("adaptivecpp", Path("bin") / n)
-               for n in ("acpp.bat", "acpp")):
-            return True
-        return shutil.which("acpp") is not None
-    if name == "oneapi":
-        if cfg.icx_compiler and Path(cfg.expand(cfg.icx_compiler)).is_file():
-            return True
-        return bool(shutil.which("icx-cl") or shutil.which("icpx") or shutil.which("icx"))
-    return False
 
 
 def show() -> int:
@@ -63,23 +32,23 @@ def show() -> int:
     table.add_column("Description", style="muted")
     table.add_column("Install with", style="cmd")
 
-    for name in TOOLCHAINS:
-        active = name == cfg.toolchain
-        installed = _toolchain_installed(name, cfg)
+    for toolchain in K_TOOLCHAINS:
+        active = toolchain.name == cfg.toolchain
+        installed = toolchain.is_installed(cfg)
         status = "[success]installed[/success]" if installed else "[warn]not installed[/warn]"
-        get_it = "" if installed else toolchain_install_command(name)
+        get_it = "" if installed else toolchain_install_command(toolchain.name)
         table.add_row(
             "[success]→[/success]" if active else "",
-            name,
+            toolchain.name,
             status,
-            _DESCRIPTIONS[name],
+            toolchain.description,
             get_it,
         )
 
     console.console.print(table)
     console.info(f"Active: [bold]{cfg.toolchain}[/bold]  "
                  f"(switch with [cmd]sr toolchain <name>[/cmd])")
-    if not _toolchain_installed(cfg.toolchain, cfg):
+    if not toolchain_named(cfg.toolchain).is_installed(cfg):
         console.warn(f"The active toolchain '{cfg.toolchain}' is not installed yet — "
                      f"run [cmd]{toolchain_install_command(cfg.toolchain)}[/cmd] to install it.")
     return 0
@@ -98,7 +67,7 @@ def select(toolchain: str) -> int:
     console.success(f"Toolchain set to '{toolchain}'.")
     console.console.print(f"[muted]{path}[/muted]")
 
-    if not _toolchain_installed(toolchain, cfg):
+    if not toolchain_named(toolchain).is_installed(cfg):
         # The warning names the exact profile that installs the missing toolchain.
         hint = toolchain_install_command(toolchain)
         console.warn(

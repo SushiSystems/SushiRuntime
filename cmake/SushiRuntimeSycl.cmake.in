@@ -1,4 +1,4 @@
-# SushiRuntimeSycl.cmake
+# SushiRuntimeSycl.cmake.in
 # SushiRuntime - https://github.com/SushiSystems/SushiRuntime
 # Copyright (c) 2026-present Mustafa Garip & Sushi Systems
 # Licensed under the Apache License 2.0. See LICENSE.
@@ -52,8 +52,26 @@ elseif(SushiRuntime_SYCL_TOOLCHAIN STREQUAL "intel-llvm")
         endfunction()
     endif()
 
+elseif(SushiRuntime_SYCL_TOOLCHAIN STREQUAL "sushisycl")
+    # find_package(SushiSYCL) provides add_sycl_to_target(), which compiles for SUSHISYCL_TARGETS:
+    # the devices the library was built for, unless the consumer names its own.
+    if(NOT TARGET SushiSYCL::SushiSYCL)
+        find_package(SushiSYCL CONFIG REQUIRED)
+    endif()
+    set_target_properties(SushiSYCL::SushiSYCL SushiSYCL::Compiler PROPERTIES
+        IMPORTED_GLOBAL TRUE)
+    if(NOT TARGET IntelSYCL::SYCL_CXX)
+        add_library(IntelSYCL::SYCL_CXX INTERFACE IMPORTED GLOBAL)
+        set_property(TARGET IntelSYCL::SYCL_CXX PROPERTY
+            INTERFACE_LINK_LIBRARIES SushiSYCL::SushiSYCL)
+    endif()
+    if(NOT SUSHISYCL_TARGETS)
+        set(SUSHISYCL_TARGETS "@SUSHISYCL_TARGETS@")
+    endif()
+
 else()
     message(FATAL_ERROR
         "SushiRuntime was built for the unknown SYCL toolchain "
-        "'${SushiRuntime_SYCL_TOOLCHAIN}'. It knows intel-llvm, adaptivecpp and oneapi.")
+        "'${SushiRuntime_SYCL_TOOLCHAIN}'. It knows intel-llvm, adaptivecpp, oneapi and "
+        "sushisycl.")
 endif()

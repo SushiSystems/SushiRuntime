@@ -11,10 +11,12 @@
 # come from sushiruntime_gpu_offload (cmake/gpu/GpuBackend.cmake). Included after
 # sushiruntime_gpu_finalize().
 
-# SR_SYCL_PER_SOURCE: whether a single unit can be given the device pass. It can on intel-llvm,
-# where -fsycl is an option of one unit, once the toolchain's SYCL headers are found. On the
-# other toolchains add_sycl_to_target() works on whole targets, and every unit takes the pass.
-if(SR_SYCL_TOOLCHAIN STREQUAL "intel-llvm" AND SR_SYCL_INCLUDE_DIR)
+# SR_SYCL_PER_SOURCE: whether a single unit can be given the device pass. It can on sushisycl,
+# whose driver takes units, and on intel-llvm, where -fsycl is an option of one unit, once the
+# toolchain's SYCL headers are found. On the other toolchains add_sycl_to_target() works on whole
+# targets, and every unit takes the pass.
+if(SR_SYCL_TOOLCHAIN STREQUAL "sushisycl"
+   OR (SR_SYCL_TOOLCHAIN STREQUAL "intel-llvm" AND SR_SYCL_INCLUDE_DIR))
     set(SR_SYCL_PER_SOURCE ON)
 else()
     set(SR_SYCL_PER_SOURCE OFF)
@@ -67,12 +69,14 @@ endfunction()
 
 # sushiruntime_apply_sycl(<target> [SOURCES <file>...] [DEVICE_SOURCES <file>...]
 #                         [HOST_HEADERS] [DEVICE_LINK])
-#   Applies the SYCL policy to <target>. On intel-llvm (SR_SYCL_PER_SOURCE):
+#   Applies the SYCL policy to <target>. Where a unit takes the device pass alone
+#   (SR_SYCL_PER_SOURCE):
 #     - HOST_HEADERS gives an executable or library the SYCL headers and host SYCL runtime import
 #       library with no -fsycl device link.
 #     - DEVICE_LINK attaches the device link options without compiling device sources (for shared
 #       libraries or tier test executables linking object libraries that carry device code).
 #     - DEVICE_SOURCES compiles only those sources for the device and links with the device options.
+#   On sushisycl no binary has a device link, and IntelSYCL::SYCL_CXX carries the SYCL library.
 #   On toolchains without per-source compilation, SOURCES are registered with add_sycl_to_target()
 #   and every unit of <target> takes the device options.
 function(sushiruntime_apply_sycl target)
@@ -106,6 +110,13 @@ function(sushiruntime_apply_sycl target)
             add_sycl_to_target(TARGET ${target} SOURCES ${ARG_SOURCES})
         endif()
         target_compile_options(${target} PRIVATE ${device_compile})
+        return()
+    endif()
+
+    if(SR_SYCL_TOOLCHAIN STREQUAL "sushisycl")
+        if(ARG_DEVICE_SOURCES)
+            add_sycl_to_target(TARGET ${target} SOURCES ${ARG_DEVICE_SOURCES})
+        endif()
         return()
     endif()
 

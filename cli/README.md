@@ -18,26 +18,23 @@ schema (cmake, ninja and vcpkg paths) and the skeleton that loads the layers and
 
 `PROFILE` is how SushiRuntime describes itself to the shared machinery. Unlike the heads of
 the stack it names no siblings: it is the bottom, and the owner of the toolchain bundle the
-others borrow. It carries six overrides of its own, for the toolchain selection no other
+others borrow. It carries seven overrides of its own, for the toolchain selection no other
 module makes. SushiRuntime is the module that selects a SYCL toolchain, so it is the one that
 cares about the oneAPI, Intel and CUDA environment variables listed in `env_of_interest`.
 
-`TOOLCHAINS` lists the SYCL toolchains a user can select and must match `SR_SYCL_TOOLCHAIN` in
-`CMakeLists.txt`: intel-llvm is primary, adaptivecpp secondary, oneapi supported.
+`TOOLCHAINS` holds the names of the classes in `sushiruntime/toolchains/` and must match
+`SR_SYCL_TOOLCHAIN` in `cmake/Sycl.cmake`.
 
 `INTEL_LLVM_BUNDLE_DIRS` names the directories an intel/llvm bundle may sit under, in
 preference order. `hub install` writes `llvm-sycl`, the bundle SushiEngine configures with and
 the one SushiStack builds the GPU adapters for (section 4 of `GPU_BACKEND_PROVISIONING.md` among SushiStack's design documents), so it comes first. `llvm-sycl-nightly`
 is an older manual install. A `llvm_root` written into `config.local.toml` wins over both.
 
-`TOOLCHAIN_COMPILERS` gives the default compiler pair per toolchain, so `sr toolchain <name>`
-is enough to switch. acpp is C++-only, so the C slot of adaptivecpp holds a plain C compiler.
-The project builds CXX only, which leaves `cc` unused in practice, but the value stays valid.
-
 In `Config`, `llvm_root` is the root of the intel/llvm bundle (it holds `bin/clang++`) for the
-intel-llvm toolchain, and `acpp_exe` is the AdaptiveCpp compiler for the adaptivecpp
-toolchain. On Windows these are how the non-oneAPI toolchains provide a SYCL compiler;
+intel-llvm and sushisycl toolchains, and `acpp_exe` is the AdaptiveCpp compiler for the adaptivecpp
+toolchain. On Windows these are how the non-oneAPI toolchains provide a compiler;
 `sr setup` and `hub install` discover them and write them to `config.local.toml`.
+`sushisycl_root` is the prefix SushiSYCL is installed in, which a person writes.
 
 `cuda_root`, `kokkos_root` and `taskflow_root` serve `sr bench graph_runtimes --contenders` only:
 the CUDA toolkit whose `bin/nvcc` builds the contenders, a Kokkos install holding
@@ -45,6 +42,32 @@ the CUDA toolkit whose `bin/nvcc` builds the contenders, a Kokkos install holdin
 toolkit is `CUDA_PATH`, and the other two are `third_party/kokkos-install` and
 `third_party/taskflow` below the first SushiSystems home that holds them. `SR_CUDA_ROOT`,
 `SR_KOKKOS_ROOT` and `SR_TASKFLOW_ROOT` override them.
+
+## sushiruntime/toolchains/
+
+`SyclToolchain`, in `sycl_toolchain.py`, is what the CLI asks of a SYCL toolchain: its name and its
+line in `sr toolchain`, its default compilers, whether it is installed and what installs it, the
+folders its compiler and its libraries need on the search paths, and the `-D` arguments it alone gives
+CMake. One class answers for each toolchain, `K_TOOLCHAINS` in `__init__.py` lists them, and no other
+file of the CLI compares toolchain names, except where oneAPI's setvars runs. A toolchain is added by
+its class and one entry of that list, beside its branch in CMake.
+
+| File | Toolchain |
+| --- | --- |
+| `intel_llvm.py` | intel-llvm, the default |
+| `adaptive_cpp.py` | adaptivecpp. acpp is C++-only, so the C slot holds a plain C compiler; the project builds CXX only, so nothing runs it |
+| `one_api.py` | oneapi. setvars puts its folders on the paths, so it names none |
+| `sushi_sycl.py` | sushisycl, a SushiSYCL package and the clang++ of the intel/llvm bundle |
+
+SushiSYCL is a package and no compiler of its own: its driver `sushisycl++` compiles the sources that
+hold kernels, and the bundle's clang++ every other one. `sushisycl_root` (`SR_SUSHISYCL_ROOT`) names the
+prefix the package is installed in; empty, it is `toolchains/sushisycl` below the first dependency root
+that holds one. CMake gets it as `SushiSYCL_DIR`, which is part of the configure stamp, and its `bin`
+folder goes on `PATH`, where the library loads its backends from. `sr setup` installs no SushiSYCL, so
+the advice for a missing one names the setting.
+
+`llvm_bundle.py` finds the clang++ of the intel/llvm bundle for the two toolchains that use it, and the
+folder of its sanitizer DLLs.
 
 ## sushiruntime/console.py
 
@@ -68,13 +91,12 @@ so the snapshot is cached on disk, keyed by the configuration that produced it. 
 config skips the shell.
 
 The cache key includes the toolchain, because the toolchain gates whether oneAPI's setvars is
-sourced: switching between intel-llvm and oneapi has to rebuild the snapshot. The intel-llvm
-and adaptivecpp toolchains inject their own bin directories into the snapshot's `PATH`, so a
-change to either invalidates the cache. The key holds the resolved `llvm_root`, not the raw
+sourced: switching between intel-llvm and oneapi has to rebuild the snapshot. The folders of the
+other toolchains are added to `PATH` after the snapshot is read, on every run. The key holds the resolved `llvm_root`, not the raw
 setting. When the setting is empty the bundle is probed for, and swapping which bundle is
 present has to invalidate the snapshot just as pinning a different one would.
 
-On Windows every intel-llvm environment gets compiler-rt's `lib/clang/*/lib/windows` directory
+On Windows every intel-llvm and sushisycl environment gets compiler-rt's `lib/clang/*/lib/windows` directory
 on `PATH`. compiler-rt ships AddressSanitizer's runtime as a DLL beside its import library, so
 an instrumented binary cannot start unless that directory is on `PATH`. The directory holds
 nothing but compiler-rt, so it is inert for a build without a sanitizer. Adding it only for
@@ -91,7 +113,7 @@ On Linux `_snapshot_linux` sources oneAPI's setvars only for the oneapi toolchai
 for intel-llvm or adaptivecpp prepends oneAPI's lib directory to `LD_LIBRARY_PATH`. At run
 time the binary then loads oneAPI's `libsycl` and `libur_loader` while the CUDA backend still
 resolves the llvm-sycl `libur_adapter_cuda`. That Unified Runtime version mismatch segfaults
-during SYCL device discovery, in `urVirtualMemMap`. The intel-llvm and adaptivecpp toolchains
+during SYCL device discovery, in `urVirtualMemMap`. The other toolchains
 ship on `PATH` and need no setvars, so returning `None` keeps their environment clean.
 
 On Windows a tree whose `CMakeCache.txt` resolved `rocm` also gets the toolkit's `bin` on `PATH`
@@ -277,15 +299,15 @@ toolkit as a component. A pin would provision a toolkit the build could never us
 make the two CLIs of a workspace disagree about one machine, since SushiEngine passes no
 backend and gets "auto". Detection is one question with one answer, asked in one place.
 
-On Windows the compiler is toolchain-specific: intel-llvm uses clang++, oneapi uses icx-cl,
-adaptivecpp uses acpp. `-DSR_SYCL_TOOLCHAIN` is passed explicitly so that `CMakeLists.txt`
+On Windows the compiler is toolchain-specific: intel-llvm and sushisycl use clang++, oneapi uses
+icx-cl, adaptivecpp uses acpp. `-DSR_SYCL_TOOLCHAIN` is passed explicitly so that `CMakeLists.txt`
 does not force it from the compiler name (icx-cl implying oneapi, for example), which would
 diverge from the environment the CLI snapshots.
 
 `CMAKE_CXX_FLAGS` holds `BASE_CXX_FLAGS`, which is empty, and the ASan flags of an ASan build.
 It carries no `-fsycl`: `cmake/SushiRuntimeSyclTarget.cmake` gives `-fsycl` and the device
-targets to the units that instantiate a kernel, and AdaptiveCpp injects its own flags through
-`add_sycl_to_target`. The entry is passed on every configure, and `BASE_CXX_FLAGS` is part of
+targets to the units that instantiate a kernel, and AdaptiveCpp and SushiSYCL inject their own flags
+through `add_sycl_to_target`. The entry is passed on every configure, and `BASE_CXX_FLAGS` is part of
 the configure stamp, so a tree configured with other flags there is configured again.
 
 ### Test and run environment
@@ -317,8 +339,8 @@ compiler that outranks the configured one, on both platforms.
 
 ## sushiruntime/services/select.py
 
-When the chosen toolchain is not installed, `sr toolchain` names the exact profile to install.
-That message is what the user asked the command for.
+When the chosen toolchain is not installed, `sr toolchain` names the exact profile to install, or the
+setting that names an installed SushiSYCL. That message is what the user asked the command for.
 
 ## sushiruntime/services/surroundings.py
 
@@ -435,6 +457,18 @@ the old stamp, skipped configure and reused the previous tree. The cache in that
 read the old toolchain, so nothing anywhere disagreed.
 
 Both halves had to be fixed for the command to work, which is why both are pinned.
+
+SushiSYCL's host compiler is a clang++, the name the inference reads as intel-llvm, so one test holds
+that stating `sushisycl` with a clang++ draws no mismatch warning. The last tests run
+`sushiruntime_sushisycl_targets()` of `cmake/sycl/SushiSycl.cmake` over the triples the GPU backends
+declare: `spir64` is the CPU of the clang toolchains and `host` is SushiSYCL's, so leaving `spir64` in
+would compile every kernel once more for an Intel GPU nobody asked for.
+
+## tests/test_sushisycl_toolchain.py
+
+The tests hold what `sr` hands over for SushiSYCL: the `SushiSYCL_DIR` of a named and of a provisioned
+package, the package's `bin` in front of `PATH`, and that a package without a clang++ is not an
+installed toolchain.
 
 ## tests/test_rocm_route.py
 

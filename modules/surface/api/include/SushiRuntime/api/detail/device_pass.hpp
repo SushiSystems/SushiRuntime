@@ -40,13 +40,15 @@ namespace SushiRuntime
     {
         /**
          * @brief Tells whether this unit compiles Kernel for the device: false only where the
-         *        DPC++ headers are compiled without -fsycl.
+         *        headers of DPC++ or of SushiSYCL are compiled without -fsycl.
          * @tparam Kernel The kernel being launched; it makes the value depend on the launch.
          */
         template <class Kernel>
         inline constexpr bool compiled_for_device_v =
 #if defined(__SYCL_COMPILER_VERSION) && !defined(SYCL_LANGUAGE_VERSION)
             !std::is_same_v<Kernel, Kernel>;
+#elif defined(SUSHISYCL_COMPILES_KERNELS)
+            std::is_same_v<Kernel, Kernel> && SUSHISYCL_COMPILES_KERNELS != 0;
 #else
             std::is_same_v<Kernel, Kernel>;
 #endif

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- 2026-12-25 — toolchains: Added SushiSYCL as the fourth SYCL toolchain, `sr toolchain sushisycl` (`sushi_sycl.py`, `cmake/sycl/SushiSycl.cmake`).
+- 2026-12-25 — toolchains: Gave each SYCL toolchain one class that holds all the CLI knows of it (`cli/sushiruntime/toolchains/`).
 - 2026-12-25 — api: Skipped the allocation baseline on SushiSYCL where the counter does not see its library (`test_sushiruntime.cpp`).
 - 2026-12-25 — execution: Removed a helper of the engine tests that no test called (`test_execution_engine.cpp`).
 - 2026-12-25 — profiling: Named SushiSYCL and its version in the `sushiruntime.sycl_toolchain` fact, which read `unknown` (`runtime_environment.cpp`).

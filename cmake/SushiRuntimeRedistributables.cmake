@@ -45,6 +45,10 @@ set(SUSHIRUNTIME_REQUIRED_RUNTIME_LIBRARIES
 # variants (sycl9d.dll).
 set(SUSHIRUNTIME_RUNTIME_LIBRARY_PATTERNS
     "sycl.dll" "sycl[0-9].dll" "sycl[0-9][0-9].dll")
+# SushiSYCL opens the backends beside its library by name, so they are matched with it.
+if(SR_SYCL_TOOLCHAIN STREQUAL "sushisycl")
+    set(SUSHIRUNTIME_RUNTIME_LIBRARY_PATTERNS "sushisycl.dll" "sushisycl_backend_*.dll")
+endif()
 
 # Unified Runtime adapters. The SYCL runtime dlopen's these by name at device
 # discovery, so they appear in no import table, and a bundle ships only the ones
@@ -61,13 +65,18 @@ set(SUSHIRUNTIME_OPTIONAL_RUNTIME_LIBRARIES
     ur_adapter_level_zero_v2
     ur_win_proxy_loader)
 
-# Where to look for them: beside the SYCL compiler, and in the vcpkg tree. Both
+# Where to look for them: beside the SYCL compiler or library, and in the vcpkg tree. Both
 # are derived rather than configured, so a machine that can build the runtime can
 # also stage it without a second set of paths to keep in sync.
 function(sushiruntime_runtime_library_search_directories out_var)
     set(directories "")
 
     get_filename_component(compiler_directory "${CMAKE_CXX_COMPILER}" DIRECTORY)
+    if(TARGET SushiSYCL::SushiSYCL)
+        # Its library lies in its own package; the DLLs beside the host compiler are DPC++'s.
+        get_target_property(sushisycl_library SushiSYCL::SushiSYCL LOCATION)
+        get_filename_component(compiler_directory "${sushisycl_library}" DIRECTORY)
+    endif()
     if(compiler_directory)
         list(APPEND directories "${compiler_directory}")
     endif()

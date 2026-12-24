@@ -117,6 +117,54 @@ def test_the_cache_help_text_survives_inference(tmp_path):
     assert "intel-llvm (primary)" in output
 
 
+@pytest.mark.medium
+def test_sushisycl_takes_a_clang_without_a_warning(tmp_path):
+    """SushiSYCL's host compiler is a clang++, which is intel-llvm's only when nobody stated it."""
+    selected, output = _select(tmp_path, "/opt/llvm/bin/clang++", stated="sushisycl")
+
+    assert selected == "sushisycl"
+    assert "was requested" not in " ".join(output.split())
+
+
+def _sushisycl_targets(tmp_path: Path, backends: str, triples: str) -> subprocess.CompletedProcess:
+    """Runs the target list of SushiSYCL over *triples* on a build that resolved *backends*."""
+    script = tmp_path / "targets.cmake"
+    script.write_text(
+        f'include("{(CMAKE_DIR / "sycl" / "SushiSycl.cmake").as_posix()}")\n'
+        f'set(SR_GPU_BACKEND_RESOLVED "{backends}")\n'
+        f"sushiruntime_sushisycl_targets(targets {triples})\n"
+        'message(STATUS "TARGETS=${targets}")\n',
+        encoding="utf-8",
+    )
+    return subprocess.run([_cmake(), "-P", str(script)], capture_output=True, text=True,
+                          check=False)
+
+
+@pytest.mark.medium
+@pytest.mark.parametrize("backends, triples, targets", [
+    ("cpu", "spir64", "host"),
+    ("cuda", "spir64 nvidia_gpu_sm_61 nvidia_gpu_sm_86", "nvidia_gpu_sm_61;nvidia_gpu_sm_86;host"),
+    ("cuda;rocm", "spir64 nvidia_gpu_sm_86 amd_gpu_gfx1036", "nvidia_gpu_sm_86;amd_gpu_gfx1036;host"),
+    ("intel", "spir64", "spir64;host"),
+])
+def test_sushisycl_compiles_for_the_cpu_and_the_gpus_of_the_build(tmp_path, backends, triples,
+                                                                  targets):
+    """spir64 is the CPU of the clang toolchains; on SushiSYCL the CPU is host."""
+    result = _sushisycl_targets(tmp_path, backends, triples)
+
+    assert result.returncode == 0, result.stderr
+    assert f"TARGETS={targets}" in result.stdout.splitlines()[0]
+
+
+@pytest.mark.medium
+def test_sushisycl_refuses_a_target_it_cannot_compile(tmp_path):
+    """An ahead-of-time Intel device is an option of another driver."""
+    result = _sushisycl_targets(tmp_path, "intel", "spir64 spir64_gen")
+
+    assert result.returncode != 0
+    assert "spir64_gen" in result.stderr
+
+
 @pytest.mark.small
 def test_the_stamp_changes_with_the_toolchain():
     """The other half: an unchanged stamp means configure is skipped and the tree reused."""

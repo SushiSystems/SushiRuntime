@@ -236,7 +236,7 @@ flags to these options.
 
 | CMake option | Default | Effect |
 | --- | --- | --- |
-| `SR_SYCL_TOOLCHAIN` | `intel-llvm` | The SYCL toolchain: `intel-llvm`, `adaptivecpp` or `oneapi` |
+| `SR_SYCL_TOOLCHAIN` | `intel-llvm` | The SYCL toolchain: `intel-llvm`, `adaptivecpp`, `oneapi` or `sushisycl` |
 | `SR_GPU_BACKEND` | `auto` | The GPU backend: `auto`, `cuda`, `rocm`, `intel`, `cpu` or `none` |
 | `SR_CUDA_ARCH` | none | CUDA compute capabilities, one (`86`) or a list (`61;86`) |
 | `SR_AMD_ARCH` | none | AMD GPU ISAs, one (`gfx1030`) or a list (`gfx1030;gfx1100`) |

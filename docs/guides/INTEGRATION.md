@@ -129,7 +129,7 @@ exported interface.
 
 The package sets two variables a consumer can read: `SushiRuntime_DETERMINISTIC_FP` and
 `SushiRuntime_DISTRIBUTED`. A third, `SushiRuntime_SYCL_TOOLCHAIN`, names the SYCL toolchain the
-library was built for: `intel-llvm`, `adaptivecpp` or `oneapi`. A consumer that links `SushiRuntime::profiling` links the same
+library was built for: `intel-llvm`, `adaptivecpp`, `oneapi` or `sushisycl`. A consumer that links `SushiRuntime::profiling` links the same
 SushiProfiler library as the runtime, its shared library, so the process has one collector;
 [the profiling guide](PROFILING_GUIDE.md) says why.
 
@@ -137,9 +137,10 @@ You supply:
 
 - **A SYCL compiler for the toolchain the library was built for.** The package sets
   `SushiRuntime_SYCL_TOOLCHAIN` and gives the target `IntelSYCL::SYCL_CXX` and the command
-  `add_sycl_to_target()` of that toolchain: it calls `find_package(AdaptiveCpp)` or
-  `find_package(IntelSYCL)` for those two, and defines an empty target and command for
-  `intel-llvm`. The compiler itself is yours to configure.
+  `add_sycl_to_target()` of that toolchain: it calls `find_package(AdaptiveCpp)`,
+  `find_package(IntelSYCL)` or `find_package(SushiSYCL)` for those three, and defines an empty target
+  and command for `intel-llvm`. The compiler itself is yours to configure. On `sushisycl` your kernels
+  compile for the devices the library was built for, unless you set `SUSHISYCL_TARGETS`.
 - **C++17 or later.**
 - **SushiLog's package, and SushiProfiler's when the library was built with `SR_ENABLE_PROFILER`.**
   The package calls `find_dependency()` for each, so add their prefixes to `CMAKE_PREFIX_PATH`
@@ -320,7 +321,7 @@ is `ON` in the package you consumed and that your build adds no fast-math flag. 
 `Medium_Determinism` in `tests/surface/api/graph/test_graph.cpp` make the same check
 in this repository.
 
-**`find_package` does not find `IntelSYCL` or `AdaptiveCpp`.** The package asks for the one
+**`find_package` does not find `IntelSYCL`, `AdaptiveCpp` or `SushiSYCL`.** The package asks for the one
 `SushiRuntime_SYCL_TOOLCHAIN` names, so configure that toolchain before
 `find_package(SushiRuntime)`, or add its installation to `CMAKE_PREFIX_PATH`.
 

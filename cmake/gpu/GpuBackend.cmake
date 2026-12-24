@@ -11,11 +11,13 @@
 # about any specific vendor — CUDA/ROCm/Intel/CPU each live in their own file and
 # call the primitives below. Adding a vendor never touches this file (Open-Closed).
 #
-# Two rendering targets, because the toolchains speak different dialects:
+# Three rendering targets, because the toolchains speak different dialects:
 #   * clang-based (intel-llvm, oneapi): a single combined
 #         -fsycl-targets=spir64,<accel-triples...>
 #     plus per-triple -Xsycl-target-backend options.
 #   * AdaptiveCpp (acpp): an ACPP_TARGETS list (generic;cuda:sm_XX;hip:gfxXXX).
+#   * SushiSYCL: a SUSHISYCL_TARGETS list (nvidia_gpu_sm_XX;host) of the clang triples; its
+#     driver finds the vendors' tools itself, so it takes none of the options.
 #
 # Accumulators (plain directory-scope vars; backend files are include()d into this
 # same scope, so their appends are visible here at finalize time):
@@ -255,6 +257,15 @@ macro(sushiruntime_gpu_finalize)
             set(ACPP_TARGETS "${_sr_acpp}" CACHE STRING "AdaptiveCpp targets" FORCE)
         endif()
         message(STATUS "GPU backend: AdaptiveCpp (ACPP_TARGETS=${ACPP_TARGETS})")
+
+    elseif(SR_SYCL_TOOLCHAIN STREQUAL "sushisycl")
+        # The list follows SR_GPU_BACKEND and the architectures at every configure, so the
+        # cache never keeps the devices of an earlier one.
+        sushiruntime_sushisycl_targets(_sr_targets ${SR_GPU_CLANG_TRIPLES})
+        set(SUSHISYCL_TARGETS "${_sr_targets}" CACHE INTERNAL "Devices sushisycl++ compiles for")
+        # The package config adds a CUDA path to the options of an NVIDIA build; there are none.
+        set(SR_GPU_NVIDIA FALSE)
+        message(STATUS "GPU backend: SushiSYCL targets = ${SUSHISYCL_TARGETS}")
 
     elseif(SR_SYCL_TOOLCHAIN STREQUAL "intel-llvm" OR SR_SYCL_TOOLCHAIN STREQUAL "oneapi")
         if(SR_GPU_OFFLOAD_ADDED)

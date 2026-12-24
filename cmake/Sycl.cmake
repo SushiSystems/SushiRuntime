@@ -6,10 +6,11 @@
 # Sycl.cmake — SYCL toolchain shaping.
 #
 # Single responsibility: pick and provision the SYCL toolchain. SushiRuntime is
-# compiler-agnostic SYCL 2020; three toolchains are supported:
+# compiler-agnostic SYCL 2020; four toolchains are supported:
 #   intel-llvm   intel/llvm nightly: clang++ -fsycl        (primary, vendor-neutral)
 #   adaptivecpp  acpp driver + find_package(AdaptiveCpp)   (secondary, vendor-neutral)
 #   oneapi       Intel oneAPI commercial icpx / icx-cl     (supported, profiling)
+#   sushisycl    a clang++ behind find_package(SushiSYCL)  (supported, cmake/sycl/SushiSycl.cmake)
 #
 # This file has two phases because project() sits between them:
 #   * on include (BEFORE project): toolchain selection, compiler inference, and
@@ -19,6 +20,8 @@
 #     --gcc-toolchain pin.
 # GPU offload target selection is the GPU backend's job (cmake/gpu/), and which units compile
 # for the device is cmake/SushiRuntimeSyclTarget.cmake's; neither lives here.
+
+include("${CMAKE_CURRENT_LIST_DIR}/sycl/SushiSycl.cmake")
 
 # --- Phase 1 (pre-project): toolchain selection --------------------------------
 
@@ -34,10 +37,10 @@ endif()
 
 # One docstring, named once. The inference below used to FORCE the entry with ""
 # and wipe the help text off it on the first configure.
-set(_sr_toolchain_doc "SYCL toolchain: intel-llvm (primary), adaptivecpp, or oneapi")
+set(_sr_toolchain_doc "SYCL toolchain: intel-llvm (primary), adaptivecpp, oneapi or sushisycl")
 
 set(SR_SYCL_TOOLCHAIN "intel-llvm" CACHE STRING "${_sr_toolchain_doc}")
-set_property(CACHE SR_SYCL_TOOLCHAIN PROPERTY STRINGS intel-llvm adaptivecpp oneapi)
+set_property(CACHE SR_SYCL_TOOLCHAIN PROPERTY STRINGS intel-llvm adaptivecpp oneapi sushisycl)
 
 # When the caller left the default and pinned a compiler, infer the toolchain from
 # the compiler executable name so existing oneAPI/acpp invocations keep working.
@@ -57,6 +60,8 @@ if(NOT _sr_toolchain_stated AND CMAKE_CXX_COMPILER)
     endif()
 endif()
 
+# A clang++ alone is intel-llvm's; SushiSYCL, which uses one too, is always stated.
+#
 # A stated toolchain is obeyed, so a compiler that belongs to a different one is
 # now a mismatch rather than something silently corrected. Say so here: obeying it
 # fails later, inside find_package or a device pass, with a message that describes
@@ -67,7 +72,7 @@ if(_sr_toolchain_stated AND CMAKE_CXX_COMPILER)
         set(_sr_compiler_toolchain "adaptivecpp")
     elseif(CMAKE_CXX_COMPILER MATCHES "icpx|icx-cl|icx")
         set(_sr_compiler_toolchain "oneapi")
-    elseif(CMAKE_CXX_COMPILER MATCHES "clang\\+\\+")
+    elseif(CMAKE_CXX_COMPILER MATCHES "clang\\+\\+" AND NOT SR_SYCL_TOOLCHAIN STREQUAL "sushisycl")
         set(_sr_compiler_toolchain "intel-llvm")
     endif()
     if(_sr_compiler_toolchain AND NOT _sr_compiler_toolchain STREQUAL "${SR_SYCL_TOOLCHAIN}")
@@ -82,7 +87,7 @@ endif()
 
 # Default compiler per toolchain — only when the caller gave none.
 if(NOT DEFINED CMAKE_CXX_COMPILER OR CMAKE_CXX_COMPILER STREQUAL "")
-    if(SR_SYCL_TOOLCHAIN STREQUAL "intel-llvm")
+    if(SR_SYCL_TOOLCHAIN STREQUAL "intel-llvm" OR SR_SYCL_TOOLCHAIN STREQUAL "sushisycl")
         find_program(SR_CLANGXX NAMES clang++)
         if(SR_CLANGXX)
             set(CMAKE_CXX_COMPILER "${SR_CLANGXX}" CACHE FILEPATH "CXX compiler")
@@ -171,11 +176,15 @@ macro(sushiruntime_sycl_configure)
         endif()
         message(STATUS "SYCL toolchain: intel/llvm clang++ -fsycl (${CMAKE_CXX_COMPILER})")
 
+    elseif(SR_SYCL_TOOLCHAIN STREQUAL "sushisycl")
+        sushiruntime_sushisycl_configure()
+
     else()
-        message(FATAL_ERROR "Unknown SR_SYCL_TOOLCHAIN='${SR_SYCL_TOOLCHAIN}'. Use intel-llvm, adaptivecpp, or oneapi.")
+        message(FATAL_ERROR "Unknown SR_SYCL_TOOLCHAIN='${SR_SYCL_TOOLCHAIN}'. "
+                            "Use intel-llvm, adaptivecpp, oneapi or sushisycl.")
     endif()
 
-    # The clang-based toolchains on Linux (acpp, intel-llvm clang++, oneAPI icpx)
+    # The clang-based toolchains on Linux (acpp, clang++, oneAPI icpx)
     # let the host C++ stdlib follow the active GCC install. With C++17 there is no
     # <expected>/feature-test gating to work around, so only the --gcc-toolchain
     # prefix is pinned (portable, no hardcoded version) to keep clang's -fsycl
@@ -184,7 +193,8 @@ macro(sushiruntime_sycl_configure)
     # discovery. Windows oneAPI (icx-cl) is excluded by the NOT WIN32 guard.
     if(NOT WIN32 AND (SR_SYCL_TOOLCHAIN STREQUAL "adaptivecpp"
                       OR SR_SYCL_TOOLCHAIN STREQUAL "intel-llvm"
-                      OR SR_SYCL_TOOLCHAIN STREQUAL "oneapi"))
+                      OR SR_SYCL_TOOLCHAIN STREQUAL "oneapi"
+                      OR SR_SYCL_TOOLCHAIN STREQUAL "sushisycl"))
         set(SR_GCC_TOOLCHAIN "/usr" CACHE STRING
             "GCC install prefix for clang --gcc-toolchain (empty to disable)")
         if(SR_GCC_TOOLCHAIN)

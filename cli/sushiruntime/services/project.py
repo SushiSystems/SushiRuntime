@@ -31,9 +31,10 @@ from sushicore.testing.labels import K_EVERY_SIZE
 from sushicore.testing.program_runner import ProgramRunner
 from sushicore.tree_guard import VariantClaim, refuse_unfit_tree
 
-from ..config import PROFILE, Config
+from ..config import PROFILE, TOOLCHAINS, Config
 from ..env import load_build_env
 from ..rocm_route import RocmRoute
+from ..toolchains import toolchain_named
 from . import discovery, library_packages
 from .graph_runtimes_bench import GraphRuntimesBench
 from .install_hint import toolchain_install_command
@@ -309,7 +310,7 @@ def _resolve_compiler(console, cfg: Config, force: bool,
         console.error(
             f"Toolchain '{cfg.toolchain}' needs '{cxx}', which is not on PATH.\n"
             f"  - install it, or\n"
-            f"  - switch toolchain with `sr toolchain <intel-llvm|adaptivecpp|oneapi>`, or\n"
+            f"  - switch toolchain with `sr toolchain <{'|'.join(TOOLCHAINS)}>`, or\n"
             f"  - re-run with --force to fall back to clang++/clang.")
         return None
 
@@ -371,14 +372,9 @@ def _check_windows_compiler(console, runner: CommandRunner, cfg: Config,
     found = Path(cxx).is_file() or runner.resolve_exe(cxx, env) != cxx
     if found:
         return 0
-    install = f"Install it with `{toolchain_install_command(cfg.toolchain)}`"
-    hint = {
-        "adaptivecpp": f"AdaptiveCpp (acpp) is not installed. {install}, or switch "
-                       "back with `sr toolchain intel-llvm`.",
-        "intel-llvm": f"The intel/llvm bundle (clang++) is not installed. {install}.",
-        "oneapi": f"Intel oneAPI (icx-cl) is not installed. {install}, or set "
-                  "icx_compiler in config.local.toml.",
-    }.get(cfg.toolchain, "")
+    hint = (f"{toolchain_named(cfg.toolchain).missing_compiler} Install it with "
+            f"`{toolchain_install_command(cfg.toolchain)}`, or choose another toolchain with "
+            f"`sr toolchain`.")
     console.error(
         f"Toolchain '{cfg.toolchain}' compiler '{cxx}' was not found.\n  - {hint}")
     return 1
@@ -398,7 +394,7 @@ def _check_sanitizer_runtime(console, cfg: Config) -> int:
     :param cfg: Loaded CLI configuration.
     :return: 0 when a runtime is present or the check does not apply, 1 otherwise.
     """
-    if not cfg.is_windows or cfg.toolchain != "intel-llvm":
+    if not cfg.is_windows or not toolchain_named(cfg.toolchain).uses_llvm_bundle:
         return 0
 
     root = cfg.resolved_llvm_root()
@@ -568,7 +564,8 @@ def build(build_type: BuildType, distributed: bool = False, force: bool = False,
     library_packages.record_run_dirs(tree, run_dirs)
     library_packages.prepend_run_dirs(cfg, env, run_dirs)
 
-    sushi_definitions = tuple(configure_arguments(cfg, root, packages))
+    sushi_definitions = (*configure_arguments(cfg, root, packages),
+                         *toolchain_named(cfg.toolchain).definitions(cfg))
     # The Windows ROCm route, asked for with --rocm, for a build that may offload.
     rocm_route = (RocmRoute.discover()
                   if rocm and cfg.is_windows and gpu_backend == "auto" else None)
@@ -595,7 +592,7 @@ def build(build_type: BuildType, distributed: bool = False, force: bool = False,
                 args += [K_THREAD_SANITIZER_OPTION, f"-DSR_BUILD_BENCHMARKS={ASAN_BENCHMARKS}"]
         if lean:
             args += _LEAN_ARGS
-        # Each library package reaches CMake as <Package>_DIR; CMake never downloads.
+        # Each package, the SYCL library's too, reaches CMake as <Package>_DIR.
         args += list(sushi_definitions)
         args += _launcher_arguments(cfg, tree)
         rc = driver.configure(args, cwd=root, env=env)

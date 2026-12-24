@@ -7,8 +7,9 @@
 from __future__ import annotations
 
 from ..config import PROFILE
+from ..toolchains import toolchain_named
 
 
 def toolchain_install_command(name: str) -> str:
-    """Returns the command that installs toolchain *name* into this checkout."""
-    return f"{PROFILE.program} setup --toolchain {name}"
+    """Returns what installs toolchain *name*: a command of `sr`, or a setting to write."""
+    return toolchain_named(name).install_advice(PROFILE.program)

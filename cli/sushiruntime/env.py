@@ -27,6 +27,7 @@ from sushicore.errors import ProjectRootNotFoundError
 from . import console
 from .config import Config, find_project_root
 from .rocm_route import K_FORCE_LOAD, RocmRoute, tree_offloads_to_rocm
+from .toolchains import toolchain_named
 
 CACHE_NAME = ".sushiruntime_env.json"
 
@@ -49,33 +50,16 @@ def _cache_key(cfg: Config) -> str:
 
 
 def _inject_toolchain_paths(cfg: Config, env: dict[str, str]) -> None:
-    """Add the non-oneAPI toolchain bin/lib dirs to a build/run environment.
+    """Add the folders the toolchain names, and vcpkg's, to a build/run environment.
 
-    Neither platform ships a system SYCL compiler for the intel-llvm bundle
-    (clang++) or AdaptiveCpp (acpp): they live in their own install trees, so
-    their bin must be on PATH (and, on Linux, their lib on LD_LIBRARY_PATH) for
-    the compiler and its SYCL runtime libraries to resolve at build and run time.
-    oneAPI needs no help here — its setvars wires this up already.
+    No platform ships a system SYCL compiler, so a toolchain's programs must be on PATH (and,
+    on Linux, its libraries on LD_LIBRARY_PATH) for the compiler and its SYCL runtime
+    libraries to resolve at build and run time. oneAPI's setvars wires this up already.
     """
     if cfg.toolchain == "oneapi":
         return
-    bins: list[str] = []
-    libs: list[str] = []
-    if cfg.toolchain == "intel-llvm":
-        root = cfg.resolved_llvm_root()
-        if root and Path(root).is_dir():
-            bins.append(str(Path(root) / "bin"))
-            libs.append(str(Path(root) / "lib"))
-            if cfg.is_windows:
-                # compiler-rt's ASan runtime directory goes on PATH; see cli/README.md.
-                bins.extend(str(p) for p in
-                            sorted((Path(root) / "lib" / "clang").glob("*/lib/windows")))
-    elif cfg.toolchain == "adaptivecpp":
-        acpp = cfg.expand(cfg.acpp_exe)
-        if acpp and Path(acpp).is_file():
-            acpp_root = Path(acpp).parent.parent
-            bins.append(str(Path(acpp).parent))
-            libs.append(str(acpp_root / "lib"))
+    folders = toolchain_named(cfg.toolchain).search_folders(cfg)
+    bins, libs = list(folders.programs), list(folders.libraries)
     # vcpkg's port bin directory goes on PATH for transitive DLLs; see cli/README.md.
     if cfg.is_windows and cfg.use_vcpkg and cfg.vcpkg_root:
         vcpkg_bin = (Path(cfg.expand(cfg.vcpkg_root)) / "installed"

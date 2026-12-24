@@ -109,7 +109,7 @@ if(SR_SYCL_TOOLCHAIN STREQUAL "adaptivecpp")
     # a duplicate backend.
     string(REPLACE ";" "," _sr_acpp_devices "${SR_AMD_ARCH}")
     sushiruntime_gpu_add_acpp_target("hip:${_sr_acpp_devices}")
-elseif(SR_ROCM_DEVICE_LIBS)
+elseif(SR_ROCM_DEVICE_LIBS AND NOT SR_SYCL_TOOLCHAIN STREQUAL "sushisycl")
     # The device libraries come from a separate tree (SR_ROCM_DEVICE_LIBS, passed by the CLI)
     # because the toolkit's own bitcode is newer than the compiler reads. That route is the
     # measured one: the bare triple, with the ISA stated to the backend. --offload-arch takes

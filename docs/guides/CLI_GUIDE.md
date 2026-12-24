@@ -8,11 +8,13 @@ For a first build, read [the introduction](../getting_started/INTRODUCTION.md).
 
 ## Requirements
 
-- A SYCL 2020 compiler. `sr toolchain` or `-DSR_SYCL_TOOLCHAIN` selects one of three:
+- A SYCL 2020 compiler. `sr toolchain` or `-DSR_SYCL_TOOLCHAIN` selects one of four:
   - `intel-llvm`: `clang++ -fsycl` from the intel/llvm nightly bundle. The default, and what the
     container image builds with.
   - `adaptivecpp`: AdaptiveCpp (`acpp`).
   - `oneapi`: Intel oneAPI DPC++ (`icpx` on Linux, `icx-cl` on Windows).
+  - `sushisycl`: an installed SushiSYCL package, with the `clang++` of the intel/llvm bundle for the
+    host code.
 - CMake 3.29 or newer.
 - hwloc.
 - GoogleTest, for the tests.
@@ -58,7 +60,7 @@ both files use the same `[tool.<platform>]` sections.
 
 | Command | Does |
 | --- | --- |
-| `sr toolchain` | Chooses the SYCL toolchain: `intel-llvm`, `adaptivecpp` or `oneapi` |
+| `sr toolchain` | Chooses the SYCL toolchain: `intel-llvm`, `adaptivecpp`, `oneapi` or `sushisycl` |
 | `sr build`, `test`, `run`, `bench`, `clean`, `docs` | Build, test, run and document the C++ project |
 | `sr backlog`, `design` | Read and change the backlog in `docs/backlog/` and the design topics in `docs/design/` |
 | `sr package` | Installs the built tree to a prefix and archives it with CPack |
@@ -91,7 +93,13 @@ sr toolchain                  # list the toolchains and show which one is active
 sr toolchain intel-llvm       # intel/llvm nightly (clang++ -fsycl), the default
 sr toolchain adaptivecpp      # AdaptiveCpp (acpp)
 sr toolchain oneapi           # Intel oneAPI (icpx, icx-cl)
+sr toolchain sushisycl        # SushiSYCL (sushisycl++)
 ```
+
+`sr setup` does not install SushiSYCL. Name the prefix of an installed one as `sushisycl_root` under
+`[tool]` in `cli/config.local.toml`, or in the environment variable `SR_SUSHISYCL_ROOT`; in a SushiSYCL
+checkout `sy build` and then `sy package --no-archive` install one into `build/dist`. Its kernels run on
+the CPU without a further driver, and on the GPUs `SR_GPU_BACKEND` resolves.
 
 After a switch, run `sr clean --yes` so CMake configures with the new toolchain. The
 environment variable `SR_SYCL_TOOLCHAIN` overrides the recorded choice for one command.

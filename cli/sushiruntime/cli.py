@@ -26,7 +26,7 @@ from sushicore.typer_help import help_group
 
 from . import console
 from .aliases import ALIASES
-from .config import PROFILE, find_project_root, load_config
+from .config import PROFILE, TOOLCHAINS, find_project_root, load_config
 from .services import diag as diag_svc
 from .services import docker as docker_svc
 from .services import packaging as packaging_svc
@@ -100,7 +100,7 @@ app.add_typer(docker_alias_app, name="docker", hidden=True)
 )
 def toolchain(
     name: Optional[str] = typer.Argument(
-        None, help="SYCL toolchain: intel-llvm | adaptivecpp | oneapi. "
+        None, help=f"SYCL toolchain: {' | '.join(TOOLCHAINS)}. "
                    "Omit to list choices and show the active one."),
 ):
     """Choose the SYCL toolchain used for builds (persisted to config.local.toml)."""

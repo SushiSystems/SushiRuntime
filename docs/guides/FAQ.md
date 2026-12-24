@@ -14,7 +14,7 @@ changes in [the changelog](../reference/CHANGELOG.md).
 ## What do I need to build it?
 
 You need Git, Python 3.11 or newer, CMake 3.29 or newer, a C++17 standard library and a SYCL 2020
-compiler: intel/llvm (the default), AdaptiveCpp or Intel oneAPI DPC++. It can target NVIDIA, AMD
+compiler: intel/llvm (the default), AdaptiveCpp, Intel oneAPI DPC++ or SushiSYCL. It can target NVIDIA, AMD
 and Intel GPUs, or the CPU alone. `sr setup` installs the toolchain and libraries the repository
 declares. The [installation page](../getting_started/INSTALL.md) lists the prerequisites.
 
