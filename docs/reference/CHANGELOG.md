@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 2026-12-25 — execution: Granted peer access on every SYCL that has the extension, not on DPC++ alone (`runtime_transfer_paths.cpp`).
 - 2026-12-25 — memory_exchange: Added the import of external memory on SushiSYCL, which has the functions without the bindless images (`external_memory_extension.hpp`).
 - 2026-12-25 — cli: Added `sr test --build-dir`, which runs the tests of a tree `sr build --build-dir` built (`cli/sushiruntime/cli.py`).
 - 2026-12-24 — sycl: Added a benchmark of the library's wait beside the event's own, which lends a CPU device the thread that waits (`benchmark_event_wait.cpp`).

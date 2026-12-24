@@ -84,7 +84,7 @@ namespace SushiRuntime
                     Device::DeviceQueueSet* devices_;
             };
 
-            /** @brief Grants peer access through the SYCL peer-access extension where the compiler has it. */
+            /** @brief Grants peer access through the SYCL peer-access extension where SYCL has it. */
             class DevicePeerAccess final : public Coherence::PeerAccess
             {
                 public:
@@ -95,7 +95,7 @@ namespace SushiRuntime
 
                     [[nodiscard]] bool grant(MemorySpaceID reader, MemorySpaceID owner) override
                     {
-#if defined(SYCL_IMPLEMENTATION_INTEL)
+#if defined(SYCL_IMPLEMENTATION_INTEL) || defined(SYCL_EXT_ONEAPI_PEER_ACCESS)
                         const std::optional<std::size_t> reading = device_in(*devices_, reader);
                         const std::optional<std::size_t> owning = device_in(*devices_, owner);
                         if (!reading || !owning)
