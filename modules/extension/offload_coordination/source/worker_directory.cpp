@@ -67,26 +67,35 @@ namespace SushiRuntime
         bool WorkerDirectory::register_worker(PeerID peer, Wire::WorkerRegistration registration,
                                               std::chrono::steady_clock::time_point now)
         {
+            const std::lock_guard<std::mutex> lock(mutex_);
+            const auto position = sessions_.find(peer.value);
+            if (closed_ || position == sessions_.end() || position->second.is_registered)
+                return false;
+
+            Session& session = position->second;
+            session.worker = std::move(registration);
+            session.last_frame = now;
+            session.is_registered = true;
+            return true;
+        }
+
+        void WorkerDirectory::open_worker(PeerID worker)
+        {
             {
                 const std::lock_guard<std::mutex> lock(mutex_);
-                const auto position = sessions_.find(peer.value);
-                if (closed_ || position == sessions_.end() || position->second.is_registered)
-                    return false;
+                Session* const session = worker_session(worker);
+                if (closed_ || session == nullptr || session->is_alive)
+                    return;
 
-                Session& session = position->second;
-                session.worker = std::move(registration);
-                for (const OperationID operation : session.worker.operations)
+                for (const OperationID operation : session->worker.operations)
                     ++workers_per_operation_[operation.value];
 
-                session.last_frame = now;
-                session.is_registered = true;
-                session.is_alive = true;
+                session->is_alive = true;
                 alive_count_.fetch_add(1, std::memory_order_relaxed);
                 device_generation_.fetch_add(1, std::memory_order_release);
             }
 
             registered_.notify_all();
-            return true;
         }
 
         RemovedPeer WorkerDirectory::remove_peer(PeerID peer)

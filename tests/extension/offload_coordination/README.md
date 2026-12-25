@@ -153,6 +153,7 @@ the two instances hold different bytes, so the chunk tells which one was read.
 | Test | What it proves |
 | --- | --- |
 | `ARegistrationMakesAWorkerAndTellsItTheTerms`, `AWorkerThatRegistersGetsTheHeldNodesOffered` | `REGISTER` registers the worker, answers `WELCOME` with the terms in force and offers the held nodes. |
+| `Regression_AWorkerTakesNoTaskBeforeItsWelcome` | No worker is alive while its `WELCOME` is sent, so no task overtakes it. |
 | `ASecondRegistrationIsAnsweredWithAnotherWelcome` | A worker whose `WELCOME` was lost gets it again and stays registered. |
 | `AnExpectedPeerIsConnectedAndNotRegistered`, `OnlyRegisterAndGoodbyePassBeforeAWorkerRegisters`, `NothingPassesFromAPeerThatIsUnknownOrGone` | Which frames `admits()` lets through at each step from a connection to its end. |
 | `ARegistrationOfAPeerTheDirectoryForgotRegistersNobody` | A `REGISTER` whose peer is gone registers nobody and gets no answer. |
@@ -184,7 +185,7 @@ The file tests `WorkerDirectory` with fixed points of time and a chooser that no
 
 | Topic | Tests | What they prove |
 | --- | --- | --- |
-| Standing | `APeerStandsUnknownConnectedRegisteredAndUnknownAgain`, `APeerThatIsNotConnectedDoesNotRegister`, `ASecondRegistrationOfAWorkerChangesNothing`, `OnlyARegisteredWorkerHasAnIdentity` | A peer registers once, only while it is connected, and only then has an identity. |
+| Standing | `APeerStandsUnknownConnectedRegisteredAndUnknownAgain`, `APeerThatIsNotConnectedDoesNotRegister`, `ARegisteredWorkerTakesTasksOnceItIsOpened`, `AConnectedPeerIsNotOpened`, `ASecondRegistrationOfAWorkerChangesNothing`, `OnlyARegisteredWorkerHasAnIdentity` | A peer registers once, only while it is connected, and only then has an identity. |
 | Time to register | `TakeUnregisteredListsNobodyAtTheLimitAndThePeerAfterIt`, `TakeUnregisteredCountsFromTheConnectOfEachPeer`, `TakeUnregisteredIgnoresTheFramesASlowPeerKeepsSending`, `TakeUnregisteredNeverListsARegisteredWorker`, `TakeUnregisteredListsEachPeerOnce` | The time runs from the peer's own connection, buys nothing by sending frames, and lists each late peer once. |
 | Removal | `RemovePeerReportsAnUnregisteredPeerByItsEndpoint`, `RemovePeerReportsAWorkerByNameAndEndpoint`, `RemovePeerOfAPeerAlreadyRemovedFindsNothing` | A peer is removed once, and what is reported of it is what it registered with. |
 | Waits | `WaitForZeroWorkersIsReachedAtOnce`, `WaitForAWorkerNobodyRegisteredTimesOut`, `WaitForWorkersIsReachedAtOnceOnceTheCountIsAlive`, `Medium_WorkerDirectory.WaitForWorkersWakesOnRegistration`, `Medium_WorkerDirectory.CloseWakesAWaiterWhoseCountWasNotReached` | A wait ends with its count, its timeout or the close (finding DIST-10). |

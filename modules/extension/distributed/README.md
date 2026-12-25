@@ -397,7 +397,7 @@ not decode closes the peer through `PeerDeparture::drop_malformed()`.
 
 | Frame | Goes to | Which |
 | --- | --- | --- |
-| `REGISTER` | `WorkerAdmission::admit()` | registers the worker, logs its name, endpoint and build, answers `WELCOME` with the session id and offers the held nodes again; a registered worker gets its `WELCOME` again and nothing else changes |
+| `REGISTER` | `WorkerAdmission::admit()` | registers the worker, answers `WELCOME` with the session id, lets the worker take tasks, logs its name, endpoint and build and offers the held nodes again; a registered worker gets its `WELCOME` again and nothing else changes |
 | `TASK_ACCEPTED` | `PendingTasks::acknowledge()` | ends the wait for the acknowledgement |
 | `TASK_RESULT` | `ResultSettler::settle()` | takes the task, ends its transfers and completes, fails or returns the node, or its part through the `PartEnd`; a task that is not pending changes nothing |
 | `BUFFER_REQUEST` | `TransferFrames::serve()` | sends the stream `BufferExchange::serve_pull()` makes for that worker |

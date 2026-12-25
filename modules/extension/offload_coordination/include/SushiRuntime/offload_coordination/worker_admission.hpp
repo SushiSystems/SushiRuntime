@@ -101,7 +101,7 @@ namespace SushiRuntime
                 [[nodiscard]] bool admits(PeerID peer, MessageType type) const;
 
                 /**
-                 * @brief Registers a worker and answers with WELCOME.
+                 * @brief Registers a worker, answers with WELCOME and lets the worker take tasks.
                  *
                  * A worker that is registered already has missed its WELCOME and gets it again.
                  */

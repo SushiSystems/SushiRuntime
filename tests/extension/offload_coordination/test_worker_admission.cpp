@@ -29,11 +29,14 @@
  */
 
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 #include <gtest/gtest.h>
 
+#include <SushiRuntime/core/span.hpp>
 #include <SushiRuntime/core/sushi_ptr.hpp>
 #include <SushiRuntime/task/node.hpp>
 #include <SushiRuntime/transport/message_type.hpp>
@@ -43,6 +46,7 @@
 
 #include <SushiRuntime/offload_coordination/held_nodes.hpp>
 #include <SushiRuntime/offload_coordination/worker_admission.hpp>
+#include <SushiRuntime/offload_coordination/worker_directory.hpp>
 
 #include "offload_rig.hpp"
 #include "support/worker_wire.hpp"
@@ -59,6 +63,55 @@ namespace OffloadTests
 
         /** @brief Holds the terms the master of this file gives its workers. */
         constexpr SessionTerms K_TERMS{milliseconds(4000), milliseconds(500), 8192};
+
+        /** @brief Notes how many workers take tasks at the moment of each send. */
+        class DirectoryWatch final : public Transport
+        {
+            public:
+                /** @brief Builds a transport that reads a directory, which outlives it. */
+                explicit DirectoryWatch(const WorkerDirectory& directory) noexcept
+                    : directory_(directory)
+                {
+
+                }
+
+                TransportResult start(TransportEvents&) override
+                {
+                    return {};
+                }
+
+                void stop() noexcept override
+                {
+
+                }
+
+                SendStatus send(PeerID, MessageType, span<const std::byte>) override
+                {
+                    alive_at_send.push_back(directory_.alive_count());
+                    return SendStatus::Queued;
+                }
+
+                SendStatus send_stream(PeerID, std::unique_ptr<FrameSource>) override
+                {
+                    return SendStatus::UnknownPeer;
+                }
+
+                void close_peer(PeerID) noexcept override
+                {
+
+                }
+
+                TransportStatistics statistics() const noexcept override
+                {
+                    return {};
+                }
+
+                std::vector<std::size_t> alive_at_send; /**< One count per frame. */
+
+            private:
+                /// @brief The directory whose workers are counted.
+                const WorkerDirectory& directory_;
+        };
     } // namespace
 
     /** @brief Registers a peer that is connected and says who it is. */
@@ -129,6 +182,27 @@ namespace OffloadTests
         EXPECT_EQ(welcome.liveness_timeout_ms, 4000u);
         EXPECT_EQ(welcome.ping_interval_ms, 500u);
         EXPECT_EQ(welcome.chunk_bytes, 8192u);
+    }
+
+    /**
+     * @brief Tests that a worker takes tasks only once its WELCOME was sent.
+     *
+     * A worker ignores a task that overtakes its WELCOME, and the master waited five seconds for it.
+     */
+    TEST_F(Small_WorkerAdmission, Regression_AWorkerTakesNoTaskBeforeItsWelcome)
+    {
+        DirectoryWatch transport(directory_);
+        WorkerAdmission admission(directory_, transport, returned_, *clock_,
+                                  []
+                                  {
+                                      return K_TERMS;
+                                  },
+                                  K_SESSION);
+
+        admission.admit(stranger_, registration());
+
+        EXPECT_EQ(transport.alive_at_send, std::vector<std::size_t>{1u});
+        EXPECT_EQ(directory_.alive_count(), 2u);
     }
 
     /** @brief Tests that a node that waited for a worker is offered when one registers. */

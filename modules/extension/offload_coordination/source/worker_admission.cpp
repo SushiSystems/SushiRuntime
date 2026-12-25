@@ -103,7 +103,9 @@ namespace SushiRuntime
             if (!directory_.register_worker(peer, std::move(registration), steady_time(clock_)))
                 return;
 
+            // A worker drops a task that reaches it before its WELCOME, so it takes tasks after it.
             send_welcome(peer);
+            directory_.open_worker(peer);
             log_registered(peer, kernel_count);
             returned_.offer_held();
         }

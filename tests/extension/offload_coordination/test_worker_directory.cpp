@@ -177,14 +177,16 @@ namespace WorkerDirectoryTests
                                         now);
                 }
 
-                /** @brief Connects a peer and registers it with these kernels and slots. */
+                /** @brief Connects a peer, registers it with these kernels and slots and opens it. */
                 bool register_worker(PeerID peer, std::vector<OperationID> operations,
                                      std::uint32_t max_jobs,
                                      std::chrono::steady_clock::time_point now)
                 {
                     connect(peer, now);
-                    return directory_.register_worker(
+                    const bool registered = directory_.register_worker(
                         peer, registration_with(std::move(operations), max_jobs), now);
+                    directory_.open_worker(peer);
+                    return registered;
                 }
 
                 /** @brief Registers K_FIRST with both operations, K_SECOND with the common one. */
@@ -268,6 +270,31 @@ namespace WorkerDirectoryTests
 
         EXPECT_EQ(directory_.alive_count(), 0u);
         EXPECT_FALSE(directory_.supports(K_COMMON_OPERATION));
+    }
+
+    /** @brief Tests that a registered worker is offered and counted once it is opened. */
+    TEST_F(Small_WorkerDirectory, ARegisteredWorkerTakesTasksOnceItIsOpened)
+    {
+        connect(K_FIRST, at(milliseconds(0)));
+        ASSERT_TRUE(directory_.register_worker(K_FIRST, registration_with({K_COMMON_OPERATION}, 4),
+                                               at(milliseconds(0))));
+        EXPECT_EQ(directory_.alive_count(), 0u);
+        EXPECT_FALSE(directory_.supports(K_COMMON_OPERATION));
+
+        directory_.open_worker(K_FIRST);
+
+        EXPECT_EQ(directory_.alive_count(), 1u);
+        EXPECT_TRUE(directory_.supports(K_COMMON_OPERATION));
+    }
+
+    /** @brief Tests that a peer that has not registered cannot be opened. */
+    TEST_F(Small_WorkerDirectory, AConnectedPeerIsNotOpened)
+    {
+        connect(K_FIRST, at(milliseconds(0)));
+
+        directory_.open_worker(K_FIRST);
+
+        EXPECT_EQ(directory_.alive_count(), 0u);
     }
 
     /** @brief Tests that a worker registers once and keeps what it registered with. */
@@ -614,6 +641,7 @@ namespace WorkerDirectoryTests
             DeviceFacts{DeviceKind::GPU, "Test GPU", 4096, DeviceKey{}}};
         ASSERT_TRUE(
             directory_.register_worker(K_FIRST, std::move(registration), at(milliseconds(0))));
+        directory_.open_worker(K_FIRST);
 
         const std::vector<WorkerSnapshot> workers = snapshot(at(milliseconds(1)));
 
@@ -638,6 +666,7 @@ namespace WorkerDirectoryTests
         registration.profiles[1].base_throughput = 3.0;
         ASSERT_TRUE(
             directory_.register_worker(K_FIRST, std::move(registration), at(milliseconds(0))));
+        directory_.open_worker(K_FIRST);
         directory_.note_pong(K_FIRST, 250, 4096);
 
         const std::vector<WorkerDeviceEntry> listed = devices();
@@ -659,6 +688,7 @@ namespace WorkerDirectoryTests
         registration.facts.devices.resize(1);
         ASSERT_TRUE(
             directory_.register_worker(K_FIRST, std::move(registration), at(milliseconds(0))));
+        directory_.open_worker(K_FIRST);
         ASSERT_EQ(devices().size(), 1u);
 
         directory_.refuse_parts(K_FIRST);

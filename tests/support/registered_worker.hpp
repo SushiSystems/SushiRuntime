@@ -42,7 +42,7 @@
 
 namespace TestSupport
 {
-    /** @brief Connects a peer from the endpoint "test:<id>" and registers it as a worker. */
+    /** @brief Connects a peer from the endpoint "test:<id>" and makes it a worker that takes tasks. */
     inline void register_worker(SushiRuntime::Distributed::WorkerDirectory& directory,
                                 SushiRuntime::Distributed::PeerID peer,
                                 SushiRuntime::Distributed::Wire::WorkerRegistration registration,
@@ -50,5 +50,6 @@ namespace TestSupport
     {
         directory.add_peer(peer, "test:" + std::to_string(peer.value), now);
         ASSERT_TRUE(directory.register_worker(peer, std::move(registration), now));
+        directory.open_worker(peer);
     }
 } // namespace TestSupport

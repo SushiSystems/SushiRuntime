@@ -131,16 +131,23 @@ namespace SushiRuntime
                               std::chrono::steady_clock::time_point now);
 
                 /**
-                 * @brief Registers a connected peer as a worker.
-                 *
-                 * The worker is alive from here, its kernels count toward supports() and
-                 * wait_for_workers() wakes.
+                 * @brief Registers a connected peer as a worker that takes no task yet.
                  * @return False when the peer is not connected, is registered already or the
                  *         directory is closed; nothing changed then.
                  */
                 [[nodiscard]] bool
                 register_worker(PeerID peer, Wire::WorkerRegistration registration,
                                 std::chrono::steady_clock::time_point now);
+
+                /**
+                 * @brief Lets a registered worker take tasks.
+                 *
+                 * The worker is alive from here, its kernels count toward supports() and
+                 * wait_for_workers() wakes. A closed directory and a peer that is no worker
+                 * change nothing.
+                 * @pre Called once per worker, after its WELCOME was sent.
+                 */
+                void open_worker(PeerID worker);
 
                 /**
                  * @brief Forgets a peer; a worker stops counting as alive and its kernels stop

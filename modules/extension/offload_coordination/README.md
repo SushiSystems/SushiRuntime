@@ -54,7 +54,8 @@ own mutex and calls no other brick while it holds it; the one exception is
 
 The directory keeps one session per peer, which has proved the secret already. `add_peer()` opens it,
 `register_worker()` turns the peer into a worker with the `Wire::WorkerRegistration` of its `REGISTER`,
-and `remove_peer()` erases it. `standing()` answers `Unknown`, `Connected` or `Registered`, and
+`open_worker()` lets it take tasks, and `remove_peer()` erases it. Between the two the worker is not
+alive, so no chooser sees it and `wait_for_workers()` does not count it. `standing()` answers `Unknown`, `Connected` or `Registered`, and
 `take_unregistered()` lists each peer once that stayed `Connected` past a limit.
 
 ### Facts per worker
@@ -77,7 +78,9 @@ or part has ended or did not leave.
 
 `WorkerAdmission` takes a peer the transport has reported to a registered worker. `expect()` opens its
 session. `admit()` takes its `REGISTER`: it registers the worker, sends `WELCOME` with the session's
-terms and offers the held nodes to it. A `REGISTER` of a worker that is registered already means its
+terms, lets the worker take tasks and offers the held nodes to it. The order matters: a worker ignores a
+`TASK_DISPATCH` that reaches it before its `WELCOME`, and the master would take that task back only after
+the liveness timeout. A `REGISTER` of a worker that is registered already means its
 `WELCOME` was lost, so the same `WELCOME` goes out again and nothing else changes. A peer the directory
 has forgotten meanwhile registers nobody.
 
