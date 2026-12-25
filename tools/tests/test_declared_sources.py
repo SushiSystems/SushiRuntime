@@ -32,7 +32,7 @@ class ParseDeclarationsTest(unittest.TestCase):
         declaration, = _read(
             "set(device old.cpp)\n"
             "set(device\n    first.cpp\n    second.cpp)\n"
-            "sushiruntime_apply_sycl(program SOURCES host.cpp ${device} DEVICE_SOURCES ${device})\n"
+            "sushi_sycl_target(program SOURCES host.cpp ${device} DEVICE_SOURCES ${device})\n"
             "set(device late.cpp)\n")
         self.assertEqual([entry.path.name for entry in declaration.sources],
                          ["host.cpp", "first.cpp", "second.cpp"])
@@ -53,8 +53,8 @@ class ParseDeclarationsTest(unittest.TestCase):
     def test_leaves_out_what_the_file_does_not_set(self) -> None:
         """Skips a variable of another file, and a call that a comment holds."""
         declaration, = _read(
-            "# sushiruntime_apply_sycl(old SOURCES old.cpp)\n"
-            "sushiruntime_apply_sycl(program SOURCES ${ELSEWHERE} ${ELSEWHERE}/unit.cpp own.cpp)\n")
+            "# sushi_sycl_target(old SOURCES old.cpp)\n"
+            "sushi_sycl_target(program SOURCES ${ELSEWHERE} ${ELSEWHERE}/unit.cpp own.cpp)\n")
         self.assertEqual([entry.path.name for entry in declaration.sources], ["own.cpp"])
 
 

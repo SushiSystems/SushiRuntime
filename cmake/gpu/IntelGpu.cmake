@@ -5,17 +5,17 @@
 
 # gpu/IntelGpu.cmake — Intel GPU SYCL backend strategy.
 #
-# Owns all knowledge of how to target Intel GPUs. spir64 and AdaptiveCpp's generic (both seeded
-# by GpuBackend) are the portable JIT paths that run on Intel GPUs out of the box, so
-# the default Intel backend adds nothing extra. When SR_INTEL_GPU_DEVICE is set,
-# it switches to ahead-of-time compilation via the spir64_gen triple for that
-# specific device (e.g. pvc, dg2, acm-g10), which removes the first-run JIT cost.
+# Owns all knowledge of how to target Intel GPUs. The default compiles for spir64, which an Intel
+# GPU takes at run time. When SR_INTEL_GPU_DEVICE is set, it switches to ahead-of-time compilation
+# via the spir64_gen triple for that specific device (e.g. pvc, dg2, acm-g10), which removes the
+# first-run JIT cost.
 
 if(SR_INTEL_GPU_DEVICE STREQUAL "")
     message(STATUS "GPU backend: Intel GPU, compiled for at run time.")
+    sushiruntime_gpu_add_device("spir64")
 else()
     message(STATUS "GPU backend: Intel GPU AOT (spir64_gen -device ${SR_INTEL_GPU_DEVICE})")
-    sushiruntime_gpu_add_clang_triple("spir64_gen")
-    sushiruntime_gpu_add_clang_option(
+    sushiruntime_gpu_add_device("spir64_gen")
+    sushiruntime_gpu_add_driver_option(
         -Xsycl-target-backend=spir64_gen "-device ${SR_INTEL_GPU_DEVICE}")
 endif()

@@ -13,7 +13,6 @@ import pytest
 from sushicore.errors import ProjectRootNotFoundError
 
 from sushiruntime import config
-from sushiruntime.config import Config
 
 
 @pytest.mark.medium
@@ -79,29 +78,3 @@ def test_config_dir_defaults_to_cli_when_absent(tmp_path):
     """With no config.toml present, config_dir() still defaults to <root>/cli."""
     (tmp_path / "sushi-module.toml").write_text("[module]\n")
     assert config.config_dir(tmp_path) == tmp_path / "cli"
-
-
-@pytest.mark.medium
-def test_toolchain_fallback_on_unknown():
-    """A stale or mistyped toolchain resolves to the intel-llvm default."""
-    assert config.load_config(lambda cls: cls(toolchain="bogus")).toolchain == "intel-llvm"
-
-
-@pytest.mark.medium
-def test_llvm_root_is_found_under_the_provision_root(tmp_path, monkeypatch):
-    """Assert a bundle under ~/.sushisystems is the resolved llvm root."""
-    monkeypatch.setenv("SUSHISYSTEMS_HOME", str(tmp_path))
-    monkeypatch.delenv("SUSHISTACK_HOME", raising=False)
-    monkeypatch.delenv("SUSHISTACK_DEPS_DIR", raising=False)
-    monkeypatch.chdir(tmp_path)
-    cfg = Config(platform="linux")
-    exe = tmp_path / "toolchains" / "llvm-sycl" / "bin" / "clang++"
-    exe.parent.mkdir(parents=True)
-    exe.write_text("")
-    assert cfg.resolved_llvm_root() == str(tmp_path / "toolchains" / "llvm-sycl")
-
-
-@pytest.mark.small
-def test_a_pinned_llvm_root_wins():
-    """An explicit llvm_root is returned without probing."""
-    assert Config(platform="linux", llvm_root="/opt/llvm").resolved_llvm_root() == "/opt/llvm"

@@ -25,8 +25,8 @@ set(SUSHIRUNTIME_REDIST_COMPONENT "sushiruntime_redist"
 # Libraries the target graph cannot see. $<TARGET_RUNTIME_DLLS> resolves imported targets that
 # name a runtime artifact, which covers neither hwloc, which arrives as PkgConfig::HWLOC, a
 # pkg-config-derived target with link flags and a search path but no IMPORTED_LOCATION, nor the
-# SYCL runtime and what it opens by name. Those the toolchain names, in SR_SYCL_RUNTIME_PATTERNS
-# and SR_SYCL_OPTIONAL_LIBRARIES (cmake/sycl/).
+# SYCL runtime and what it opens by name. Those the toolchain names, through sushicore's
+# sushi_sycl_runtime_files().
 #
 # The libraries an installed consumer cannot start without, beside the SYCL runtime. A plain
 # variable, so that a change reaches a build tree that was configured before it.
@@ -36,10 +36,9 @@ set(SUSHIRUNTIME_REQUIRED_RUNTIME_LIBRARIES
 # Where to look for them: in the SYCL runtime's folder and in the vcpkg tree. Both
 # are derived rather than configured, so a machine that can build the runtime can
 # also stage it without a second set of paths to keep in sync.
-function(sushiruntime_runtime_library_search_directories out_var)
+function(sushiruntime_runtime_library_search_directories out_var sycl_directory)
     set(directories "")
 
-    sushiruntime_sycl_toolchain_runtime_folder(sycl_directory)
     if(sycl_directory)
         list(APPEND directories "${sycl_directory}")
     endif()
@@ -89,10 +88,11 @@ function(sushiruntime_install_runtime_dependencies)
         return()
     endif()
 
-    sushiruntime_runtime_library_search_directories(search_directories)
+    sushi_sycl_runtime_files(sycl_patterns sycl_optional_libraries sycl_directory)
+    sushiruntime_runtime_library_search_directories(search_directories "${sycl_directory}")
 
     foreach(library IN LISTS SUSHIRUNTIME_REQUIRED_RUNTIME_LIBRARIES
-                              SR_SYCL_OPTIONAL_LIBRARIES)
+                              sycl_optional_libraries)
         set(found "found-NOTFOUND")
         find_file(found
             NAMES "${library}.dll"
@@ -114,7 +114,7 @@ function(sushiruntime_install_runtime_dependencies)
 
     set(matched_patterns "")
     foreach(directory IN LISTS search_directories)
-        foreach(pattern IN LISTS SR_SYCL_RUNTIME_PATTERNS)
+        foreach(pattern IN LISTS sycl_patterns)
             file(GLOB matches "${directory}/${pattern}")
             foreach(match IN LISTS matches)
                 list(APPEND matched_patterns "${match}")
@@ -131,7 +131,7 @@ function(sushiruntime_install_runtime_dependencies)
     else()
         message(WARNING
             "sushiruntime: no SYCL runtime library matched "
-            "[${SR_SYCL_RUNTIME_PATTERNS}] in [${search_directories}]. "
+            "[${sycl_patterns}] in [${search_directories}]. "
             "The installed package will not run on a machine that lacks it.")
     endif()
 endfunction()

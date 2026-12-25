@@ -25,9 +25,9 @@ explain most of that cost.
    `default-release` runs 102 test device compiles (44.4 CPU-min) and 31 device links (295 s,
    `sushiruntime.dll` = 128.3 s).
 3. **Serial SYCL device linking and unconditional executable device links.**
-   `cmake/SushiRuntimeSyclTarget.cmake` sets no `-fsycl-max-parallel-link-jobs` flag, so clang
-   compiles every split device module serially (1 job per link). In addition,
-   `sushiruntime_apply_sycl()` attaches `${device_link}` to every `EXECUTABLE` regardless of whether
+   The SYCL target file sets no `-fsycl-max-parallel-link-jobs` flag, so clang
+   compiles every split device module serially (1 job per link). In addition, it
+   attaches `${device_link}` to every `EXECUTABLE` regardless of whether
    it contains any `DEVICE_SOURCES`.
 4. **Multi-vendor GPU auto-detection can emit an unwanted integrated-GPU backend.**
    `cmake/gpu/DetectGpu.cmake` targets every vendor whose toolkit and hardware probe answer. On a
@@ -36,7 +36,7 @@ explain most of that cost.
    and `nvidia_gpu_sm_86`.
 5. **Duplicated CMake policy, stale launcher path, zero PCH and zero unity test batching.**
    `CMakeLists.txt` requires CMake 3.20 and duplicates `cmake/SushiRuntimeVcpkg.cmake`,
-   `cmake/BuildPolicy.cmake` and `cmake/SushiRuntimeSyclTarget.cmake` instead of
+   `cmake/BuildPolicy.cmake` and the SYCL target file instead of
    `include(SushiBuild)`. `build/default-debug/CMakeCache.txt` points `build_gate.py` at an
    installed `site-packages` copy rather than the workspace `sushicore`, and all 997 host compiles
    (395 test host units in Debug, 582 in Release) run without PCH, unity batching or `ccache`.
@@ -87,7 +87,7 @@ repeated test kernels alongside shared PCH and host test unity batching.
   `IntelGpu.cmake`) already follow Strategy. Adding a device-class filter (discrete compute GPU vs.
   integrated display adapter) in `DetectGpu.cmake` when `SR_GPU_BACKEND=auto` prevents an
   incidental integrated adapter from adding a third compiler pass without altering any vendor file.
-- **Interface Segregation (`sushiruntime_apply_sycl`).** Distinguish host-header consumers
+- **Interface Segregation (`sushi_sycl_target`).** Distinguish host-header consumers
   (including `<sycl/sycl.hpp>` to hold queues or buffers passed into `sushiruntime.dll`) from
   device-compiling targets (`DEVICE_SOURCES`). Host-only tests and examples stop paying SYCL device
   link passes.
@@ -99,13 +99,12 @@ repeated test kernels alongside shared PCH and host test unity batching.
   `-gline-tables-only`, sanitizers, shared PCH and unity test helpers. Keep `cmake/Sycl.cmake` and
   `cmake/gpu/` as SushiRuntime's unique responsibility (selecting the SYCL toolchain and publishing
   `SushiRuntime::gpu_offload` for the rest of the stack).
-- **One file per SYCL toolchain (`cmake/sycl/`).** What a toolchain needs before `project()`, how it
-  spells the devices, which units take its device pass, the libraries it runs with and the tests that
-  fail on it alone are answers of its own file, and `sycl/Toolchains.cmake` lists the files and the
-  questions. The shared files ask and compare no name, so a fifth toolchain is two files and one
-  line. `sycl/package/<File>.cmake` provides `IntelSYCL::SYCL_CXX` and `add_sycl_to_target()` to this
-  tree and is installed for a consumer, so both take the same path. The GPU vendors of
-  `gpu/DetectGpu.cmake` are declared the same way.
+- **No toolchain names in this repository.** What a toolchain needs before `project()`, how it spells
+  the devices, which units take its device pass and the libraries it runs with are answers of its file
+  in sushicore. `cmake/gpu/` states the devices, and `cmake/SushiRuntimeQuarantinedTests.cmake` the
+  tests that fail on one toolchain. The installed package carries sushicore's file of the toolchain it
+  was built with, so a consumer without sushicore gets `IntelSYCL::SYCL_CXX` and `add_sycl_to_target()`
+  the way this tree does.
 
 ### Alternatives set aside
 
@@ -114,15 +113,14 @@ repeated test kernels alongside shared PCH and host test unity batching.
   `SR_HEADER_CHECKS OFF` (matching SushiBLAS's `SB_HEADER_CHECKS`) preserves the check for CI and
   explicit verification runs.
 
-### The toolchains move to sushicore (phase 6)
+### The toolchains are sushicore's (phase 6)
 
-`cmake/Sycl.cmake` stayed here because SushiRuntime alone chose the toolchain. The owner asked for
-the choice in SushiBLAS, SushiAI and SushiEngine too, and sushicore's
-[SYCL_TOOLCHAINS](https://github.com/SushiSystems/SushiCore/blob/main/docs/design/SYCL_TOOLCHAINS/README.md) designs it: one Python class and one CMake file per
-toolchain, both in sushicore, and one choice that goes down with the build. The four files of
-`cmake/sycl/` and `cli/sushiruntime/toolchains/` are where they start. The tests set aside per
-toolchain, the detection of the GPUs and the package files a consumer without sushicore reads stay
-here. `sr toolchain` and `SR_SYCL_TOOLCHAIN` keep their meaning.
+SushiBLAS, SushiAI and SushiEngine choose a toolchain as SushiRuntime does, so the classes and the CMake
+files are in sushicore, as its
+[SYCL_TOOLCHAINS](https://github.com/SushiSystems/SushiCore/blob/main/docs/design/SYCL_TOOLCHAINS/README.md) says, and one choice goes down with the build. The tests set aside per toolchain, the
+detection of the GPUs and the package files a consumer reads stay here. `cmake/Sycl.cmake` finds the
+toolchain's package after `cmake/gpu/` has stated the devices: AdaptiveCpp reads them when it is found,
+and in the other order the first configure of a tree compiled for the CPU alone.
 
 ## Phases
 
@@ -133,7 +131,7 @@ here. `sr toolchain` and `SR_SYCL_TOOLCHAIN` keep their meaning.
 | 3 | Apply bounded SYCL parallel link jobs and drop device links from host-only executables | building |
 | 4 | Refine DetectGpu auto-detection so development builds skip unused integrated GPUs | building |
 | 5 | Consolidate shared test kernels out of 83 test device units and enable shared PCH and host test unity batching | building |
-| 6 | Take the toolchain classes and their CMake files from sushicore. Done when: cli/sushiruntime/toolchains/ is gone, cmake/sycl/ holds the tests set aside and the package files alone, and the toolchain tests pass unchanged | planned |
+| 6 | Take the toolchain classes and their CMake files from sushicore. Done when: cli/sushiruntime/toolchains/ and cmake/sycl/ are gone, and the medium tests pass on SushiSYCL | verified |
 
 ## Open questions
 

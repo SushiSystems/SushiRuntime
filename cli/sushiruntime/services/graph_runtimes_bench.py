@@ -177,7 +177,7 @@ class GraphRuntimesBench:
         for name, found in (("Kokkos", toolchain.kokkos), ("Taskflow", toolchain.taskflow)):
             ws.console.info(f"{name}: {found if found else 'not found, skipped'}")
         tree = tree_dir(ws.root, K_CONTENDER_TREE, self._cmake_build_type)
-        environment = load_build_env(cfg, tree)
+        environment = load_build_env(cfg, ws.root, tree)
         source = ws.root / K_GRAPH_RUNTIMES / "contenders"
         if ws.driver.needs_configure(tree, "Ninja", root=source):
             arguments = contender_configure_arguments(ws.driver.cmake(cfg), cfg, source, tree,

@@ -68,6 +68,8 @@ depends_on = ["sushilog", "sushiprofiler"]
 # The CLI sushicore runs to build and package this library for a consumer: `sr build --lean`,
 # then `sr package --no-archive`.
 cli = "sr"
+# The variables `sr build` reads and compiles for, so a package of one GPU is not reused for another.
+build_environment = ["SR_AMD_ARCH"]
 
 # SushiLog, the one logger of the process. sushicore builds its package, or reuses a built one,
 # at this tag and the CLI hands the package to CMake as SushiLog_DIR.

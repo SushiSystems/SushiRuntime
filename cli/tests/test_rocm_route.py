@@ -10,8 +10,9 @@ See cli/README.md.
 from pathlib import Path
 
 import pytest
+from sushicore import deps_fragment
 
-from sushiruntime.rocm_route import RocmRoute, tree_offloads_to_rocm
+from sushiruntime.rocm_route import K_ARCH_ENV, RocmRoute, tree_offloads_to_rocm
 
 pytestmark = pytest.mark.small
 
@@ -65,6 +66,13 @@ def test_the_route_reaches_cmake_with_the_stated_isa(tmp_path):
         f"-DSR_ROCM_PATH={(tmp_path / 'rocm' / '10.1.0').as_posix()}",
         f"-DSR_ROCM_DEVICE_LIBS={route.device_libraries.as_posix()}"]
     assert "-DSR_AMD_ARCH=gfx1036" in route.configure_arguments({"SR_AMD_ARCH": "gfx1036"})
+
+
+def test_the_variable_that_states_the_isa_is_in_the_package_key():
+    """The fragment names it, so a package built for one GPU is not reused with another ISA."""
+    fragment = deps_fragment.read(Path(__file__).resolve().parents[1] / "sushistack.deps.toml")
+
+    assert K_ARCH_ENV in fragment.build_environment
 
 
 def test_the_force_load_list_is_quoted_and_leaves_out_an_absent_adapter(tmp_path):

@@ -15,23 +15,25 @@ from typing import Callable, NamedTuple, Optional, Sequence
 
 import typer
 from sushicore import entry
-from sushicore.clean_command import register_clean_command
+from sushicore.clean_command import ToolchainTrees, register_clean_command
 from sushicore.command_surface import register_records_commands
+from sushicore.command_surface.toolchain_command import register_toolchain_command
 from sushicore.diag_commands import register_diagnostic_commands
 from sushicore.docs_bundle import ApiSource, register_docs_commands
 from sushicore.provision.commands import ModuleProvision, register_provision_commands
+from sushicore.provision.toolchains.registry import DEFAULT_REGISTRY
 from sushicore.root_options import register_root_options
 from sushicore.testing import filter_option
+from sushicore.toolchain_chooser import ToolchainChooser
 from sushicore.typer_help import help_group
 
 from . import console
 from .aliases import ALIASES
-from .config import PROFILE, TOOLCHAINS, find_project_root, load_config
+from .config import PROFILE, config_dir, find_project_root, load_config
 from .services import diag as diag_svc
 from .services import docker as docker_svc
 from .services import packaging as packaging_svc
 from .services import project as project_svc
-from .services import select as select_svc
 from .services.project import (
     K_BENCH_TYPE, K_DEFAULT_TREE, K_DEFAULT_TYPE, K_TREE_VARIANTS, BuildType,
     Label, build_tree)
@@ -92,21 +94,11 @@ docker_alias_app = _group("The old spelling of `sr container`.")
 app.add_typer(docker_alias_app, name="docker", hidden=True)
 
 
-@app.command(
-    "toolchain",
-    rich_help_panel=K_TOOLCHAIN,
-    epilog="sr toolchain  # List the choices and show the active one\n"
-           "sr toolchain adaptivecpp  # Persist a toolchain to config.local.toml",
-)
-def toolchain(
-    name: Optional[str] = typer.Argument(
-        None, help=f"SYCL toolchain: {' | '.join(TOOLCHAINS)}. "
-                   "Omit to list choices and show the active one."),
-):
-    """Choose the SYCL toolchain used for builds (persisted to config.local.toml)."""
-    if name is None:
-        raise typer.Exit(select_svc.show())
-    raise typer.Exit(select_svc.select(name))
+register_toolchain_command(
+    app,
+    ToolchainChooser(program=PROFILE.program, console=console, load_config=load_config,
+                     find_root=find_project_root, config_dir=config_dir),
+    program=PROFILE.program, names=DEFAULT_REGISTRY.names(), panel=K_TOOLCHAIN)
 
 
 @app.command(
@@ -322,7 +314,8 @@ register_clean_command(
     names={None: K_DEFAULT_TREE}, variants=K_TREE_VARIANTS,
     build_types=[BuildType.debug.value, BuildType.release.value, BuildType.relwithdebinfo.value],
     type_trees={build_type.value: build_tree(Path(), build_type).name
-                for build_type in (BuildType.asan, BuildType.tsan)})
+                for build_type in (BuildType.asan, BuildType.tsan)},
+    toolchains=ToolchainTrees(DEFAULT_REGISTRY.names(), lambda target: target.cfg.toolchain))
 
 
 def _api_source(root: Path | None = None) -> ApiSource:

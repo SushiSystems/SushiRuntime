@@ -6,7 +6,7 @@
 cmake_minimum_required(VERSION 3.29)
 
 # Each example is one self-contained binary linked against the library, with the
-# SYCL policy of cmake/SushiRuntimeSyclTarget.cmake applied. The standalone
+# SYCL policy of sushicore's sushi_sycl_target() applied. The standalone
 # tutorials always build; the distributed demo only when the master-worker layer
 # is enabled (it links the distributed entry points). Target names follow the
 # file names: quickstart.cpp -> sr_quickstart,
@@ -38,10 +38,9 @@ function(sushiruntime_add_example name)
         CXX_STANDARD 17
         CXX_STANDARD_REQUIRED ON)
     if(device_sources)
-        sushiruntime_apply_sycl(${name}
-            SOURCES ${device_sources} ${host_sources} DEVICE_SOURCES ${device_sources})
+        sushi_sycl_target(${name} DEVICE_SOURCES ${device_sources})
     else()
-        sushiruntime_apply_sycl(${name} SOURCES ${host_sources} HOST_HEADERS)
+        sushi_sycl_target(${name} HOST_HEADERS)
     endif()
     if(WIN32)
         # A dependency, so the staging runs before this target links and its

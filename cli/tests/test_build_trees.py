@@ -14,6 +14,7 @@ import pytest
 from typer.testing import CliRunner
 
 from sushiruntime import cli
+from sushiruntime.config import Config
 from sushiruntime.services import project
 from sushiruntime.services.project import BuildType
 
@@ -133,6 +134,50 @@ def test_a_configure_keeps_the_files_of_the_tree_it_configures_again(rig):
     assert project.build(BuildType.debug, surroundings=built.surroundings) == 0
 
     assert (tree / "object.o").is_file()
+
+
+def _sushisycl(rig, folder: Path):
+    """Returns surroundings whose settings choose the SushiSYCL installed in *folder*."""
+    package = folder / "lib" / "cmake" / "SushiSYCL"
+    package.mkdir(parents=True)
+    (package / "SushiSYCLConfig.cmake").write_text("", encoding="utf-8")
+    return rig(cfg=Config(platform="linux", generator="Ninja", cxx="clang++",
+                          toolchain="sushisycl", sushisycl_root=str(folder)))
+
+
+def test_the_chosen_toolchain_reaches_cmake_in_a_tree_of_its_own(rig, tmp_path):
+    """The configure names the toolchain and the package only it needs."""
+    built = _sushisycl(rig, tmp_path / "package")
+
+    assert project.build(BuildType.debug, surroundings=built.surroundings) == 0
+
+    configure = built.shown[0]
+    assert str(built.root / "build" / "sushisycl-debug") in configure
+    assert "-DSUSHI_SYCL_TOOLCHAIN=sushisycl" in configure
+    assert f"-DSushiSYCL_DIR={(tmp_path / 'package').as_posix()}/lib/cmake/SushiSYCL" in configure
+
+
+def test_a_named_tree_of_another_toolchain_is_refused(rig, tmp_path):
+    """Every object changes with the toolchain, so --build-dir does not reconfigure such a tree."""
+    built = _sushisycl(rig, tmp_path / "package")
+    tree = _configured_tree(built, "x")
+    (tree / "CMakeCache.txt").write_text("SUSHI_SYCL_TOOLCHAIN:STRING=intel-llvm\n",
+                                         encoding="utf-8")
+
+    assert project.build(BuildType.debug, build_dir="build/x", surroundings=built.surroundings) == 1
+
+    assert built.runner.commands == []
+    assert "built with the intel-llvm toolchain" in built.console.texts("error")[0]
+
+
+def test_clean_without_a_filter_names_the_trees_of_every_toolchain(rig):
+    """A tree of the toolchain used last week is as large as the one of today."""
+    built = rig()
+    trees = [_configured_tree(built, name) for name in ("default-debug", "sushisycl-debug")]
+
+    assert _clean(built, "--yes").exit_code == 0
+
+    assert not any(tree.exists() for tree in trees)
 
 
 def test_a_stopped_gate_refuses_the_build(rig):
@@ -286,7 +331,7 @@ def test_a_default_tree_configured_as_distributed_is_refused_and_kept(rig):
     assert project.build(BuildType.release, surroundings=built.surroundings) == 1
 
     assert built.runner.commands == []
-    assert "`sr clean --type release --yes`" in built.console.texts("error")[0]
+    assert "`sr clean --type release --toolchain intel-llvm --yes`" in built.console.texts("error")[0]
     assert tree.is_dir()
 
 

@@ -30,6 +30,17 @@ def test_each_build_type_has_its_own_tree(build_type, folder):
     assert project.build_tree(K_ROOT, build_type) == K_ROOT / "build" / folder
 
 
+@pytest.mark.parametrize("build_type, distributed, folder", [
+    (BuildType.debug, False, "sushisycl-debug"),
+    (BuildType.debug, True, "sushisycl-distributed-debug"),
+    (BuildType.asan, False, "asan-sushisycl-release"),
+])
+def test_another_toolchain_has_trees_of_its_own(build_type, distributed, folder):
+    """A switch back finds the objects of the first toolchain where it left them."""
+    assert project.build_tree(K_ROOT, build_type, distributed=distributed,
+                              toolchain="sushisycl") == K_ROOT / "build" / folder
+
+
 def test_an_explicit_build_dir_overrides_the_tree_of_the_type():
     """--build-dir names the tree whatever the build type."""
     assert project.build_tree(K_ROOT, BuildType.debug, "build/pkg-x") == K_ROOT / "build" / "pkg-x"

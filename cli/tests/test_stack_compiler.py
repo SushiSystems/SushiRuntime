@@ -15,13 +15,6 @@ from sushiruntime.services import library_packages
 pytestmark = pytest.mark.small
 
 
-def test_stack_cxx_outranks_the_configured_compiler():
-    """The compiler SUSHISTACK_CXX names wins on both platforms' resolution."""
-    cfg = Config(cxx="clang++", stack_cxx="/stack/c++", platform="windows")
-    assert cfg.resolved_compilers()[1] == "/stack/c++"
-    assert cfg.resolved_windows_compiler() == "/stack/c++"
-
-
 def test_the_windows_run_dirs_lead_path():
     """On Windows the folders go on PATH."""
     cfg = Config(platform="windows")

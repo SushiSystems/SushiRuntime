@@ -9,19 +9,13 @@ See cli/README.md.
 
 from __future__ import annotations
 
-import os
-from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-# sushicore owns the generic build-tool schema and loader; this file adds the SYCL fields.
-from sushicore.config_base import write_tool_section
+# sushicore owns the settings, the toolchains and the loader; this file adds the comparison's roots.
 from sushicore.module_config import ModuleConfig
 from sushicore.profile import ModuleProfile
-from sushicore.provision import probe
 from sushicore.stack_config import StackConfig
-
-from .toolchains import K_DEFAULT_TOOLCHAIN, K_TOOLCHAINS, toolchain_named
 
 
 # PROFILE names no siblings, because SushiRuntime is the bottom of the stack; see cli/README.md.
@@ -32,18 +26,11 @@ PROFILE = ModuleProfile(
     root_marker="sushi-module.toml",
     default_target="sr_surface_tests",
     extra_env_overrides={
-        "toolchain": "SR_SYCL_TOOLCHAIN",
-        "cc": "SR_CC",
-        "oneapi_root": "SR_ONEAPI_ROOT",
-        "icx_compiler": "SR_ICX",
-        "llvm_root": "SR_LLVM_ROOT",
-        "acpp_exe": "SR_ACPP",
-        "sushisycl_root": "SR_SUSHISYCL_ROOT",
         "cuda_root": "SR_CUDA_ROOT",
         "kokkos_root": "SR_KOKKOS_ROOT",
         "taskflow_root": "SR_TASKFLOW_ROOT",
     },
-    # SushiRuntime selects the SYCL toolchain, so these variable families matter to it.
+    # The variable families the SYCL toolchains read.
     env_of_interest=("CMPLR", "ONEAPI", "SYCL", "CUDA", "INTEL"),
 )
 
@@ -74,38 +61,13 @@ config_dir = _MODULE.config_dir
 _ENV_OVERRIDES = PROFILE.env_overrides()
 
 
-# The compiler a consumer's package build hands the library CLI; it outranks the configured one.
-K_STACK_CXX_ENV = "SUSHISTACK_CXX"
-
-# TOOLCHAINS must match SR_SYCL_TOOLCHAIN in CMakeLists.txt.
-TOOLCHAINS = tuple(toolchain.name for toolchain in K_TOOLCHAINS)
-
-# Bundle directory names are listed in preference order; see cli/README.md.
-INTEL_LLVM_BUNDLE_DIRS = ("llvm-sycl", "llvm-sycl-nightly")
-
-
 @dataclass
 class Config(StackConfig):
-    """Resolved, platform-specific tool configuration for the SYCL runtime build.
+    """Resolved, platform-specific tool configuration of the SYCL runtime's build.
 
-    Inherits the host build-tool fields and the toolchain roots (``oneapi_root``,
-    ``icx_compiler``, ``llvm_root``, ``acpp_exe``) from :class:`StackConfig`
-    and adds the SYCL toolchain selection.
+    Inherits the build tools, the SYCL toolchain and its files from :class:`StackConfig`, and adds
+    where the graph runtime comparison finds its contenders.
     """
-
-    # llvm_root and acpp_exe locate the non-oneAPI SYCL compilers; see cli/README.md.
-
-    # `sr toolchain` persists this value and configure passes it as -DSR_SYCL_TOOLCHAIN.
-    toolchain: str = K_DEFAULT_TOOLCHAIN.name
-
-    # The prefix SushiSYCL is installed in; empty is found as cli/README.md says.
-    sushisycl_root: str = ""
-
-    # An empty cc or cxx is the one the toolchain names.
-    cc: str = ""
-
-    # The compiler SUSHISTACK_CXX names; empty outside a package build. It outranks `cxx`.
-    stack_cxx: str = ""
 
     # Run defaults
     target_bin: str = "sr_surface_tests"
@@ -115,82 +77,11 @@ class Config(StackConfig):
     kokkos_root: str = ""
     taskflow_root: str = ""
 
-    def resolved_compilers(self) -> tuple[str, str]:
-        """Return (cc, cxx), deriving them from the toolchain when not pinned.
 
-        An explicit cc/cxx in the config always wins; otherwise the pair is
-        the toolchain's own, so selecting a toolchain is sufficient. The compiler
-        ``SUSHISTACK_CXX`` names outranks the configured ``cxx``.
-        """
-        default_cc, default_cxx = toolchain_named(self.toolchain).compilers
-        return (self.cc or default_cc, self.stack_cxx or self.cxx or default_cxx)
-
-    def resolved_llvm_root(self) -> str:
-        """Return the intel/llvm bundle root to build with, or '' when none is present.
-
-        A pinned ``llvm_root`` wins; otherwise the first bundle holding bin/clang++
-        under the dependency roots is returned.
-        """
-        pinned = self.expand(self.llvm_root)
-        if pinned:
-            return pinned
-
-        compiler = "clang++.exe" if self.is_windows else "clang++"
-        for name in INTEL_LLVM_BUNDLE_DIRS:
-            found = probe.installed_toolchain(name, Path("bin") / compiler)
-            if found is not None:
-                return str(found.parents[1])
-        return ""
-
-    def llvm_bin(self) -> str:
-        """The intel/llvm bundle's bin directory, or '' when not configured."""
-        root = self.resolved_llvm_root()
-        return str(Path(root) / "bin") if root else ""
-
-    def resolved_windows_compiler(self) -> str:
-        """Return the C++ compiler to drive the Windows build for the toolchain.
-
-        Windows has no system SYCL compiler, so each toolchain points at its own. Falls back
-        to a bare command name when the path is not configured, so PATH resolution still has
-        a chance.
-        """
-        if self.stack_cxx:
-            return self.expand(self.stack_cxx)
-        return toolchain_named(self.toolchain).windows_compiler(self)
-
-
-def load_config(load: Callable[[type[Config]], Config] | None = None) -> Config:
+def load_config() -> Config:
     """Load and resolve the layered configuration for the current platform.
 
     Precedence (low to high): repo config.toml -> workspace-shared
-    config.local.toml (written by ``hub``) -> repo config.local.toml -> env.
-
-    Args:
-        load: Reads the layered files into a Config; the module loader when None.
+    config.local.toml (written by ``hub``) -> repo config.local.toml -> env -> the build above.
     """
-    cfg = (load or _MODULE.load)(Config)
-    cfg.stack_cxx = os.environ.get(K_STACK_CXX_ENV, "")
-    # Guard against a stale/typo'd toolchain leaking through from config or env.
-    if cfg.toolchain not in TOOLCHAINS:
-        cfg.toolchain = K_DEFAULT_TOOLCHAIN.name
-    return cfg
-
-
-def set_toolchain(toolchain: str) -> Path:
-    """Persist the selected SYCL toolchain into config.local.toml.
-
-    Writes a top-level ``[tool] toolchain = "..."`` key, preserving any existing
-    ``[tool.<platform>]`` tables written by `sr setup`. Returns the
-    path that was written.
-    """
-    if toolchain not in TOOLCHAINS:
-        raise ValueError(f"Unknown toolchain '{toolchain}'. Choose one of {', '.join(TOOLCHAINS)}.")
-
-    return write_tool_section(
-        config_dir() / "config.local.toml",
-        {"toolchain": toolchain},
-        [
-            "# Managed by the SushiRuntime CLI. `sr toolchain` writes the toolchain key;",
-            "# `sr setup` writes the [tool.<platform>] tool paths.",
-        ],
-    )
+    return _MODULE.load(Config)

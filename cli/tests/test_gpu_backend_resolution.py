@@ -33,13 +33,17 @@ def _configure(tmp_path: Path, **cache) -> subprocess.CompletedProcess:
     (source / "CMakeLists.txt").write_text(
         "cmake_minimum_required(VERSION 3.20)\n"
         "project(gpu NONE)\n"
+        # The vendor files ask it of sushicore's module, which needs a toolchain to answer.
+        "function(sushi_sycl_takes_driver_options out)\n"
+        "    set(${out} TRUE PARENT_SCOPE)\n"
+        "endfunction()\n"
         # The two settings below keep find_program off the host's search paths; see cli/README.md.
         "set(CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH FALSE)\n"
         "set(CMAKE_FIND_USE_CMAKE_SYSTEM_PATH FALSE)\n"
         f'include("{(GPU_DIR / "GpuBackend.cmake").as_posix()}")\n'
         f'include("{(GPU_DIR / "DetectGpu.cmake").as_posix()}")\n'
         'message(STATUS "RESOLVED=${SR_GPU_BACKEND_RESOLVED}")\n'
-        'message(STATUS "TRIPLES=${SR_GPU_CLANG_TRIPLES}")\n',
+        'message(STATUS "DEVICES=${SR_GPU_DEVICES}")\n',
         encoding="utf-8",
     )
 
@@ -73,8 +77,8 @@ def test_an_explicit_list_targets_every_vendor_in_it(tmp_path):
 
     assert result.returncode == 0, result.stderr
     assert _reported(result, "RESOLVED") == ["cuda", "rocm"]
-    assert _reported(result, "TRIPLES") == [
-        "spir64",
+    assert _reported(result, "DEVICES") == [
+        "cpu",
         "nvidia_gpu_sm_89",
         "amd_gpu_gfx1030",
     ]
@@ -113,7 +117,7 @@ def test_a_vendor_with_no_hardware_drops_out_and_the_others_survive(tmp_path):
 
     assert result.returncode == 0, result.stderr
     assert _reported(result, "RESOLVED") == ["cuda"]
-    assert _reported(result, "TRIPLES") == ["spir64", "nvidia_gpu_sm_89"]
+    assert _reported(result, "DEVICES") == ["cpu", "nvidia_gpu_sm_89"]
     assert "amdgcn" not in result.stdout
 
 
@@ -127,7 +131,7 @@ def test_every_vendor_declining_falls_back_to_cpu(tmp_path):
 
     assert result.returncode == 0, result.stderr
     assert _reported(result, "RESOLVED") == ["cpu"]
-    assert _reported(result, "TRIPLES") == ["spir64"]
+    assert _reported(result, "DEVICES") == ["cpu"]
 
 
 def test_a_named_vendor_with_no_hardware_fails_instead_of_declining(tmp_path):
@@ -160,7 +164,7 @@ def test_cpu_alone_still_resolves_to_cpu(tmp_path):
 
     assert result.returncode == 0, result.stderr
     assert _reported(result, "RESOLVED") == ["cpu"]
-    assert _reported(result, "TRIPLES") == ["spir64"]
+    assert _reported(result, "DEVICES") == ["cpu"]
 
 
 def test_the_legacy_switch_still_names_cuda(tmp_path):

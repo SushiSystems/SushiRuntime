@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- 2026-12-25 — cli: Fixed the package of a SushiRuntime built for one AMD GPU being reused with another `SR_AMD_ARCH`; the package key holds it now (`cli/sushistack.deps.toml`).
+- 2026-12-25 — toolchains: Moved the SYCL toolchains to sushicore, one Python class and one CMake file each; `sr toolchain` is its command now (`cli/sushiruntime/`, `cmake/Sycl.cmake`).
+- 2026-12-25 — cmake: Changed the CMake variable `SR_SYCL_TOOLCHAIN` to `SUSHI_SYCL_TOOLCHAIN`; the environment variable of the old name still chooses the toolchain of `sr` (`cmake/Sycl.cmake`).
+- 2026-12-25 — cmake: Fixed the first configure on AdaptiveCpp compiling for the CPU alone; its package was found before the GPUs were (`CMakeLists.txt`).
+- 2026-12-25 — cli: Added a build tree per toolchain, such as `build/sushisycl-debug`, and `sr clean --toolchain`; `--build-dir` with a tree of another toolchain is refused (`project.py`).
+- 2026-12-25 — cli: Refused an unknown `toolchain` in the configuration; intel-llvm was built in its place before (`config.py`).
+- 2026-12-25 — cli: Removed the C compiler setting and its variable `SR_CC`: the project compiles no C (`config.py`, `project.py`).
 - 2026-12-25 — licensing: Wrote the licence box of 144 older files as the licence tool writes it, so a run of the tool changes no file (`modules/`, `tests/`).
 - 2026-12-25 — api: Added `sycl_toolchain()`, the SYCL implementation the library was compiled with; `graph_runtimes` calls it in place of reading the toolchains' macros (`sycl_toolchain.hpp`).
 - 2026-12-25 — cmake: Took the options of a device unit from sushicore's public `sushi_sycl_device_options()`, in place of a copy that called a private function of it (`cmake/sycl/Dpcpp.cmake`).

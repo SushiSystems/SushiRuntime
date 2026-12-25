@@ -12,29 +12,21 @@ Configuration is layered, lowest precedence first: built-in defaults, `config.to
 `[tool.<platform>]` table is merged over the common `[tool]` table, so one file describes both
 Linux and Windows.
 
-The config plumbing is domain-agnostic and shared by every Sushi CLI. The generic build-tool
-schema (cmake, ninja and vcpkg paths) and the skeleton that loads the layers and writes the
-`[tool]` section live in sushicore. This repository adds only the SYCL-specific fields.
+The generic build-tool schema, the settings of the SYCL toolchains and the skeleton that loads the
+layers live in sushicore. `Config` inherits them from `StackConfig` and adds what this repository alone
+reads.
 
 `PROFILE` is how SushiRuntime describes itself to the shared machinery. Unlike the heads of
-the stack it names no siblings: it is the bottom, and the owner of the toolchain bundle the
-others borrow. It carries seven overrides of its own, for the toolchain selection no other
-module makes. SushiRuntime is the module that selects a SYCL toolchain, so it is the one that
-cares about the oneAPI, Intel and CUDA environment variables listed in `env_of_interest`.
+the stack it names no siblings: it is the bottom. sushicore derives the variable of each toolchain
+setting from the prefix, such as `SR_SYCL_TOOLCHAIN` and `SR_LLVM_ROOT`; `extra_env_overrides` names
+only the three variables of the contenders.
 
-`TOOLCHAINS` holds the names of the classes in `sushiruntime/toolchains/`, the same names
-`cmake/sycl/Toolchains.cmake` declares; a test compares the two.
-
-`INTEL_LLVM_BUNDLE_DIRS` names the directories an intel/llvm bundle may sit under, in
-preference order. `hub install` writes `llvm-sycl`, the bundle SushiEngine configures with and
-the one SushiStack builds the GPU adapters for (section 4 of `GPU_BACKEND_PROVISIONING.md` among SushiStack's design documents), so it comes first. `llvm-sycl-nightly`
-is an older manual install. A `llvm_root` written into `config.local.toml` wins over both.
-
-In `Config`, `llvm_root` is the root of the intel/llvm bundle (it holds `bin/clang++`) for the
-intel-llvm and sushisycl toolchains, and `acpp_exe` is the AdaptiveCpp compiler for the adaptivecpp
-toolchain. On Windows these are how the non-oneAPI toolchains provide a compiler;
-`sr setup` and `hub install` discover them and write them to `config.local.toml`.
-`sushisycl_root` is the prefix SushiSYCL is installed in, which a person writes.
+The setting `toolchain` chooses the SYCL compiler, and `llvm_root`, `acpp_exe`, `icx_compiler`,
+`oneapi_root` and `sushisycl_root` name its files. [sushicore's page](https://github.com/SushiSystems/SushiCore/blob/main/docs/architecture/SYCL_TOOLCHAINS.md)
+says how each is found when its setting is empty, and what a toolchain gives the environment and an
+AddressSanitizer build. No file of this CLI compares toolchain names. `sr toolchain`, `sr setup` and
+`sr doctor` are sushicore's commands. A module that builds SushiRuntime as a package hands it its own
+toolchain, which wins over these files.
 
 `cuda_root`, `kokkos_root` and `taskflow_root` serve `sr bench graph_runtimes --contenders` only:
 the CUDA toolkit whose `bin/nvcc` builds the contenders, a Kokkos install holding
@@ -42,33 +34,6 @@ the CUDA toolkit whose `bin/nvcc` builds the contenders, a Kokkos install holdin
 toolkit is `CUDA_PATH`, and the other two are `third_party/kokkos-install` and
 `third_party/taskflow` below the first SushiSystems home that holds them. `SR_CUDA_ROOT`,
 `SR_KOKKOS_ROOT` and `SR_TASKFLOW_ROOT` override them.
-
-## sushiruntime/toolchains/
-
-`SyclToolchain`, in `sycl_toolchain.py`, is what the CLI asks of a SYCL toolchain: its name and its
-line in `sr toolchain`, its default compilers, whether it is installed and what installs it, the
-folders its compiler and its libraries need on the search paths, the script a Linux build sources
-first, the AddressSanitizer flags it takes and the compilers that sanitize in its place, and the `-D`
-arguments it alone gives CMake. One class answers for each toolchain, `K_TOOLCHAINS` in `__init__.py`
-lists them, and no other file of the CLI compares toolchain names. A toolchain is added by its class
-and one entry of that list, beside its files in `cmake/sycl/`.
-
-| File | Toolchain |
-| --- | --- |
-| `intel_llvm.py` | intel-llvm, the default |
-| `adaptive_cpp.py` | adaptivecpp. acpp is C++-only, so the C slot holds a plain C compiler; the project builds CXX only, so nothing runs it |
-| `one_api.py` | oneapi. It names setvars as its script, which puts its folders on the paths, so it names no folder |
-| `sushi_sycl.py` | sushisycl, a SushiSYCL package and the clang++ of the intel/llvm bundle |
-
-SushiSYCL is a package and no compiler of its own: its driver `sushisycl++` compiles the sources that
-hold kernels, and the bundle's clang++ every other one. `sushisycl_root` (`SR_SUSHISYCL_ROOT`) names the
-prefix the package is installed in; empty, it is `toolchains/sushisycl` below the first dependency root
-that holds one. CMake gets it as `SushiSYCL_DIR`, which is part of the configure stamp, and its `bin`
-folder goes on `PATH`, where the library loads its backends from. `sr setup` installs no SushiSYCL, so
-the advice for a missing one names the setting.
-
-`llvm_bundle.py` finds the clang++ of the intel/llvm bundle for the two toolchains that use it, and the
-folder of its sanitizer DLLs.
 
 ## sushiruntime/console.py
 
@@ -85,38 +50,13 @@ project layout.
 
 ## sushiruntime/env.py
 
-A parent process cannot `source setvars.sh` or `call vcvars64.bat` and inherit the result. The
-CLI runs those scripts in a child shell, dumps the resulting environment, and reuses that
-dictionary for every cmake and ctest subprocess it spawns. Sourcing oneAPI's setvars is slow,
-so the snapshot is cached on disk, keyed by the configuration that produced it. An unchanged
-config skips the shell.
+sushicore's `StackBuildEnv` gives the environment every cmake, ctest and program of this CLI runs
+under: the toolchain's script or `vcvars64.bat`, read once per tree and cached there, and the folders
+of the toolchain and of the vcpkg ports. This module adds what SushiRuntime alone needs.
 
-The cache key includes the toolchain, because the toolchain names the script that is
-sourced: switching between intel-llvm and oneapi has to rebuild the snapshot. The folders of the
-other toolchains are added to `PATH` after the snapshot is read, on every run. The key holds the resolved `llvm_root`, not the raw
-setting. When the setting is empty the bundle is probed for, and swapping which bundle is
-present has to invalidate the snapshot just as pinning a different one would.
-
-On Windows every intel-llvm and sushisycl environment gets compiler-rt's `lib/clang/*/lib/windows` directory
-on `PATH`. compiler-rt ships AddressSanitizer's runtime as a DLL beside its import library, so
-an instrumented binary cannot start unless that directory is on `PATH`. The directory holds
-nothing but compiler-rt, so it is inert for a build without a sanitizer. Adding it only for
-`--asan` would leave `sr run` on an ASan binary failing with a bare "DLL not found".
-
-On Windows with vcpkg the port's `bin` directory also goes on `PATH`. vcpkg's applocal
-deployment copies a target's direct dependents next to it. A library pulled in transitively,
-such as hwloc, reached through `sushiruntime.dll` and not by the test executable, can be
-missing from a fresh build tree, and the binary then fails to start with a bare "DLL not
-found". With the port directory on `PATH` any freshly built binary runs, whatever was copied
-where. This does not replace deployment for a shipped build.
-
-On Linux `_snapshot_linux` sources the script the selected toolchain names, which is oneAPI's
-setvars for oneapi and nothing for the others. Sourcing setvars
-for intel-llvm or adaptivecpp prepends oneAPI's lib directory to `LD_LIBRARY_PATH`. At run
-time the binary then loads oneAPI's `libsycl` and `libur_loader` while the CUDA backend still
-resolves the llvm-sycl `libur_adapter_cuda`. That Unified Runtime version mismatch segfaults
-during SYCL device discovery, in `urVirtualMemMap`. The other toolchains
-ship on `PATH` and need no setvars, so returning `None` keeps their environment clean.
+On Linux it names `.config/sanitizers/lsan_suppressions.txt` in `LSAN_OPTIONS`, unless the caller set
+the variable. LeakSanitizer reports at the exit of the process, so a third-party library that leaks its
+one-time setup would fail a program whose tests passed.
 
 On Windows a tree whose `CMakeCache.txt` resolved `rocm` also gets the toolkit's `bin` on `PATH`
 and `UR_ADAPTERS_FORCE_LOAD` set (see `rocm_route.py`). The tree decides, not the machine, so a
@@ -171,7 +111,9 @@ directory and then builds and runs a consumer against it with nothing else on `P
 ### The trees
 
 Each build type has its own tree, `build/default-<type>`: `default-debug`, `default-release` and
-`default-relwithdebinfo`. The type picks the tree, so switching type recompiles nothing, and the
+`default-relwithdebinfo`. A toolchain other than intel-llvm is part of the name, as in
+`build/sushisycl-debug` and `build/asan-oneapi-release`, so a switch back finds the objects where it
+left them; `--build-dir` with a tree of another toolchain is refused. The type picks the tree, so switching type recompiles nothing, and the
 configure stamp does not hold the type. A configure that would give a tree another type than the
 one cached in it is refused by `sushicore.tree_guard.refuse_unfit_tree`. Debug is the
 default for `build`, `test`, `run`, `package` and `env`; `bench` defaults to Release. `--type`
@@ -180,7 +122,7 @@ picks another tree, and `--build-dir` names a tree outright.
 `--distributed` is part of the tree's name: `build/distributed-<type>`, and
 `build/asan-distributed-release` beside a sanitizer. `build`, `test`, `run`, `bench`, `package` and
 `clean` take it. A command without it works in the plain tree with the layer off. A `default-<type>`
-tree configured with the layer on is refused until `sr clean --type <type> --yes` removes it.
+tree configured with the layer on is refused until the `sr clean` command the message names removes it.
 
 Every configure passes the compile and link launchers of the memory gate
 (`sushicore.build_admission.launcher_defines`), through ccache when `ccache_exe` or `PATH` has it.
@@ -199,58 +141,8 @@ pins the run to the OpenCL CPU device, so the SYCL runtime never loads the CUDA 
 On Linux the tree carries UndefinedBehaviorSanitizer as well, with
 `-fno-sanitize-recover=undefined`, so undefined behaviour stops the test that hit it.
 
-With the oneapi toolchain the ASan tree takes acpp, or else the intel/llvm bundle's clang++,
-when either is installed. A clang++ found only on `PATH` is passed over, since a system clang
-has no SYCL; with neither, icpx builds the tree, and each sanitizer flag reaches its host pass only, through
-`-Xarch_host`, as on Windows.
-
-### sanitizer_flags.py
-
-`sushiruntime/toolchains/sanitizer_flags.py` holds the flags, `K_ASAN_FLAGS` for Linux and
-`K_ASAN_FLAGS_WINDOWS`, and `host_pass_only()`, which scopes them for icpx. The compiler that builds
-decides: `toolchain_of()` maps it to its toolchain, so a substitute for icpx takes its own flags. No
-flag is given for C, since the project enables CXX alone.
-
-Windows needs three adjustments the Linux driver does not.
-
-`-Xarch_host`. `-fsycl` compiles a translation unit twice, once for the host and once for
-the SPIR-V device, and AddressSanitizer exists only for the host. Passed unqualified, the
-Windows driver reports `-Woption-ignored` for the device pass, and the tree's `-Werror` turns
-that into a failure on the first source file. Scoping the flag to the host pass leaves no
-diagnostic to suppress. Suppressing it would not have worked anyway, since the target-level
-`-Werror` lands after `CMAKE_CXX_FLAGS` on the command line and promotes everything again.
-
-`_DISABLE_STL_ANNOTATION`. MSVC's STL links `stl_asan.lib` for its container annotations, and
-that library ships with the Visual Studio "C++ AddressSanitizer" component, not with the
-compiler, so a stock Build Tools install does not have it. Turning the annotations off keeps
-the lane buildable there. The cost is container-overflow detection inside the annotated
-containers; heap overflow, stack overflow, use-after-free and double-free reporting are
-unaffected.
-
-The umbrella macro is used, not the per-container ones. Naming the containers one by one
-(`_DISABLE_STRING_ANNOTATION`, `_DISABLE_VECTOR_ANNOTATION`) went stale the moment MSVC's STL
-learned to annotate one more: 14.51 added `std::optional`, whose annotation kept emitting the
-`stl_asan.lib` autolink and broke the link with `could not open 'stl_asan.lib'`.
-`_DISABLE_STL_ANNOTATION` is the documented switch that covers all of them (see
-`__msvc_sanitizer_annotate_container.hpp`) and will cover whatever is added next.
-
-`-fsanitize-address-use-after-return=never`. ASan's use-after-return detection moves locals
-into a heap-allocated "fake stack", and on the MSVC ABI that code generation produces EH state
-tables the CRT unwinder cannot read. Any throw issued from inside a catch handler, a bare
-`throw;` rethrow or a fresh throw alike, then faults in `__FrameHandler3::GetUnwindTryBlock` on
-a null read before it reaches any handler. The fault was reduced to a 20-line program with no
-SushiRuntime code in it, so the cause is the toolchain, not the tree. The same program is
-correct at `-O0` for a rethrow and still dies for a throw-copy, which is why the flag is the
-fix and lowering the optimisation level is not.
-
-The setting costs nothing here. The fake stack is what the flag removes, and its reporting is
-off unless `ASAN_OPTIONS` carries `detect_stack_use_after_return=1`, which this CLI has never
-set (`_inject_sanitizer_options` in `env.py` handles `LSAN_OPTIONS` only). Heap overflow,
-use-after-free, double-free and global overflow reporting are all unaffected; this was
-verified against a deliberate heap-buffer-overflow with the flag on.
-
-These adjustments are Windows only. The Itanium ABI unwinder Linux uses is not affected, and
-`K_ASAN_FLAGS` keeps full use-after-return instrumentation there.
+The flags are those of the toolchain whose compiler builds the tree. oneapi names compilers to take in
+place of icpx, and [sushicore's page](https://github.com/SushiSystems/SushiCore/blob/main/docs/architecture/SYCL_TOOLCHAINS.md) says which and why, and what each Windows flag is for.
 
 ### ASAN_BENCHMARKS
 
@@ -294,15 +186,13 @@ toolkit as a component. A pin would provision a toolkit the build could never us
 make the two CLIs of a workspace disagree about one machine, since SushiEngine passes no
 backend and gets "auto". Detection is one question with one answer, asked in one place.
 
-On Windows the compiler is toolchain-specific: intel-llvm and sushisycl use clang++, oneapi uses
-icx-cl, adaptivecpp uses acpp. `-DSR_SYCL_TOOLCHAIN` is passed explicitly so that `CMakeLists.txt`
-does not force it from the compiler name (icx-cl implying oneapi, for example), which would
-diverge from the environment the CLI snapshots.
+`-DSUSHI_SYCL_TOOLCHAIN` is passed on every configure, so that CMake does not infer the toolchain from
+the compiler's name: a clang++ is the compiler of intel-llvm and of sushisycl. The value is part of the
+configure stamp, as are the compiler and the folder of the SushiSYCL package.
 
 `CMAKE_CXX_FLAGS` holds `BASE_CXX_FLAGS`, which is empty, and the ASan flags of an ASan build.
-It carries no `-fsycl`: `sushiruntime_apply_sycl()` gives the device pass to the units that
-instantiate a kernel, as the toolchain's file in `cmake/sycl/` says, and AdaptiveCpp and SushiSYCL
-inject their own flags through `add_sycl_to_target`. The entry is passed on every configure, and `BASE_CXX_FLAGS` is part of
+It carries no `-fsycl`: `sushi_sycl_target()` of sushicore gives the device pass to the units that
+instantiate a kernel, in the toolchain's own way. The entry is passed on every configure, and `BASE_CXX_FLAGS` is part of
 the configure stamp, so a tree configured with other flags there is configured again.
 
 ### Test and run environment
@@ -331,11 +221,6 @@ cleaned for it.
 `build --build-dir <path> --lean` and `package --build-dir <path>` are the contract a consumer's
 package build runs. `--lean` builds no tests, examples or benchmarks. `SUSHISTACK_CXX` names the
 compiler that outranks the configured one, on both platforms.
-
-## sushiruntime/services/select.py
-
-When the chosen toolchain is not installed, `sr toolchain` names the exact profile to install, or the
-setting that names an installed SushiSYCL. That message is what the user asked the command for.
 
 ## sushiruntime/services/surroundings.py
 
@@ -436,54 +321,27 @@ under the key `PUBLISHED=`. The key is not `ARCH=`, because `resolve_arch`'s own
 ends with it ("-> SR_CUDA_ARCH=89"). Reading the first matching line found that message in
 place of the published value and reported the number that had just been thrown away.
 
-## tests/test_toolchain_sanitizers.py
+## tests/test_compiler_resolution.py
 
-The tests hold what an AddressSanitizer build and a Linux environment ask of the classes in
-`sushiruntime/toolchains/`: the flags of the compiler that builds, the compilers taken in place of icpx,
-and the script that is sourced for the selected toolchain alone.
+The tests hold which compiler a build takes on each system, the message that names what installs a
+missing one, and that a substitute for icpx takes its own sanitizer flags. What a toolchain answers is
+tested in sushicore.
 
-## tests/test_toolchain_selection.py
+## tests/test_configure_stamp.py
 
-Switching the SYCL toolchain has to switch it, from both directions. Two independent defects
-made `sr toolchain <name>` a no-op, and neither said anything.
-
-CMake's side inferred the toolchain from the compiler's file name under a guard that claimed
-to check "the caller left the default" but only checked that a compiler had been pinned. An
-explicit `-DSR_SYCL_TOOLCHAIN` was overwritten, and the build configured for a toolchain nobody
-asked for.
-
-The CLI's side keyed its configure stamp on the build type, distribution, GPU backend and test
-flag, but not on the toolchain. So `sr build`, `sr toolchain adaptivecpp`, `sr build` matched
-the old stamp, skipped configure and reused the previous tree. The cache in that tree still
-read the old toolchain, so nothing anywhere disagreed.
-
-Both halves had to be fixed for the command to work, which is why both are pinned.
-
-SushiSYCL's host compiler is a clang++, the name the inference reads as intel-llvm, so one test holds
-that stating `sushisycl` with a clang++ draws no mismatch warning. The last tests run
-`sushiruntime_sushisycl_targets()` of `cmake/sycl/SushiSycl.cmake` over the triples the GPU backends
-declare: `spir64` is the CPU of the clang toolchains and `host` is SushiSYCL's, so leaving `spir64` in
-would compile every kernel once more for an Intel GPU nobody asked for.
+`sr build` skips the configure when the stamp of the tree matches. The tests hold that the toolchain,
+the compiler, the library packages and the compiler flags are in it: a value left out changes nothing
+in the tree, and nothing says so.
 
 ## tests/test_sycl_toolchains.py
 
-The tests hold what each toolchain's file in `cmake/sycl/` gives the build. They configure a project of
-three programs that enables no language, with a compiler that is a path and packages that record how
-their commands were called, so the four toolchains run on every machine. SushiCore's SYCL module is the
-installed one, so a function it renames or takes away fails here and not in the next build. CMake refuses to generate a
-program without a language after the configure, so the tests read what the project reported and not
-the exit code.
-
-One test asks every file for the whole contract of `sycl/Toolchains.cmake`, since a missing answer
-would fail on that toolchain alone. The package tests configure a second project with the two files an
-install writes, as a consumer would. `SR_NVCC` is preset, so the options carry no CUDA folder of the
-machine.
-
-## tests/test_sushisycl_toolchain.py
-
-The tests hold what `sr` hands over for SushiSYCL: the `SushiSYCL_DIR` of a named and of a provisioned
-package, the package's `bin` in front of `PATH`, and that a package without a clang++ is not an
-installed toolchain.
+The tests hold what `cmake/gpu/` and the installed package give each toolchain: the devices of the
+vendors, spelled for its compiler, and what a consumer compiles for. They configure a project that
+enables no language, with a compiler that is a path and packages that record how their commands were
+called, so the four toolchains run on every machine. sushicore's modules are the installed ones, so a
+function it renames or takes away fails here and not in the next build. A second project loads the two
+files an install writes, as a consumer would. `SR_NVCC` is preset, so the options carry no CUDA folder
+of the machine.
 
 ## tests/test_rocm_route.py
 

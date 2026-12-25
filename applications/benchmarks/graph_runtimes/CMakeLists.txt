@@ -37,8 +37,7 @@ endif()
 set_target_properties(sr_graph_runtimes PROPERTIES
     CXX_STANDARD 17
     CXX_STANDARD_REQUIRED ON)
-sushiruntime_apply_sycl(sr_graph_runtimes
-    SOURCES ${sycl_host_sources} ${device_sources} DEVICE_SOURCES ${device_sources})
+sushi_sycl_target(sr_graph_runtimes DEVICE_SOURCES ${device_sources})
 
 sushiruntime_program_output_directory(graph_runtimes_directory)
 sushiruntime_add_dll_staging(sr_graph_runtimes_dlls "${graph_runtimes_directory}")

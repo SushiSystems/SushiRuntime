@@ -89,7 +89,7 @@ def test_the_recorded_run_dirs_lead_the_search_path_of_a_later_run(rig, monkeypa
     tree = built.root / "build" / "default-release"
     library_packages.record_run_dirs(tree, [K_LOG_LIB])
     monkeypatch.setenv("LD_LIBRARY_PATH", "/old")
-    env = project._run_environment(built.surroundings.cfg, tree)
+    env = project._run_environment(built.surroundings.cfg, built.root, tree)
     path = env["LD_LIBRARY_PATH"].split(os.pathsep)
     assert path[0] == K_LOG_LIB and "/old" in path
 
@@ -135,9 +135,3 @@ def test_the_package_command_takes_the_tree_and_no_archive(rig, tmp_path):
     assert result.exit_code == 0, result.output
     assert built.captured[0][1:] == ["--install", str(tree), "--prefix", str(prefix)]
     assert [command.captured for command in built.runner.commands] == [True]
-
-
-def test_load_config_reads_the_stack_compiler_from_the_environment(monkeypatch):
-    """The variable SUSHISTACK_CXX becomes `stack_cxx`."""
-    monkeypatch.setenv(config.K_STACK_CXX_ENV, "/env/c++")
-    assert config.load_config(lambda cls: cls()).stack_cxx == "/env/c++"

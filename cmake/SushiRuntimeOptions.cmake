@@ -6,8 +6,8 @@
 # Declares every option a person or the CLI sets. The logic that reads each one lives in
 # the file named beside it. Included before project().
 #
-# Declared elsewhere: SR_SYCL_TOOLCHAIN in Sycl.cmake, which must ask whether the caller
-# stated one before a default exists, and the GPU options in cmake/gpu/, which rewrite
+# Declared elsewhere: SUSHI_SYCL_TOOLCHAIN and the other SYCL settings by sushicore's
+# modules, SR_GCC_TOOLCHAIN in Sycl.cmake, and the GPU options in cmake/gpu/, which rewrite
 # their own values after probing the machine.
 
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)

@@ -15,28 +15,14 @@
 # A test's size comes from its GoogleTest suite-name prefix: Small_*, Medium_* and Large_*,
 # each with its own label and a timeout per case. The cases of a program, or of one module in a
 # tier program, run in shards per size, <program>[.<module>].<size>_shard_<i>of<N>. A test named
-# in SR_QUARANTINED_TESTS keeps its size and gains the quarantined label, which leaves it out of
-# every gating run, and runs apart from the shards.
+# in SR_QUARANTINED_TESTS (cmake/SushiRuntimeQuarantinedTests.cmake) keeps its size and gains the
+# quarantined label, which leaves it out of every gating run, and runs apart from the shards.
 # `sr test --label <size>` selects one label.
 
 # sushiruntime_find_sushicore_modules() is defined in the root CMakeLists.txt before
 # include(SushiBuild); SushiTestSupport is already loaded through SushiBuild.
 
-# Suite.Case names of the intermittent tests, each with its known issue
-# in docs/backlog/.
-set(SR_QUARANTINED_TESTS
-    # B-67: fails under four parallel test jobs.
-    Medium_DataHandlesDeathTest.StateStopsOnAWindowPastTheEnd
-    # B-160: a 4-byte Shared USM allocation was refused once in a death test's child.
-    Medium_DataHandleWindowDeathTest.StopsOnAWindowThatDoesNotFit/*
-    Medium_LateBindingsDeathTest.ASlotTheHostCannotReadStopsTheCallThatNamesIt/*
-    # B-163: failed once under an 8-job medium run.
-    Medium_RuntimeSession.ResolvesEverySubmitThreadToAnEnclosingZone
-    # B-223: lost a span once on the oneAPI job.
-    Medium_RuntimeSession.ARunAsyncStepWaitedForLateStillLandsInItsPeriod
-)
-# The tests that fail on the toolchain of this build alone, from its file in cmake/sycl/.
-list(APPEND SR_QUARANTINED_TESTS ${SR_SYCL_QUARANTINED_TESTS})
+include("${CMAKE_CURRENT_LIST_DIR}/SushiRuntimeQuarantinedTests.cmake")
 
 if(NOT SR_BUILD_TESTS)
     function(sushiruntime_add_test_program)
@@ -144,9 +130,9 @@ function(sushiruntime_add_test_program)
         CXX_STANDARD_REQUIRED ON
         RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/tests")
     if(ARG_DEVICE_SOURCES)
-        sushiruntime_apply_sycl(${ARG_NAME} SOURCES ${ARG_SOURCES} DEVICE_SOURCES ${ARG_DEVICE_SOURCES})
+        sushi_sycl_target(${ARG_NAME} DEVICE_SOURCES ${ARG_DEVICE_SOURCES})
     else()
-        sushiruntime_apply_sycl(${ARG_NAME} SOURCES ${ARG_SOURCES} HOST_HEADERS)
+        sushi_sycl_target(${ARG_NAME} HOST_HEADERS)
     endif()
     if(WIN32)
         add_dependencies(${ARG_NAME} sushiruntime_tests_runtime_dll)
@@ -408,13 +394,19 @@ function(sushiruntime_add_test_objects)
     set_target_properties(${ARG_NAME} PROPERTIES
         CXX_STANDARD 17
         CXX_STANDARD_REQUIRED ON)
-    sushiruntime_apply_sycl(${ARG_NAME} SOURCES ${ARG_SOURCES} DEVICE_SOURCES ${ARG_DEVICE_SOURCES})
-    if(SR_SYCL_PER_SOURCE)
+    if(ARG_DEVICE_SOURCES)
+        sushi_sycl_target(${ARG_NAME} DEVICE_SOURCES ${ARG_DEVICE_SOURCES})
+    else()
+        sushi_sycl_target(${ARG_NAME} HOST_HEADERS)
+    endif()
+    sushi_sycl_per_source(per_source)
+    if(per_source)
         if(NOT TARGET sushiruntime_test_pch)
             sushi_precompile_headers_donor(sushiruntime_test_pch
                 EXTRA <gtest/gtest.h>
                 LINK GTest::gtest sushiruntime_internal_headers)
             sushiruntime_apply_build_policy(sushiruntime_test_pch)
+            sushi_sycl_target(sushiruntime_test_pch HOST_HEADERS)
             set_target_properties(sushiruntime_test_pch PROPERTIES
                 CXX_STANDARD 17
                 CXX_STANDARD_REQUIRED ON)
@@ -475,9 +467,9 @@ function(sushiruntime_add_tier_test_programs)
             RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/tests")
         get_property(tier_has_device GLOBAL PROPERTY SR_TIER_HAS_DEVICE_${tier})
         if(tier_has_device)
-            sushiruntime_apply_sycl(${program} DEVICE_LINK)
+            sushi_sycl_target(${program} DEVICE_LINK)
         else()
-            sushiruntime_apply_sycl(${program} HOST_HEADERS)
+            sushi_sycl_target(${program} HOST_HEADERS)
         endif()
         if(WIN32)
             add_dependencies(${program} sushiruntime_tests_runtime_dll)

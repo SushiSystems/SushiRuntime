@@ -8,7 +8,7 @@ For a first build, read [the introduction](../getting_started/INTRODUCTION.md).
 
 ## Requirements
 
-- A SYCL 2020 compiler. `sr toolchain` or `-DSR_SYCL_TOOLCHAIN` selects one of four:
+- A SYCL 2020 compiler. `sr toolchain` or `-DSUSHI_SYCL_TOOLCHAIN` selects one of four:
   - `intel-llvm`: `clang++ -fsycl` from the intel/llvm nightly bundle. The default, and what the
     container image builds with.
   - `adaptivecpp`: AdaptiveCpp (`acpp`).
@@ -86,7 +86,8 @@ command's help ends with examples.
 ## `sr toolchain`
 
 `sr toolchain <name>` records the choice in `cli/config.local.toml`. Every later `sr build`
-passes it to CMake as `-DSR_SYCL_TOOLCHAIN` and derives the compiler from it.
+passes it to CMake as `-DSUSHI_SYCL_TOOLCHAIN`, derives the compiler from it and works in a tree of
+that toolchain, such as `build/sushisycl-debug`; intel-llvm keeps the plain names.
 
 ```bash
 sr toolchain                  # list the toolchains and show which one is active
@@ -101,7 +102,8 @@ sr toolchain sushisycl        # SushiSYCL (sushisycl++)
 checkout `sy build` and then `sy package --no-archive` install one into `build/dist`. Its kernels run on
 the CPU without a further driver, and on the GPUs `SR_GPU_BACKEND` resolves.
 
-After a switch, run `sr clean --yes` so CMake configures with the new toolchain. The
+The trees of the toolchain you leave stay until `sr clean` removes them: `sr clean --type debug
+--toolchain oneapi --yes` names one, and `sr clean --yes` removes those of every toolchain. The
 environment variable `SR_SYCL_TOOLCHAIN` overrides the recorded choice for one command.
 
 ## `sr build`

@@ -27,7 +27,7 @@ def _build_env(cfg, build_dir: Path):
     """
     from ..env import load_build_env
 
-    return load_build_env(cfg, build_dir)
+    return load_build_env(cfg, config_module.find_project_root(), build_dir)
 
 
 DIAGNOSTICS = Diagnostics(
@@ -46,5 +46,5 @@ def env_dump(show_all: bool = False, build_type: BuildType = K_DEFAULT_TYPE) -> 
     which environment a build ran under therefore has to say *which* build.
     """
     root = config_module.find_project_root()
-    build_dir = build_tree(root, build_type)
+    build_dir = build_tree(root, build_type, toolchain=config_module.load_config().toolchain)
     return DIAGNOSTICS.env_dump(show_all=show_all, build_dir=build_dir)

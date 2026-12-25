@@ -18,8 +18,7 @@ function(add_cluster_transfer_program name)
     set_target_properties(${name} PROPERTIES
         CXX_STANDARD 17
         CXX_STANDARD_REQUIRED ON)
-    sushiruntime_apply_sycl(${name}
-        SOURCES ${ARG_SOURCES} ${ARG_DEVICE_SOURCES} DEVICE_SOURCES ${ARG_DEVICE_SOURCES})
+    sushi_sycl_target(${name} DEVICE_SOURCES ${ARG_DEVICE_SOURCES})
     if(WIN32)
         add_dependencies(${name} sr_cluster_transfer_dlls)
     endif()

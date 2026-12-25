@@ -73,8 +73,7 @@ function(sushiruntime_add_header_check)
             CXX_STANDARD 17
             CXX_STANDARD_REQUIRED ON
             POSITION_INDEPENDENT_CODE ON)
-        get_target_property(units ${check} SOURCES)
-        sushiruntime_apply_sycl(${check} SOURCES ${units} HOST_HEADERS)
+        sushi_sycl_target(${check} HOST_HEADERS)
     endif()
 endfunction()
 
@@ -124,7 +123,7 @@ endfunction()
 # DEPENDS are the modules the public headers include; PRIVATE_DEPENDS the ones only
 # source/ includes. SYCL marks a module whose sources include a SYCL header. DEVICE_SOURCES
 # names the SOURCES that instantiate a kernel, the only units compiled for the device
-# (cmake/SushiRuntimeSyclTarget.cmake).
+# (sushicore's sushi_sycl_target()).
 # INTERNAL marks a module whose headers are for the other modules of the library: its
 # include root reaches them and the tests, and is not installed. A module without the mark
 # is installed, and may name an INTERNAL module under PRIVATE_DEPENDS only.
@@ -240,12 +239,13 @@ function(sushiruntime_add_module)
             POSITION_INDEPENDENT_CODE ON
             CXX_VISIBILITY_PRESET hidden
             VISIBILITY_INLINES_HIDDEN ON)
-        set(sycl_sources "")
-        if(ARG_SYCL)
-            set(sycl_sources ${sources})
+        if(device_sources)
+            sushi_sycl_target(${objects} DEVICE_SOURCES ${device_sources})
+        else()
+            sushi_sycl_target(${objects} HOST_HEADERS)
         endif()
-        sushiruntime_apply_sycl(${objects} SOURCES ${sycl_sources} DEVICE_SOURCES ${device_sources})
-        if(SR_SYCL_PER_SOURCE AND NOT ARG_TEST_ONLY)
+        sushi_sycl_per_source(per_source)
+        if(per_source AND NOT ARG_TEST_ONLY)
             set(_sr_has_pkg_external FALSE)
             foreach(_ext IN LISTS ARG_EXTERNAL)
                 if(_ext MATCHES "^PkgConfig::")
@@ -260,6 +260,7 @@ function(sushiruntime_add_module)
                             $<$<BOOL:${SR_ENABLE_DISTRIBUTED}>:SR_DISTRIBUTED>
                         VISIBILITY_HIDDEN PIC)
                     sushiruntime_apply_build_policy(sushiruntime_lib_pch)
+                    sushi_sycl_target(sushiruntime_lib_pch HOST_HEADERS)
                     set_target_properties(sushiruntime_lib_pch PROPERTIES
                         CXX_STANDARD 17
                         CXX_STANDARD_REQUIRED ON)

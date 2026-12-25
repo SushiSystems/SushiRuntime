@@ -39,6 +39,8 @@ vcpkg_triplet = "x64-windows"
 # SYCL toolchains installed by `sr setup` or `hub install` (intel-llvm is the default):
 #   llvm_root  = intel/llvm bundle root holding bin/clang++.exe (intel-llvm)
 #   acpp_exe   = AdaptiveCpp's acpp launcher (adaptivecpp)
+# An installed SushiSYCL is named by hand:
+#   sushisycl_root = the prefix it is installed in (sushisycl)
 # llvm_root    = "<SUSHISTACK_HOME>/dependencies/toolchains/llvm-sycl"
 # acpp_exe     = "<SUSHISTACK_HOME>/dependencies/toolchains/adaptivecpp/bin/acpp.bat"
 

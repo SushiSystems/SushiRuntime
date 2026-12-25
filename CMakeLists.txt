@@ -65,12 +65,12 @@ sushi_vcpkg_disable_applocal()
 # --- Pre-project: options and toolchain shaping ----------------------------------
 include("${SR_CMAKE_DIR}/SushiRuntimeOptions.cmake") # every option a person or the CLI sets
 include("${SR_CMAKE_DIR}/SushiRuntimeVcpkg.cmake")   # (Windows) locate vcpkg + set the toolchain file
-include("${SR_CMAKE_DIR}/Sycl.cmake")    # select the SYCL toolchain + compiler; oneAPI Windows linker fixups
+include("${SR_CMAKE_DIR}/Sycl.cmake")    # select the SYCL toolchain and its compiler
 
 # CXX only: the project has no C sources, and the AdaptiveCpp driver (acpp) is a
 # C++-only compiler — enabling C would make CMake's C-compiler probe fail there.
 project(SushiRuntime VERSION 0.10.0 LANGUAGES CXX)
-message(STATUS ">>> SYCL toolchain: ${SR_SYCL_TOOLCHAIN} (${CMAKE_CXX_COMPILER})")
+message(STATUS ">>> SYCL toolchain: ${SUSHI_SYCL_TOOLCHAIN} (${CMAKE_CXX_COMPILER})")
 
 # --- Post-project: policy, deps, and the GPU backend --------------------------
 sushi_build_policy()
@@ -85,19 +85,17 @@ include("${SR_CMAKE_DIR}/SushiRuntimeLanguage.cmake") # policies and the C++17 b
 include("${SR_CMAKE_DIR}/BuildPolicy.cmake")
 
 include("${SR_CMAKE_DIR}/Dependencies.cmake")       # hwloc (+ Windows pkgconf resolution)
-sushiruntime_sycl_configure()      # the toolchain's package, IntelSYCL::SYCL_CXX, gcc-toolchain
 
 # GPU backend selection (Strategy). GpuBackend defines the mechanism; DetectGpu
 # resolves the vendors and includes the file of each; finalize has the toolchain publish
 # the declared devices. Adding a vendor is two files under cmake/gpu/ and one line in
-# DetectGpu — nothing here changes.
+# DetectGpu — nothing here changes. It runs before the toolchain's package is found, since
+# AdaptiveCpp reads the devices then.
 include("${SR_CMAKE_DIR}/gpu/GpuBackend.cmake")
 include("${SR_CMAKE_DIR}/gpu/DetectGpu.cmake")
 sushiruntime_gpu_finalize()
 
-# The SYCL policy every target of the tree applies: which units compile for the device, and
-# what a binary links with. It reads the device targets finalize published.
-include("${SR_CMAKE_DIR}/SushiRuntimeSyclTarget.cmake")
+sushiruntime_sycl_configure()      # the toolchain's package, IntelSYCL::SYCL_CXX, gcc-toolchain
 
 # Declares the install layout (GNUInstallDirs) the library target reads, and the
 # function that installs it once the modules exist.

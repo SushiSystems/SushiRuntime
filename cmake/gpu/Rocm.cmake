@@ -103,12 +103,8 @@ sushiruntime_gpu_publish_arch(SR_AMD_ARCH
 string(REPLACE ";" ", " _sr_arch_report "${SR_AMD_ARCH}")
 message(STATUS "GPU backend: AMD ROCm (amdgcn-amd-amdhsa ${_sr_arch_report})")
 
-# AdaptiveCpp lists several devices of one backend inside a single target spec:
-# hip:gfx1030,gfx1100 — not one hip: entry per ISA, which it rejects as a duplicate backend.
-string(REPLACE ";" "," _sr_acpp_devices "${SR_AMD_ARCH}")
-sushiruntime_gpu_add_acpp_target("hip:${_sr_acpp_devices}")
-
-if(SR_ROCM_DEVICE_LIBS AND SR_SYCL_TAKES_DRIVER_OPTIONS)
+sushi_sycl_takes_driver_options(_sr_takes_driver_options)
+if(SR_ROCM_DEVICE_LIBS AND _sr_takes_driver_options)
     # The device libraries come from a separate tree (SR_ROCM_DEVICE_LIBS, passed by the CLI)
     # because the toolkit's own bitcode is newer than the compiler reads. That route is the
     # measured one: the bare triple, with the ISA stated to the backend. --offload-arch takes
@@ -120,32 +116,29 @@ if(SR_ROCM_DEVICE_LIBS AND SR_SYCL_TAKES_DRIVER_OPTIONS)
             "SR_AMD_ARCH lists ${_sr_arch_report}, but the device-library route "
             "(SR_ROCM_DEVICE_LIBS) offloads to one ISA. Pass one: -DSR_AMD_ARCH=<gfx name>.")
     endif()
-    sushiruntime_gpu_add_clang_triple("amdgcn-amd-amdhsa")
-    sushiruntime_gpu_add_clang_option(
+    sushiruntime_gpu_add_device("amdgcn-amd-amdhsa")
+    sushiruntime_gpu_add_driver_option(
         "SHELL:-Xsycl-target-backend=amdgcn-amd-amdhsa --offload-arch=${SR_AMD_ARCH}")
     if(WIN32)
         # The device libraries carry a 4-byte wchar_t flag, Windows device code a 2-byte one.
-        sushiruntime_gpu_add_clang_option(
+        sushiruntime_gpu_add_driver_option(
             "SHELL:-Xsycl-target-frontend=amdgcn-amd-amdhsa -fno-short-wchar")
         # CMake links with -fuse-ld=lld-link on Windows, a name the AMD device link refuses.
         # The driver maps lld to lld-link for the host, so lld serves both links.
         set(CMAKE_CXX_USING_LINKER_DEFAULT "-fuse-ld=lld")
         set(CMAKE_CXX_USING_LINKER_LLD "-fuse-ld=lld")
     endif()
-    sushiruntime_gpu_add_clang_build_option(
+    sushiruntime_gpu_add_driver_build_option(
         "--rocm-path=${SR_ROCM_TOOLKIT_ROOT}"
         "--rocm-device-lib-path=${SR_ROCM_DEVICE_LIBS}")
 else()
-    # The clang toolchains take the ISA as an alias
-    # (amd_gpu_gfx1030) rather than the bare amdgcn-amd-amdhsa triple plus a
-    # -Xsycl-target-backend --offload-arch=. The alias form is what carries more
-    # than one ISA in a single binary, one alias per architecture, and it mirrors
-    # what gpu/Cuda.cmake does for NVIDIA.
+    # One device per ISA (amd_gpu_gfx1030), which lets one binary carry more than one, as
+    # gpu/Cuda.cmake does for NVIDIA.
     #
     # UNVERIFIED: multi-ISA AMD offload has not been built or run on this project.
     # The single-ISA path is the tested one; a list is expected to work by
     # symmetry with the NVIDIA aliases but has no evidence behind it yet.
     foreach(_sr_arch IN LISTS SR_AMD_ARCH)
-        sushiruntime_gpu_add_clang_triple("amd_gpu_${_sr_arch}")
+        sushiruntime_gpu_add_device("amd_gpu_${_sr_arch}")
     endforeach()
 endif()

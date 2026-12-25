@@ -6,15 +6,22 @@
 # SushiRuntimeSycl.cmake -- the SYCL toolchain the installed library was built for.
 #
 # Generated from cmake/SushiRuntimeSycl.cmake.in and installed beside SushiRuntimeConfig.cmake,
-# which includes it. A consumer reads SushiRuntime_SYCL_TOOLCHAIN to pick its own device
-# passes, and gets the add_sycl_to_target() command and the IntelSYCL::SYCL_CXX target of
-# that toolchain from SushiRuntimeSyclToolchain.cmake, the file of cmake/sycl/package/ this
-# repository provides them with itself. The package does not provide the compiler: the consumer
-# configured one that builds for this toolchain.
+# which includes it. SushiRuntimeSyclToolchain.cmake gives a consumer the add_sycl_to_target()
+# command and the IntelSYCL::SYCL_CXX target of that toolchain. The package does not provide the
+# compiler: the consumer configured one that builds for this toolchain.
 
-set(SushiRuntime_SYCL_TOOLCHAIN "@SR_SYCL_TOOLCHAIN@")
+set(SushiRuntime_SYCL_TOOLCHAIN "@SUSHI_SYCL_TOOLCHAIN@")
 
 # The devices the library's kernels were compiled for, in the spelling of the toolchain.
-set(SushiRuntime_SYCL_DEVICES "@SR_SYCL_DEVICES@")
-
+set(SUSHI_SYCL_PACKAGE_DEVICES "@SR_SYCL_DEVICES@")
 include("${CMAKE_CURRENT_LIST_DIR}/SushiRuntimeSyclToolchain.cmake")
+
+# What sushicore's CMake modules read of a package: the toolchain one program has to share, and the
+# target whose options name the devices. A consumer without them ignores both.
+get_property(_sr_packages GLOBAL PROPERTY SUSHI_SYCL_PACKAGES)
+if(NOT "SushiRuntime=${SushiRuntime_SYCL_TOOLCHAIN}" IN_LIST _sr_packages)
+    set_property(GLOBAL APPEND PROPERTY SUSHI_SYCL_PACKAGES
+        "SushiRuntime=${SushiRuntime_SYCL_TOOLCHAIN}")
+endif()
+unset(_sr_packages)
+set_property(GLOBAL PROPERTY SUSHI_SYCL_DEVICES_OF SushiRuntime::gpu_offload)

@@ -19,7 +19,7 @@ K_DECLARING_CALLS = {
     "sushiruntime_add_module_tests": "",
     "sushiruntime_add_test_program": "",
     "sushiruntime_add_example": "",
-    "sushiruntime_apply_sycl": "",
+    "sushi_sycl_target": "",
     "add_cluster_transfer_program": "",
 }
 K_SOURCE_LISTS = ("SOURCES", "BENCHMARK_SOURCES")

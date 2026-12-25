@@ -53,7 +53,7 @@ function(sushiruntime_compose_library)
     endif()
 
     sushiruntime_apply_build_policy(sushiruntime)
-    sushiruntime_apply_sycl(sushiruntime DEVICE_LINK)
+    sushi_sycl_target(sushiruntime DEVICE_LINK)
 
     # The floating-point contract is PUBLIC: the kernels are header templates a consumer
     # instantiates in its own translation units. See cmake/Determinism.cmake.

@@ -169,7 +169,8 @@ sushiruntime_add_module_tests(
 # test_device_pass.cpp states whether the build gives its unit -fsycl. A toolchain that works per
 # source (intel-llvm, with its headers found) leaves the unit out of DEVICE_SOURCES without it; any
 # other gives the whole target the device pass.
-if(SR_SYCL_PER_SOURCE)
+sushi_sycl_per_source(sr_per_source)
+if(sr_per_source)
     set(sr_unit_compiled_with_fsycl 0)
 else()
     set(sr_unit_compiled_with_fsycl 1)

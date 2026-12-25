@@ -56,7 +56,7 @@ def package(prefix: str | None = None, archive: bool = True, force: bool = False
     console.header("Project Package")
     root = ws.root
     cfg = ws.cfg
-    built = build_tree(root, build_type, build_dir, distributed)
+    built = build_tree(root, build_type, build_dir, distributed, cfg.toolchain)
 
     if not (built / "CMakeCache.txt").is_file():
         console.error(f"No configured build tree at {built}. Run `sr build` first.")
@@ -69,7 +69,7 @@ def package(prefix: str | None = None, archive: bool = True, force: bool = False
                        default_stage=default_stage)
     try:
         tree.check(rules, force=force)
-        env = load_build_env(cfg, built)
+        env = load_build_env(cfg, root, built)
         if stage.is_dir():
             console.info(f"Clearing previous stage tree at {stage}")
         tree.reset()

@@ -2,78 +2,25 @@
 # SushiRuntime - https://github.com/SushiSystems/SushiRuntime
 # Copyright (c) 2026-present Mustafa Garip & Sushi Systems
 # Licensed under the Apache License 2.0. See LICENSE.
-"""Snapshots the build environment that every cmake and ctest subprocess runs under.
+"""Gives the environment that every cmake and ctest subprocess runs under.
 
 See cli/README.md.
 """
 
 from __future__ import annotations
 
-import hashlib
-import json
-import os
-import subprocess
 from pathlib import Path
 
-from sushicore.build_env import (
-    merge_env,
-    prepend_path,
-    read_cache,
-    snapshot_windows,
-    write_cache,
-)
-from sushicore.errors import ProjectRootNotFoundError
+from sushicore.build_env import StackBuildEnv, prepend_path
 
 from . import console
-from .config import Config, find_project_root
+from .config import PROFILE, Config
 from .rocm_route import K_FORCE_LOAD, RocmRoute, tree_offloads_to_rocm
-from .toolchains import toolchain_named
 
 CACHE_NAME = ".sushiruntime_env.json"
 
 
-def _cache_key(cfg: Config) -> str:
-    material = json.dumps(
-        {
-            "platform": cfg.platform,
-            "vs_vcvars": cfg.vs_vcvars,
-            "oneapi_root": cfg.oneapi_root,
-            # The toolchain names the script that is sourced, so it keys the cache.
-            "toolchain": cfg.toolchain,
-            # The resolved root keys the cache, not the raw setting; see cli/README.md.
-            "llvm_root": cfg.resolved_llvm_root(),
-            "acpp_exe": cfg.acpp_exe,
-        },
-        sort_keys=True,
-    )
-    return hashlib.sha256(material.encode()).hexdigest()
-
-
-def _inject_toolchain_paths(cfg: Config, env: dict[str, str]) -> None:
-    """Add the folders the toolchain names, and vcpkg's, to a build/run environment.
-
-    No platform ships a system SYCL compiler, so a toolchain's programs must be on PATH (and,
-    on Linux, its libraries on LD_LIBRARY_PATH) for the compiler and its SYCL runtime
-    libraries to resolve at build and run time. A toolchain whose script wires this up names
-    no folder.
-    """
-    folders = toolchain_named(cfg.toolchain).search_folders(cfg)
-    bins, libs = list(folders.programs), list(folders.libraries)
-    # vcpkg's port bin directory goes on PATH for transitive DLLs; see cli/README.md.
-    if cfg.is_windows and cfg.use_vcpkg and cfg.vcpkg_root:
-        vcpkg_bin = (Path(cfg.expand(cfg.vcpkg_root)) / "installed"
-                     / cfg.vcpkg_triplet / "bin")
-        if vcpkg_bin.is_dir():
-            bins.append(str(vcpkg_bin))
-
-    bins = [d for d in bins if Path(d).is_dir()]
-    prepend_path(env, "PATH", bins)
-    if not cfg.is_windows:
-        libs = [d for d in libs if Path(d).is_dir()]
-        prepend_path(env, "LD_LIBRARY_PATH", libs)
-
-
-def _inject_rocm_runtime(cfg: Config, build_dir: Path, env: dict[str, str]) -> None:
+def _inject_rocm_runtime(cfg: Config, root: Path, build_dir: Path, env: dict[str, str]) -> None:
     """Let a program of a ROCm-offloading Windows tree find the HIP adapter and runtime.
 
     The Unified Runtime loader does not discover the HIP adapter on Windows, so it is named in
@@ -83,37 +30,15 @@ def _inject_rocm_runtime(cfg: Config, build_dir: Path, env: dict[str, str]) -> N
     """
     if not cfg.is_windows or K_FORCE_LOAD in env or not tree_offloads_to_rocm(build_dir):
         return
-    route = RocmRoute.discover()
-    if route is None:
+    route, bundle = RocmRoute.discover(), cfg.bundled_llvm_root(root)
+    if route is None or bundle is None:
         return
     prepend_path(env, "PATH", [str(route.root / "bin")])
-    env[K_FORCE_LOAD] = route.force_load_value(Path(cfg.llvm_bin()))
+    env[K_FORCE_LOAD] = route.force_load_value(bundle / "bin")
 
 
-def _snapshot_linux(cfg: Config) -> dict[str, str] | None:
-    # Only the selected toolchain's script is sourced; see cli/README.md.
-    script = toolchain_named(cfg.toolchain).environment_script(cfg)
-    if script is None or not script.path.is_file():
-        return None
-    console.info(f"Loading the environment of {script.path}...")
-    # env -0 emits NUL-separated KEY=VALUE pairs so multi-line values survive.
-    command = " ".join(("source", f'"{script.path}"', *script.arguments, ">/dev/null 2>&1; env -0"))
-    result = subprocess.run(
-        ["bash", "-c", command], capture_output=True, text=True
-    )
-    if result.returncode != 0:
-        console.warn(f"{script.path.name} returned non-zero; using current env.")
-        return None
-    env: dict[str, str] = {}
-    for chunk in result.stdout.split("\0"):
-        if "=" in chunk:
-            key, _, value = chunk.partition("=")
-            env[key] = value
-    return env
-
-
-def _inject_sanitizer_options(env: dict[str, str]) -> None:
-    """Point LeakSanitizer at the repo's suppression file, if it has one.
+def _inject_sanitizer_options(root: Path, env: dict[str, str]) -> None:
+    """Point LeakSanitizer at the suppression file of the checkout at *root*, if it has one.
 
     LeakSanitizer runs as part of AddressSanitizer on Linux and reports at process
     exit, so a third-party library that leaks its one-time initialisation makes
@@ -125,41 +50,19 @@ def _inject_sanitizer_options(env: dict[str, str]) -> None:
     """
     if "LSAN_OPTIONS" in env:
         return  # a caller who set it explicitly outranks us
-    try:
-        suppressions = find_project_root() / ".config" / "sanitizers" / "lsan_suppressions.txt"
-    except ProjectRootNotFoundError:
-        return  # not inside a checkout; nothing to point at
+    suppressions = root / ".config" / "sanitizers" / "lsan_suppressions.txt"
     if suppressions.is_file():
         env["LSAN_OPTIONS"] = f"suppressions={suppressions.as_posix()}"
 
 
-def load_build_env(cfg: Config, build_dir: Path) -> dict[str, str]:
-    """Return the environment for build/test/run subprocesses.
+def load_build_env(cfg: Config, root: Path, build_dir: Path) -> dict[str, str]:
+    """Return the environment for build/test/run subprocesses of the checkout at *root*.
 
-    Falls back to the current ``os.environ`` when no toolchain scripts are
-    configured (e.g. inside the intel/llvm Docker image where the compiler is
-    already on PATH).
+    sushicore supplies the toolchain's part: its script or vcvars, read once per tree, and the
+    folders of its programs and libraries. The steps after it are this module's own.
     """
-    build_dir.mkdir(parents=True, exist_ok=True)
-    cache_file = build_dir / CACHE_NAME
-    key = _cache_key(cfg)
-
-    def finish(env: dict[str, str]) -> dict[str, str]:
-        """The steps that are this module's own, applied to every path out."""
-        _inject_toolchain_paths(cfg, env)
-        _inject_rocm_runtime(cfg, build_dir, env)
-        _inject_sanitizer_options(env)
-        return env
-
-    cached = read_cache(cache_file, key)
-    if cached is not None:
-        return finish(merge_env(os.environ, cached))
-
-    snapshot = (
-        snapshot_windows(cfg, console) if cfg.is_windows else _snapshot_linux(cfg)
-    )
-    if not snapshot:
-        return finish(dict(os.environ))
-
-    write_cache(cache_file, key, snapshot)
-    return finish(merge_env(os.environ, snapshot))
+    env = StackBuildEnv(profile=PROFILE, console=console, find_root=lambda: root,
+                        cache_name=CACHE_NAME).load(cfg, build_dir)
+    _inject_rocm_runtime(cfg, root, build_dir, env)
+    _inject_sanitizer_options(root, env)
+    return env
