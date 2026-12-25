@@ -315,6 +315,11 @@ them. Presetting `SR_NVCC` and `SR_HIPCC` is what `find_program` already honours
 presetting `SR_CUDA_ARCH` and `SR_AMD_ARCH` is the documented way to state an architecture
 without probing for one, so a test can put a vendor in either state without owning a card.
 
+## tests/cmake_runs.py
+
+`configure_project` and `run_script` run CMake for the tests of the CMake files. The configure names a
+generator, because without one CMake on Windows searches the machine for Visual Studio at every call.
+
 ## tests/test_gpu_probe_paths.py
 
 The file covers two ways the GPU probes read the machine wrongly, both silent. A bad regex

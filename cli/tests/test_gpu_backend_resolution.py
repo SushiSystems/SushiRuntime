@@ -7,24 +7,17 @@
 See cli/README.md.
 """
 
-import shutil
 import subprocess
 
 from pathlib import Path
 
 import pytest
+from cmake_runs import configure_project
 
 pytestmark = pytest.mark.medium
 
 
 GPU_DIR = Path(__file__).resolve().parents[2] / "cmake" / "gpu"
-
-
-def _cmake() -> str:
-    exe = shutil.which("cmake")
-    if exe is None:
-        pytest.skip("no cmake on PATH")
-    return exe
 
 
 def _configure(tmp_path: Path, **cache) -> subprocess.CompletedProcess:
@@ -47,10 +40,7 @@ def _configure(tmp_path: Path, **cache) -> subprocess.CompletedProcess:
         encoding="utf-8",
     )
 
-    arguments = [_cmake(), "-S", str(source), "-B", str(tmp_path / "build")]
-    arguments += [f"-D{name}={value}" for name, value in cache.items()]
-
-    return subprocess.run(arguments, capture_output=True, text=True, check=False)
+    return configure_project(source, tmp_path / "build", **cache)
 
 
 def _flat(text: str) -> str:

@@ -13,6 +13,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from cmake_runs import configure_project
 
 from sushicore.cmake_modules import K_CMAKE_MODULES
 
@@ -112,9 +113,6 @@ class Tree:
         The project enables no language, so CMake refuses to generate its programs and the exit
         code says nothing about the configure before it.
         """
-        cmake = shutil.which("cmake")
-        if cmake is None:
-            pytest.skip("no cmake on PATH")
         compiler = self.compiler_root / "bin" / K_COMPILERS[toolchain]
         (self._folder / "CMakeLists.txt").write_text(
             "cmake_minimum_required(VERSION 3.29)\n"
@@ -127,11 +125,9 @@ class Tree:
             "set(CMAKE_FIND_USE_CMAKE_SYSTEM_PATH FALSE)\n"
             + K_REPORT + body, encoding="utf-8")
         # On Linux the configure adds the GCC of the machine to every target unless this is empty.
-        arguments = [cmake, "-S", str(self._folder), "-B", str(self._folder / "build"),
-                     f"-DCMAKE_PREFIX_PATH={(self._folder / 'prefix').as_posix()}",
-                     "-DSR_GCC_TOOLCHAIN="]
-        arguments += [f"-D{name}={value}" for name, value in cache.items()]
-        return subprocess.run(arguments, capture_output=True, text=True, check=False)
+        entries = {"CMAKE_PREFIX_PATH": (self._folder / "prefix").as_posix(),
+                   "SR_GCC_TOOLCHAIN": "", **cache}
+        return configure_project(self._folder, self._folder / "build", **entries)
 
 
 def _reported(result: subprocess.CompletedProcess) -> dict[str, str]:

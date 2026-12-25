@@ -8,24 +8,16 @@ See cli/README.md.
 """
 
 import re
-import shutil
-import subprocess
 
 from pathlib import Path
 
 import pytest
+from cmake_runs import configure_project, run_script
 
 pytestmark = pytest.mark.medium
 
 
 GPU_DIR = Path(__file__).resolve().parents[2] / "cmake" / "gpu"
-
-
-def _cmake() -> str:
-    exe = shutil.which("cmake")
-    if exe is None:
-        pytest.skip("no cmake on PATH")
-    return exe
 
 
 def _script(tmp_path: Path, body: str) -> str:
@@ -34,9 +26,7 @@ def _script(tmp_path: Path, body: str) -> str:
         f'include("{(GPU_DIR / "GpuBackend.cmake").as_posix()}")\n{body}',
         encoding="utf-8",
     )
-    result = subprocess.run(
-        [_cmake(), "-P", str(script)], capture_output=True, text=True, check=False
-    )
+    result = run_script(script)
     assert result.returncode == 0, result.stderr
     return result.stdout
 
@@ -158,11 +148,8 @@ def _publish(tmp_path: Path, candidates: str, preset: str | None) -> list[str]:
         encoding="utf-8",
     )
 
-    arguments = [_cmake(), "-S", str(source), "-B", str(tmp_path / "build")]
-    if preset is not None:
-        arguments.append(f"-DSR_CUDA_ARCH={preset}")
-
-    result = subprocess.run(arguments, capture_output=True, text=True, check=False)
+    cache = {} if preset is None else {"SR_CUDA_ARCH": preset}
+    result = configure_project(source, tmp_path / "build", **cache)
     assert result.returncode == 0, result.stderr
     return _reported(result.stdout, "PUBLISHED")
 

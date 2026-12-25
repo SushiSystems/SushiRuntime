@@ -106,15 +106,17 @@ def test_describe_lists_every_visible_command():
     assert {name.split()[0] for name in names} >= set(K_SUSHICORE_GROUPS)
 
 
-def _checkout(root: Path) -> None:
-    """Writes the root marker of a checkout with no configuration of its own."""
+def _checkout(root: Path, monkeypatch) -> None:
+    """Enters a checkout with no configuration of its own, in the environment or in a file."""
     (root / cli.PROFILE.root_marker).write_text("", encoding="utf-8")
+    for name in [name for name in os.environ if name.startswith(("SR_", "SUSHISTACK_"))]:
+        monkeypatch.delenv(name)
+    monkeypatch.chdir(root)
 
 
 def test_config_reports_the_resolved_configuration(tmp_path, monkeypatch):
     """`sr config` reports the configuration of a checkout and exits 0."""
-    _checkout(tmp_path)
-    monkeypatch.chdir(tmp_path)
+    _checkout(tmp_path, monkeypatch)
     result = CliRunner().invoke(app, ["config"])
     assert result.exit_code == 0, result.output
 
@@ -122,8 +124,7 @@ def test_config_reports_the_resolved_configuration(tmp_path, monkeypatch):
 @pytest.mark.parametrize("flag", ["--all", "-a"])
 def test_env_keeps_its_own_asan_flag(flag, tmp_path, monkeypatch):
     """`sr env --asan` reads the environment of the sanitizer tree, with --all or without."""
-    _checkout(tmp_path)
-    monkeypatch.chdir(tmp_path)
+    _checkout(tmp_path, monkeypatch)
     assert CliRunner().invoke(app, ["env", flag, "--asan"]).exit_code == 0
     assert (tmp_path / "build" / "asan-release").is_dir()
 
