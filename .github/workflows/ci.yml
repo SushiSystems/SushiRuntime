@@ -64,9 +64,9 @@ jobs:
           python-version: "3.11"
       - name: python -m pip install pytest pytest-timeout pyflakes -e ./cli
         run: python -m pip install pytest pytest-timeout pyflakes -e ./cli
-      - name: python -m pyflakes sushiruntime
+      - name: python -m pyflakes sushiruntime tests
         working-directory: cli
-        run: python -m pyflakes sushiruntime
+        run: python -m pyflakes sushiruntime tests
       - name: python -m pytest tests -q
         working-directory: cli
         run: python -m pytest tests -q

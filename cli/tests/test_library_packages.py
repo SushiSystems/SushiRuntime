@@ -13,7 +13,7 @@ import pytest
 from sushicore.provision.sushi_packages import configure_arguments
 from typer.testing import CliRunner
 
-from sushiruntime import cli, config
+from sushiruntime import cli
 from sushiruntime.config import Config
 from sushiruntime.services import build, library_packages, run_environment
 from sushiruntime.services.build_trees import BuildType
