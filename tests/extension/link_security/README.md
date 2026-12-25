@@ -112,7 +112,8 @@ The vectors are those of RFC 7748, sections 5.2 and 6.1.
 | Test | What it proves |
 | --- | --- |
 | `Small_X25519Product.X25519ReturnsThePublishedProduct` | Both products of section 5.2, one of a point whose highest bit is set, equal the published points. |
-| `Small_X25519.X25519ReturnsThePublishedKeyAfterOneRound`, `Medium_X25519.X25519ReturnsThePublishedKeyAfterAThousandRounds` | The rounds of section 5.2, each of which multiplies the last result, end at the published keys. |
+| `Small_X25519.X25519ReturnsThePublishedKeyAfterOneRound`, `Large_X25519.X25519ReturnsThePublishedKeyAfterAThousandRounds` | The rounds of section 5.2, each of which multiplies the last result, end at the published keys. A round costs 5 to 10 ms in a debug build on a CI runner, so the thousand are large. |
+| `Medium_X25519.X25519ReturnsTheKeyOfOpenSSLAfterAHundredRounds` | The key after a hundred of these rounds is the one OpenSSL 3.5 computes. The standard publishes none for that count; OpenSSL gives its keys for 1 and 1000 rounds. |
 | `Small_X25519.X25519PublicKeyReturnsThePublishedKey`, `X25519SharedValueReturnsThePublishedValue` | Bob's public key and the value he shares with Alice are those of section 6.1. |
 | `Small_X25519SmallOrder.X25519SharedValueRefusesThePoint` | One row per point that gives zero with every key: there is no shared value. |
 

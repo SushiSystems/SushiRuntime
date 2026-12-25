@@ -133,8 +133,14 @@ TEST(Small_X25519, X25519ReturnsThePublishedKeyAfterOneRound)
     EXPECT_EQ(key_after(1), "422c8e7a6227d7bca1350b3e2bb7279f7897b87bb6854b783c60e80311ae3079");
 }
 
+/** @brief Tests that a hundred rounds, each on the last product, give the key OpenSSL gives. */
+TEST(Medium_X25519, X25519ReturnsTheKeyOfOpenSSLAfterAHundredRounds)
+{
+    EXPECT_EQ(key_after(100), "b1a5a73158904c020866c13939dd7e1aa26852ee1d2609c92e5a8f1debe2150a");
+}
+
 /** @brief Tests that a thousand rounds, each on the last product, give the published key. */
-TEST(Medium_X25519, X25519ReturnsThePublishedKeyAfterAThousandRounds)
+TEST(Large_X25519, X25519ReturnsThePublishedKeyAfterAThousandRounds)
 {
     EXPECT_EQ(key_after(1000),
               "684cf59ba83309552800ef566f2f4d3c1c3887c49360e3875f2eb94d99532c51");
