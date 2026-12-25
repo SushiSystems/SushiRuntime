@@ -39,6 +39,7 @@
 
 #include <SushiRuntime/core/error.hpp>
 #include <SushiRuntime/log/logger.hpp>
+#include <SushiRuntime/sycl/backend_name.hpp>
 #include <SushiRuntime/topology/topology_log_category.hpp>
 
 namespace SushiRuntime
@@ -100,30 +101,20 @@ namespace SushiRuntime
                     return {};
                 }
             }
+
             /** @brief Returns the backend that reports a device; the host backend for any other. */
             DeviceBackend backend_of(const sycl::device& device)
             {
                 switch (device.get_backend())
                 {
-#if defined(SYCL_IMPLEMENTATION_ACPP)
-                    case sycl::backend::ocl:
+                    case Internal::SYCL::K_OPENCL_BACKEND:
                         return DeviceBackend::OpenCL;
-                    case sycl::backend::level_zero:
+                    case Internal::SYCL::K_LEVEL_ZERO_BACKEND:
                         return DeviceBackend::LevelZero;
-                    case sycl::backend::cuda:
+                    case Internal::SYCL::K_CUDA_BACKEND:
                         return DeviceBackend::CUDA;
-                    case sycl::backend::hip:
+                    case Internal::SYCL::K_HIP_BACKEND:
                         return DeviceBackend::HIP;
-#else
-                    case sycl::backend::opencl:
-                        return DeviceBackend::OpenCL;
-                    case sycl::backend::ext_oneapi_level_zero:
-                        return DeviceBackend::LevelZero;
-                    case sycl::backend::ext_oneapi_cuda:
-                        return DeviceBackend::CUDA;
-                    case sycl::backend::ext_oneapi_hip:
-                        return DeviceBackend::HIP;
-#endif
                     default:
                         return DeviceBackend::Host;
                 }

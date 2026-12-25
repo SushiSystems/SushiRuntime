@@ -24,5 +24,5 @@ sushiruntime_add_module(
         topology_view.cpp
         uuid_device_key_source.cpp
     DEPENDS core handle log machine
-    PRIVATE_DEPENDS numa_lookup
+    PRIVATE_DEPENDS numa_lookup sycl
     EXTERNAL PkgConfig::HWLOC)

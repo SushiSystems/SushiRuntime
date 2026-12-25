@@ -2,19 +2,22 @@
 
 The module holds what every SYCL user of the tree shares. `sycl_compat.hpp` hides the
 differences between SYCL toolchains, so the rest of the tree is written once for intel-llvm,
-oneAPI, AdaptiveCpp and SushiSYCL. `external_memory_extension.hpp` does the same for the import of
-memory from another API. `error_translation.hpp` turns what SYCL code throws into an `Error`,
-`host_join.hpp` orders work of one SYCL context after events of another, and `event_wait.hpp` waits
-for an event.
+oneAPI, AdaptiveCpp and SushiSYCL. `backend_name.hpp` does the same for the names of the backends,
+and `external_memory_extension.hpp` for the import of memory from another API. `error_translation.hpp`
+turns what SYCL code throws into an `Error`, `host_join.hpp` orders work of one SYCL context after
+events of another, and `event_wait.hpp` waits for an event.
 The module is internal: its headers are for the other modules of the library and are not installed.
 
 It depends on the SYCL headers of the toolchain and on `core`, for `Error` and `Result`.
 
 ## Public entry points
 
-`sycl_compat.hpp` declares the helpers that submit a host task the same way on every
-toolchain. A module that needs a toolchain-specific spelling adds it here, not at its call
-site.
+`sycl_compat.hpp` declares the helpers that submit a host task the same way on every toolchain, and
+the one that says where SYCL reports only host USM. A module that needs a toolchain-specific
+spelling adds it here, not at its call site.
+
+`backend_name.hpp` defines a constant for each backend, `Internal::SYCL::K_CUDA_BACKEND` for one, and
+`Internal::SYCL::backend_name()`. No other file spells a backend for a toolchain.
 
 `external_memory_extension.hpp` defines `SR_HAS_EXTERNAL_MEMORY` and, where it is 1, the namespace
 `Internal::SYCL::ExternalMemoryExtension`. Code that imports external memory checks the macro and names
@@ -47,6 +50,18 @@ uses it. AdaptiveCpp has none, so the callable goes through AdaptiveCpp_enqueue_
 the custom operation runs on the host once its dependencies are satisfied. Its interop_handle
 argument is unused, and the lambda accepts it generically so that its type need not be named. The
 callable takes no arguments.
+
+### reports_only_host_usm
+
+AdaptiveCpp's CPU backend reports shared and device USM as host USM, so on that device the answer of
+`get_pointer_type()` does not tell the kinds apart. The other toolchains report the kind that was
+allocated.
+
+## backend_name.hpp
+
+AdaptiveCpp names its backends `ocl`, `level_zero`, `cuda` and `hip`; DPC++ and SushiSYCL write
+`opencl` and, for the others, names such as `ext_oneapi_cuda`. The constants hide the two spellings. A
+backend outside the four, such as the CPU backends of AdaptiveCpp and SushiSYCL, is named `other`.
 
 ## external_memory_extension.hpp
 

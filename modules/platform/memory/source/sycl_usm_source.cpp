@@ -40,6 +40,7 @@
 #include <vector>
 
 #include <SushiRuntime/core/assert.hpp>
+#include <SushiRuntime/sycl/sycl_compat.hpp>
 
 namespace SushiRuntime
 {
@@ -162,11 +163,10 @@ namespace SushiRuntime
             {
                 return std::nullopt;
             }
-#if defined(__ACPP__) || defined(__HIPSYCL__)
-            // AdaptiveCpp's host backend names shared USM host USM, so a host answer there is no answer.
-            if (kind == sycl::usm::alloc::host && queue_at(device_index).get_device().is_cpu())
+            // Where SYCL reports only host USM, that answer says nothing about the kind.
+            if (kind == sycl::usm::alloc::host &&
+                Detail::reports_only_host_usm(queue_at(device_index).get_device()))
                 return std::nullopt;
-#endif
             switch (kind)
             {
                 case sycl::usm::alloc::host:   return USMKind::Host;

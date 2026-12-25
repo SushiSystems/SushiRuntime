@@ -23,7 +23,7 @@
 
 /**
  * @file sycl_compat.hpp
- * @brief Declares helpers that hide host-task differences between SYCL toolchains.
+ * @brief Declares helpers that hide host-task and USM differences between SYCL toolchains.
  * @author Mustafa Garip
  * @see modules/foundation/sycl/README.md
  */
@@ -32,6 +32,8 @@
 
 #include <type_traits>
 #include <utility>
+
+#include <sycl/sycl.hpp>
 
 namespace SushiRuntime
 {
@@ -65,5 +67,15 @@ namespace SushiRuntime
             }
         }
 
+        /** @brief Returns whether SYCL reports every allocation of @p device as host USM. */
+        [[nodiscard]] inline bool reports_only_host_usm(const sycl::device& device)
+        {
+#if defined(SYCL_IMPLEMENTATION_ACPP)
+            return device.is_cpu();
+#else
+            static_cast<void>(device);
+            return false;
+#endif
+        }
     } // namespace Detail
 } // namespace SushiRuntime

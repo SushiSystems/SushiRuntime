@@ -83,3 +83,15 @@ TEST_F(Medium_SYCLCompat, AHostTaskRunsOnce)
     }).wait();
     EXPECT_EQ(calls.load(), 1);
 }
+
+/** @brief Tests that the USM answer holds for the device: a shared allocation is reported as shared, or as host. */
+TEST_F(Medium_SYCLCompat, TheHostUSMAnswerHoldsForTheDevice)
+{
+    int* const shared = sycl::malloc_shared<int>(1, queue());
+    ASSERT_NE(shared, nullptr);
+
+    const sycl::usm::alloc kind = sycl::get_pointer_type(shared, queue().get_context());
+    sycl::free(shared, queue());
+
+    EXPECT_EQ(Detail::reports_only_host_usm(queue().get_device()), kind == sycl::usm::alloc::host);
+}

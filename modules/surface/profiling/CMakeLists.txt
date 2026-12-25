@@ -25,4 +25,5 @@ sushiruntime_add_module(
         execution
         context_access
         device
+        sycl
     PUBLIC_EXTERNAL SushiProfiler::SushiProfiler)

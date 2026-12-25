@@ -49,6 +49,7 @@
 #include <SushiRuntime/machine/node_split.hpp>
 #include <SushiRuntime/machine/part_kernels.hpp>
 #include <SushiRuntime/memory/residency_directory.hpp>
+#include <SushiRuntime/sycl/sycl_compat.hpp>
 #include <SushiRuntime/task/handle_location.hpp>
 #include <SushiRuntime/task/queue_part_runner.hpp>
 #include <SushiRuntime/task/split_dispatch.hpp>
@@ -151,11 +152,7 @@ namespace
                 gate.pass();
                 done();
             };
-#if defined(__ACPP__) || defined(__HIPSYCL__)
-            handler.AdaptiveCpp_enqueue_custom_operation([step](auto&&) { step(); });
-#else
-            handler.host_task(step);
-#endif
+            SushiRuntime::Detail::enqueue_host_task(handler, step);
         });
     }
 

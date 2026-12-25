@@ -50,6 +50,7 @@
 #include <SushiRuntime/api/vocabulary/dependencies.hpp>
 #include <SushiRuntime/machine/device_description.hpp>
 #include <SushiRuntime/machine/device_kind.hpp>
+#include <SushiRuntime/sycl/backend_name.hpp>
 #include <SushiRuntime/task/handle_location.hpp>
 #include <SushiRuntime/report/transfer_observer.hpp>
 
@@ -74,21 +75,13 @@ namespace CrossVendorCopyTests
         /** @brief Returns whether a backend is the CUDA backend. */
         bool is_cuda(sycl::backend backend) noexcept
         {
-#if defined(SYCL_IMPLEMENTATION_ACPP)
-            return backend == sycl::backend::cuda;
-#else
-            return backend == sycl::backend::ext_oneapi_cuda;
-#endif
+            return backend == Internal::SYCL::K_CUDA_BACKEND;
         }
 
         /** @brief Returns whether a backend is the HIP backend. */
         bool is_hip(sycl::backend backend) noexcept
         {
-#if defined(SYCL_IMPLEMENTATION_ACPP)
-            return backend == sycl::backend::hip;
-#else
-            return backend == sycl::backend::ext_oneapi_hip;
-#endif
+            return backend == Internal::SYCL::K_HIP_BACKEND;
         }
 
         /** @brief Returns the index of the first GPU of the runtime whose backend @p wanted accepts. */

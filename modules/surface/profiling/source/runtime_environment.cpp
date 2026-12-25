@@ -41,6 +41,7 @@
 #include <SushiRuntime/core/version.hpp>
 #include <SushiRuntime/machine/device_description.hpp>
 #include <SushiRuntime/profile/profile_gate.hpp>
+#include <SushiRuntime/sycl/backend_name.hpp>
 
 namespace SushiRuntime
 {
@@ -63,35 +64,6 @@ namespace SushiRuntime
                         break;
                 }
                 return "other";
-            }
-
-            /** @brief Returns the spelling of a SYCL backend. */
-            const char* backend_name(sycl::backend backend) noexcept
-            {
-                switch (backend)
-                {
-#if defined(SYCL_IMPLEMENTATION_ACPP)
-                    case sycl::backend::ocl:
-                        return "opencl";
-                    case sycl::backend::level_zero:
-                        return "level_zero";
-                    case sycl::backend::cuda:
-                        return "cuda";
-                    case sycl::backend::hip:
-                        return "hip";
-#else
-                    case sycl::backend::opencl:
-                        return "opencl";
-                    case sycl::backend::ext_oneapi_level_zero:
-                        return "level_zero";
-                    case sycl::backend::ext_oneapi_cuda:
-                        return "cuda";
-                    case sycl::backend::ext_oneapi_hip:
-                        return "hip";
-#endif
-                    default:
-                        return "other";
-                }
             }
 
             /** @brief Returns how this library was compiled: release when assertions are off. */
@@ -158,7 +130,7 @@ namespace SushiRuntime
                     const std::string key = prefix + "device." + std::to_string(device.index) + ".";
                     set_fact(facts.environment, key + "name", device.name);
                     set_fact(facts.environment, key + "kind", kind_name(device.kind));
-                    set_fact(facts.environment, key + "backend", backend_name(device.backend));
+                    set_fact(facts.environment, key + "backend", Internal::SYCL::backend_name(device.backend));
                     set_fact(facts.environment, key + "driver", runtime->driver_of(device.index));
                     set_fact(facts.environment, key + "memory_bytes", std::to_string(device.memory_bytes));
                     set_fact(facts.environment, key + "compute_units", std::to_string(device.compute_units));

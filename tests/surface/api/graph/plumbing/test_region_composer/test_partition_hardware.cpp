@@ -59,6 +59,7 @@
 #include <SushiRuntime/core/clock.hpp>
 #include <SushiRuntime/memory/system_memory_probe.hpp>
 #include <SushiRuntime/report/partition_report.hpp>
+#include <SushiRuntime/sycl/backend_name.hpp>
 
 using namespace SushiRuntime;
 
@@ -125,21 +126,13 @@ namespace PartitionHardwareTests
         /** @brief Returns whether a backend is the CUDA backend. */
         bool is_cuda(sycl::backend backend) noexcept
         {
-#if defined(SYCL_IMPLEMENTATION_ACPP)
-            return backend == sycl::backend::cuda;
-#else
-            return backend == sycl::backend::ext_oneapi_cuda;
-#endif
+            return backend == Internal::SYCL::K_CUDA_BACKEND;
         }
 
         /** @brief Returns whether a backend is the HIP backend. */
         bool is_hip(sycl::backend backend) noexcept
         {
-#if defined(SYCL_IMPLEMENTATION_ACPP)
-            return backend == sycl::backend::hip;
-#else
-            return backend == sycl::backend::ext_oneapi_hip;
-#endif
+            return backend == Internal::SYCL::K_HIP_BACKEND;
         }
 
         /** @brief Returns the index of the first GPU whose backend @p wanted accepts. */

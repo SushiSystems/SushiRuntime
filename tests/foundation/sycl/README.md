@@ -22,6 +22,15 @@ number of steps each of the 12,288 work-items takes.
 The file compiles the header alone and holds at compile time that DPC++ and SushiSYCL import external
 memory, so a renamed macro of either stops the build and no test skips in silence.
 
+## test_backend_name.cpp
+
+The file tests the text name of a backend, which the log, the profile and the recorded facts state.
+
+| Test | What it proves |
+| --- | --- |
+| `AKnownBackendHasItsName` | OpenCL, Level Zero, CUDA and HIP have their names on every toolchain. |
+| `AnUnknownBackendIsOther` | A backend the library does not know is named `other`. |
+
 ## test_error_translation.cpp
 
 The file tests the SYCL error translation: device codes, allocation failures and other throws.
@@ -56,10 +65,11 @@ The file tests submit_host_join() on two queues of the program's device, each in
 
 ## test_sycl_compat.cpp
 
-The file tests the host task trait and enqueue_host_task() on the program's queue, which the fixture base
+The file tests the host task trait, enqueue_host_task() and reports_only_host_usm() on the program's queue, which the fixture base
 of `tests/support/runtime_environment.hpp` hands out.
 
 | Test | What it proves |
 | --- | --- |
 | `Small_SYCLCompat.TheTraitSeesAHostTaskMemberAndNoOther` | The trait is true for a handler type with a `host_task` member and false for one without. |
 | `Medium_SYCLCompat.AHostTaskRunsOnce` | A host task enqueued through the shim runs once before wait() returns. |
+| `Medium_SYCLCompat.TheHostUSMAnswerHoldsForTheDevice` | `reports_only_host_usm()` is true exactly where SYCL reports a shared allocation as host USM. |

@@ -20,6 +20,7 @@
 /* implied. See the License for the specific language governing           */
 /* permissions and limitations under the License.                         */
 /**************************************************************************/
+
 /**
  * @file test_recorder_ordered_task.cpp
  * @brief Tests when a task that follows another task of a Recorder is launched on the scheduler.
@@ -43,6 +44,7 @@
 #include <SushiRuntime/api/graph/node_options.hpp>
 #include <SushiRuntime/api/runtime/runtime.hpp>
 #include <SushiRuntime/api/vocabulary/dependencies.hpp>
+#include <SushiRuntime/sycl/sycl_compat.hpp>
 
 #include "support/runtime_environment.hpp"
 
@@ -107,11 +109,7 @@ namespace
                         static_cast<void>(shared->released.wait_for(K_HELD_OPEN));
                         shared->first_ended.store(true);
                     };
-#if defined(__ACPP__) || defined(__HIPSYCL__)
-                    handler.AdaptiveCpp_enqueue_custom_operation([hold](auto&&) { hold(); });
-#else
-                    handler.host_task(hold);
-#endif
+                    SushiRuntime::Detail::enqueue_host_task(handler, hold);
                 });
             }, options);
         graph.recorder().task(Access(Reads(words), Writes()),
@@ -124,11 +122,7 @@ namespace
                 return queue.submit([&](sycl::handler& handler)
                 {
                     handler.depends_on(events);
-#if defined(__ACPP__) || defined(__HIPSYCL__)
-                    handler.AdaptiveCpp_enqueue_custom_operation([](auto&&) {});
-#else
-                    handler.host_task([] {});
-#endif
+                    SushiRuntime::Detail::enqueue_host_task(handler, [] {});
                 });
             }, options);
 

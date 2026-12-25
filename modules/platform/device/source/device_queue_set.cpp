@@ -47,6 +47,7 @@
 #include <SushiRuntime/profile/profile.hpp>
 #include <SushiRuntime/device/device_log_category.hpp>
 #include <SushiRuntime/device/sycl_queue_factory.hpp>
+#include <SushiRuntime/sycl/backend_name.hpp>
 #include <SushiRuntime/sycl/error_translation.hpp>
 
 namespace SushiRuntime
@@ -73,35 +74,6 @@ namespace SushiRuntime
             {
                 return QueueFlavour{(offset & K_IN_ORDER_OFFSET) != 0,
                                     (offset & K_PROFILING_OFFSET) != 0};
-            }
-
-            /** @brief Returns the name of a SYCL backend as the device line prints it. */
-            const char* backend_name(sycl::backend backend) noexcept
-            {
-                switch (backend)
-                {
-#if defined(SYCL_IMPLEMENTATION_ACPP)
-                    case sycl::backend::ocl:
-                        return "opencl";
-                    case sycl::backend::level_zero:
-                        return "level_zero";
-                    case sycl::backend::cuda:
-                        return "cuda";
-                    case sycl::backend::hip:
-                        return "hip";
-#else
-                    case sycl::backend::opencl:
-                        return "opencl";
-                    case sycl::backend::ext_oneapi_level_zero:
-                        return "level_zero";
-                    case sycl::backend::ext_oneapi_cuda:
-                        return "cuda";
-                    case sycl::backend::ext_oneapi_hip:
-                        return "hip";
-#endif
-                    default:
-                        return "other";
-                }
             }
 
             /** @brief Returns the SYCL device of every descriptor, in order. */
@@ -181,7 +153,7 @@ namespace SushiRuntime
                 SR_LOG_INFO(K_DEVICE_LOG_CATEGORY,
                             "Device: {} | Backend: {} | Driver: {} | NUMA: {} | Memory: {} MB | "
                             "Compute units: {}",
-                            info.name, backend_name(info.backend),
+                            info.name, Internal::SYCL::backend_name(info.backend),
                             info.driver_version, info.numa_node,
                             info.memory_bytes / (1024 * 1024), info.compute_units);
 

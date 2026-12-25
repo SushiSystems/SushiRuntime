@@ -54,6 +54,7 @@
 #include <SushiRuntime/region/liveness.hpp>
 #include <SushiRuntime/report/run_report.hpp>
 #include <SushiRuntime/sycl/external_memory_extension.hpp>
+#include <SushiRuntime/sycl/sycl_compat.hpp>
 
 #include "support/buffer_contents.hpp"
 #include "support/host_runtime.hpp"
@@ -453,10 +454,8 @@ class Medium_InteropBorrowHostUSM : public Medium_InteropBorrow
 TEST_F(Medium_InteropBorrowHostUSM, AMismatchedResidencyIsRefusedWithBothNames)
 {
     sycl::queue& device_queue = runtime().advanced().queue(DeviceIndex{0});
-#if defined(__ACPP__) || defined(__HIPSYCL__)
-    if (device_queue.get_device().is_cpu())
-        GTEST_SKIP() << "AdaptiveCpp's host backend names every allocation host USM";
-#endif
+    if (SushiRuntime::Detail::reports_only_host_usm(device_queue.get_device()))
+        GTEST_SKIP() << "SYCL reports every allocation of this device as host USM";
     std::uint32_t* memory = sycl::malloc_host<std::uint32_t>(4, device_queue);
     ASSERT_NE(memory, nullptr);
     const LivenessToken owner = make_liveness();
