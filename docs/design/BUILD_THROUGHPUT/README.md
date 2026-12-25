@@ -1,6 +1,6 @@
 # Build throughput
 
-**Status:** Open — phases 1-5 to be verified
+**Status:** Open — phases 1-6 to be verified
 **About:** SushiBuild policy adoption, opt-in header checks, bounded SYCL linking, compute-GPU targeting, shared PCH and test kernel consolidation
 **Modules:** `cmake`
 
@@ -113,9 +113,16 @@ repeated test kernels alongside shared PCH and host test unity batching.
   missing `#include` lines and internal-module leaks before install; gating them behind
   `SR_HEADER_CHECKS OFF` (matching SushiBLAS's `SB_HEADER_CHECKS`) preserves the check for CI and
   explicit verification runs.
-- **Merging SushiRuntime's `cmake/Sycl.cmake` into `sushicore`.** Rejected because `sushicore`'s
-  `OVERVIEW.md` explicitly records that SushiRuntime owns toolchain selection while head modules
-  consume it.
+
+### The toolchains move to sushicore (phase 6)
+
+`cmake/Sycl.cmake` stayed here because SushiRuntime alone chose the toolchain. The owner asked for
+the choice in SushiBLAS, SushiAI and SushiEngine too, and sushicore's
+[SYCL_TOOLCHAINS](https://github.com/SushiSystems/SushiCore/blob/main/docs/design/SYCL_TOOLCHAINS/README.md) designs it: one Python class and one CMake file per
+toolchain, both in sushicore, and one choice that goes down with the build. The four files of
+`cmake/sycl/` and `cli/sushiruntime/toolchains/` are where they start. The tests set aside per
+toolchain, the detection of the GPUs and the package files a consumer without sushicore reads stay
+here. `sr toolchain` and `SR_SYCL_TOOLCHAIN` keep their meaning.
 
 ## Phases
 
@@ -126,6 +133,7 @@ repeated test kernels alongside shared PCH and host test unity batching.
 | 3 | Apply bounded SYCL parallel link jobs and drop device links from host-only executables | building |
 | 4 | Refine DetectGpu auto-detection so development builds skip unused integrated GPUs | building |
 | 5 | Consolidate shared test kernels out of 83 test device units and enable shared PCH and host test unity batching | building |
+| 6 | Take the toolchain classes and their CMake files from sushicore. Done when: cli/sushiruntime/toolchains/ is gone, cmake/sycl/ holds the tests set aside and the package files alone, and the toolchain tests pass unchanged | planned |
 
 ## Open questions
 
