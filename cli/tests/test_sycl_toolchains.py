@@ -181,8 +181,10 @@ class Tree:
             "set(CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH FALSE)\n"
             "set(CMAKE_FIND_USE_CMAKE_SYSTEM_PATH FALSE)\n"
             + K_SUSHICORE + K_REPORT + body, encoding="utf-8")
+        # On Linux the configure adds the GCC of the machine to every target unless this is empty.
         arguments = [cmake, "-S", str(self._folder), "-B", str(self._folder / "build"),
-                     f"-DCMAKE_PREFIX_PATH={(self._folder / 'prefix').as_posix()}"]
+                     f"-DCMAKE_PREFIX_PATH={(self._folder / 'prefix').as_posix()}",
+                     "-DSR_GCC_TOOLCHAIN="]
         arguments += [f"-D{name}={value}" for name, value in cache.items()]
         return subprocess.run(arguments, capture_output=True, text=True, check=False)
 
