@@ -75,6 +75,7 @@ namespace SushiRuntime
 
             for (const auto& space : spaces.owned)
                 spaces.views.push_back(space.get());
+            spaces.first_file_id = spaces.owned.size();
             return spaces;
         }
 
@@ -101,8 +102,8 @@ namespace SushiRuntime
         bool remove_file_space_from(RuntimeMemorySpaces& spaces, MemorySpaceID id)
         {
             const std::uint32_t index = id.value();
-            if (index >= spaces.owned.size() || spaces.vacant_file_ids.count(index) != 0 ||
-                dynamic_cast<const Memory::FileMemorySpace*>(spaces.owned[index].get()) == nullptr)
+            if (index < spaces.first_file_id || index >= spaces.owned.size() ||
+                spaces.vacant_file_ids.count(index) != 0)
                 return false;
             // An empty range keeps the id an index while no buffer can be held there.
             auto vacant = std::make_unique<Memory::FileMemorySpace>(id, Memory::FileRange{});

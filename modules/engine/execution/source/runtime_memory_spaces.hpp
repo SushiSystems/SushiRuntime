@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <set>
@@ -49,6 +50,7 @@ namespace SushiRuntime
         {
             std::vector<std::unique_ptr<Memory::MemorySpace>> owned; /**< The spaces. */
             std::vector<const Memory::MemorySpace*> views;           /**< The same spaces, read-only. */
+            std::size_t first_file_id = 0;                           /**< Every id from here on names a file space. */
             std::set<std::uint32_t> vacant_file_ids;                 /**< Ids of removed file spaces, lowest first. */
         };
 

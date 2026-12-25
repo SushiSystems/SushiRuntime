@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 2026-12-25 — execution: Told file spaces from the host's and the devices' by their id, in place of a cast to the class (`runtime_memory_spaces.cpp`).
 - 2026-12-25 — topology: Gave the thread binding and the host memory probe one file for Windows and one for POSIX, in place of a branch in each (`modules/platform/`).
 - 2026-12-25 — sycl: Named AdaptiveCpp and its version in the profile's `sushiruntime.sycl_toolchain` fact and in the rows of `graph_runtimes`, which said `unknown` (`modules/foundation/sycl/`).
 - 2026-12-25 — graph_runtimes: Named SushiSYCL and its version in the rows it measures, which said `unknown` (`applications/benchmarks/graph_runtimes/`).
