@@ -774,7 +774,7 @@ TEST_F(Small_RunDriver, AStepHookLargerThanTheInlineStorageRuns)
     EXPECT_EQ(seen, 7u);
 }
 
-#if defined(SYCL_IMPLEMENTATION_ONEAPI)
+#if !defined(SYCL_IMPLEMENTATION_ACPP)
 namespace
 {
     /** @brief Records a graph whose task throws from a host_task, an error SYCL reports only asynchronously. */

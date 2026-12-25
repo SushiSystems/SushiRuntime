@@ -143,7 +143,7 @@ TEST_F(Medium_EventWaitOnACPUDevice, RegressionThreadsThatWaitAtOnceAllReturn)
     EXPECT_EQ(copy_on_threads(8, 2000), std::vector<int>(8, 2000));
 }
 
-#if defined(SYCL_IMPLEMENTATION_ONEAPI)
+#if !defined(SYCL_IMPLEMENTATION_ACPP)
 /** @brief Tests that wait_and_throw() on a pending host task raises what the task throws. */
 TEST_F(Medium_EventWaitOnACPUDevice, WaitAndThrowRaisesTheErrorOfAPendingHostTask)
 {

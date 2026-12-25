@@ -85,6 +85,13 @@ namespace
     constexpr bool K_COUNTER_SEES_THE_LIBRARY = true;
 #endif
 
+    // Says whether SYCL's own submission allocates the same number of times per call; see README.md.
+#if defined(SYCL_IMPLEMENTATION_ACPP)
+    constexpr bool K_SUBMISSIONS_ALLOCATE_ALIKE = false;
+#else
+    constexpr bool K_SUBMISSIONS_ALLOCATE_ALIKE = true;
+#endif
+
     constexpr std::size_t N            = 4096;
     constexpr std::size_t K_WARMUP_TICKS = 8;
     constexpr std::size_t K_TICKS        = 64;
@@ -254,10 +261,8 @@ class Medium_SteadyStateReuse : public TestSupport::RuntimeTest
         /** @brief Skips on a toolchain whose counts are unstable and on a build whose counter cannot see the library. */
         void SetUp() override
         {
-#if defined(__ADAPTIVECPP__) || defined(__HIPSYCL__)
-            GTEST_SKIP() << "AdaptiveCpp's submission allocates a different number of times per call, so "
-                            "the counts these tests compare are not stable there; see README.md.";
-#endif
+            if (!K_SUBMISSIONS_ALLOCATE_ALIKE)
+                GTEST_SKIP() << "this SYCL's submission allocates a different number of times per call; see README.md";
             if (!K_COUNTER_SEES_THE_LIBRARY)
                 GTEST_SKIP() << "the allocation counter does not see the library in this build; see README.md";
         }
@@ -346,10 +351,9 @@ class Medium_SteadyStateBaseline : public TestSupport::RuntimeTest
         /** @brief Skips on a toolchain whose submission allocates a different number of times per call. */
         void SetUp() override
         {
-#if defined(__ADAPTIVECPP__) || defined(__HIPSYCL__)
-            GTEST_SKIP() << "AdaptiveCpp's submission allocates a different number of times per call, so "
-                            "the counts these tests compare are not stable there; see README.md.";
-#elif defined(SYCL_IMPLEMENTATION_SUSHISYCL)
+            if (!K_SUBMISSIONS_ALLOCATE_ALIKE)
+                GTEST_SKIP() << "this SYCL's submission allocates a different number of times per call; see README.md";
+#if defined(SYCL_IMPLEMENTATION_SUSHISYCL)
             if (!K_COUNTER_SEES_THE_LIBRARY)
                 GTEST_SKIP() << "SushiSYCL submits inside its own library, which the allocation counter "
                                 "does not see in this build; see README.md.";

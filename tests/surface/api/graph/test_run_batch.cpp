@@ -140,7 +140,7 @@ TEST_F(Small_RunBatch, CancelOnAGraphOfAPendingBatchStartsNoLaterStep)
     EXPECT_TRUE(order.empty());
 }
 
-#if defined(SYCL_IMPLEMENTATION_ONEAPI)
+#if !defined(SYCL_IMPLEMENTATION_ACPP)
 /** @brief Fixture of the batch tests that need a device queue, which run on the program's runtime. */
 class Medium_RunBatch : public TestSupport::RuntimeTest
 {

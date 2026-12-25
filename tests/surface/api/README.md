@@ -225,8 +225,9 @@ one.
 | `BareSYCLAndTheChainEachAllocatePerSubmission` | Claim 4. |
 | `TheChainsGrowthDoesNotExceedBareSYCLs` | Claim 5. |
 
-The reuse and baseline tests skip on AdaptiveCpp, whose submission allocates a different number of times per call,
-so the counts they compare are not stable there. The baseline tests also skip on SushiSYCL where
+The reuse and baseline tests skip where `K_SUBMISSIONS_ALLOCATE_ALIKE` is false, which is AdaptiveCpp:
+its submission allocates a different number of times per call, so the counts they compare are not
+stable there. The baseline tests also skip on SushiSYCL where
 `K_COUNTER_SEES_THE_LIBRARY` is false: its headers allocate nothing in the program, so both counts are 0
 and comparing them proves nothing.
 
