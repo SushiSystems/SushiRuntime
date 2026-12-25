@@ -108,8 +108,8 @@ the tests, as `sr test --label package`, which installs to the build tree's own 
 directory and then builds and runs a consumer against it with nothing else on `PATH`.
 
 The prefix is emptied before each install, so `stage_tree.py` marks a folder it staged with `.sr-stage` and
-never empties the checkout, the home folder or the build tree. A folder with files and no mark is emptied
-only with `--force`.
+never empties the checkout, the home folder or the build tree. A folder of the caller's with files and no
+mark is emptied only with `--force`; the CLI's own `build/dist` always is.
 
 ## sushiruntime/services/build_trees.py
 
@@ -139,7 +139,7 @@ On Linux the tree carries UndefinedBehaviorSanitizer as well, with
 ## sushiruntime/services/compiler_choice.py
 
 A build takes the toolchain's compiler, unless a setting or `SUSHISTACK_CXX` names one. When it is
-missing the build stops and says what to do: on Windows with the command that installs it, on Linux
+missing the build stops and says what to do: on Windows how to install it, by a command or a setting, on Linux
 with the ways out, another toolchain or `--force`, which falls back to `clang++`.
 
 The ASan flags are those of the toolchain whose compiler builds the tree. oneapi names compilers to take in
@@ -171,7 +171,8 @@ instantiate a kernel, in the toolchain's own way. A Windows configure always pas
 configured with other flags there is rewritten to these. On Linux only an ASan build passes it.
 
 `ConfigureRequest` holds what a build asks the configure for, and `configure_command()` writes it: the
-arguments every system states first, then those of the system. The stamp reads the same request.
+arguments every system states, those of the system, then those of a sanitizer and of `--lean`. The stamp
+reads the same request.
 
 ### K_SANITIZER_BENCHMARKS
 
@@ -198,9 +199,9 @@ reconfigured once so that the tree is known to match the requested configuration
 
 A build never removes a tree. It refuses one that CMake cannot change in place, and the message says how
 to go on: a tree of another toolchain (`sushicore.toolchain_tree.refuse_another_toolchain`), and a tree
-of another build type or generator or for another source folder, or a `default-<type>` tree configured with
-the distributed layer on (`sushicore.tree_guard.refuse_unfit_tree`). Any other difference is configured
-in place.
+of another build type or generator, for another source folder, moved from the path it was configured at, or
+a `default-<type>` tree configured with the distributed layer on (`sushicore.tree_guard.refuse_unfit_tree`).
+Changed flags, options, packages and devices are configured in place.
 
 Every configure passes the compile and link launchers of the memory gate
 (`sushicore.build_admission.launcher_defines`), through ccache when `ccache_exe` or `PATH` has it.
@@ -217,8 +218,8 @@ comparison with other runtimes, one process per row, and builds its contenders w
 
 ## sushiruntime/services/run.py
 
-`sr run` starts one program of a built tree and returns its exit code. With a sanitizer tree it adds what
-the sanitizer needs from the environment.
+`sr run` starts one program of a built tree and returns its exit code. A program of the ASan tree runs on
+the OpenCL CPU device without the leak check, unless the environment says otherwise.
 
 ## sushiruntime/services/testing.py
 
@@ -299,9 +300,9 @@ own. A private runner gets three things wrong that `Runner` gets right: it print
 name as `argv[0]` where a resolved path belongs; and it lets a missing docker binary raise
 Python's file-not-found error in place of the shared not-found guidance.
 
-The tests pin what `docker.build` and `docker.run` hand to it: the argv without a flag and with the
-flags in use together, and that the interactive `docker run -it` invocation still lets `Runner.run`
-inherit this process's stdio exactly as `subprocess.run(cmd, cwd=str(cwd))` did.
+The tests pin what `docker.build` and `docker.run` hand to it: the argv of `build` without a flag and
+with both, the argv of `run` without a flag and with each of its two, and that the interactive
+`docker run -it` invocation still lets `Runner.run` inherit this process's stdio exactly as `subprocess.run(cmd, cwd=str(cwd))` did.
 
 ## tests/test_gpu_backend_delegation.py
 

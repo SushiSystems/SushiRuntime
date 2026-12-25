@@ -54,8 +54,8 @@ own mutex and calls no other brick while it holds it; the one exception is
 
 The directory keeps one session per peer, which has proved the secret already. `add_peer()` opens it,
 `register_worker()` turns the peer into a worker with the `Wire::WorkerRegistration` of its `REGISTER`,
-`open_worker()` lets it take tasks, and `remove_peer()` erases it. Between the two the worker is not
-alive, so no chooser sees it and `wait_for_workers()` does not count it. `standing()` answers `Unknown`, `Connected` or `Registered`, and
+`open_worker()` lets it take tasks, and `remove_peer()` erases it. A registered worker that is not open is
+not alive, so no chooser sees it and `wait_for_workers()` does not count it. `standing()` answers `Unknown`, `Connected` or `Registered`, and
 `take_unregistered()` lists each peer once that stayed `Connected` past a limit.
 
 ### Facts per worker

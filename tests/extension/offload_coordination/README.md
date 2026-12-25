@@ -153,7 +153,7 @@ the two instances hold different bytes, so the chunk tells which one was read.
 | Test | What it proves |
 | --- | --- |
 | `ARegistrationMakesAWorkerAndTellsItTheTerms`, `AWorkerThatRegistersGetsTheHeldNodesOffered` | `REGISTER` registers the worker, answers `WELCOME` with the terms in force and offers the held nodes. |
-| `Regression_AWorkerTakesNoTaskBeforeItsWelcome` | No worker is alive while its `WELCOME` is sent, so no task overtakes it. |
+| `Regression_AWorkerTakesNoTaskBeforeItsWelcome` | A worker does not count as alive while its own `WELCOME` is sent, so no task overtakes it. |
 | `ASecondRegistrationIsAnsweredWithAnotherWelcome` | A worker whose `WELCOME` was lost gets it again and stays registered. |
 | `AnExpectedPeerIsConnectedAndNotRegistered`, `OnlyRegisterAndGoodbyePassBeforeAWorkerRegisters`, `NothingPassesFromAPeerThatIsUnknownOrGone` | Which frames `admits()` lets through at each step from a connection to its end. |
 | `ARegistrationOfAPeerTheDirectoryForgotRegistersNobody` | A `REGISTER` whose peer is gone registers nobody and gets no answer. |

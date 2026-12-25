@@ -10,7 +10,7 @@
 - 2026-12-25 — cmake: Changed the CMake variable `SR_SYCL_TOOLCHAIN` to `SUSHI_SYCL_TOOLCHAIN`; the environment variable of the old name still chooses the toolchain of `sr` (`cmake/Sycl.cmake`).
 - 2026-12-25 — cmake: Fixed the first configure on AdaptiveCpp compiling for the CPU alone; its package was found before the GPUs were (`CMakeLists.txt`).
 - 2026-12-25 — cli: Added a build tree per toolchain, such as `build/sushisycl-debug`, and `sr clean --toolchain`; a `--build-dir` tree of another toolchain is refused (`build_trees.py`).
-- 2026-12-25 — cli: Refused an unknown `toolchain` in the configuration; intel-llvm was built in its place before (`cli/config.toml`).
+- 2026-12-25 — cli: Refused an unknown `toolchain` in the configuration; intel-llvm was built in its place before (`cli/sushiruntime/config.py`).
 - 2026-12-25 — cli: Removed the C compiler setting and its variable `SR_CC`: the project compiles no C (`config.py`).
 - 2026-12-25 — licensing: Wrote the licence box of 144 older files as the licence tool writes it, so a run of the tool changes no file (`modules/`, `tests/`).
 - 2026-12-25 — api: Added `sycl_toolchain()`, the SYCL implementation the library was compiled with; `graph_runtimes` calls it in place of reading the toolchains' macros (`sycl_toolchain.hpp`).
@@ -20,9 +20,9 @@
 - 2026-12-25 — sycl: Named AdaptiveCpp and its version in the profile's `sushiruntime.sycl_toolchain` fact and in the rows of `graph_runtimes`, which said `unknown` (`modules/foundation/sycl/`).
 - 2026-12-25 — graph_runtimes: Named SushiSYCL and its version in the rows it measures, which said `unknown` (`applications/benchmarks/graph_runtimes/`).
 - 2026-12-25 — tools: Taught the device-source check the lists kept in CMake variables, and took the device pass from the four units it found without a kernel (`tools/layering/`).
-- 2026-12-25 — cmake: Fixed `ACPP_TARGETS` keeping the GPUs of the first configure; a value the caller states still wins (`cmake/Sycl.cmake`).
+- 2026-12-25 — cmake: Fixed `ACPP_TARGETS` keeping the GPUs of the first configure; a value the caller states still wins (`CMakeLists.txt`).
 - 2026-12-25 — sycl: Gave the backend names and the host USM answer of a SYCL toolchain one header each, in place of copies in four modules and four tests (`modules/foundation/sycl/`).
-- 2026-12-25 — toolchains: Added SushiSYCL as the fourth SYCL toolchain, `sr toolchain sushisycl` (`cmake/Sycl.cmake`).
+- 2026-12-25 — toolchains: Added SushiSYCL as the fourth SYCL toolchain, `sr toolchain sushisycl` (`cli/sushiruntime/`).
 - 2026-12-25 — api: Skipped the allocation baseline on SushiSYCL where the counter does not see its library (`test_sushiruntime.cpp`).
 - 2026-12-25 — execution: Removed a helper of the engine tests that no test called (`test_execution_engine.cpp`).
 - 2026-12-25 — profiling: Named SushiSYCL and its version in the `sushiruntime.sycl_toolchain` fact, which read `unknown` (`runtime_environment.cpp`).
