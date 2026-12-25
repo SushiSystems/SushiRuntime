@@ -179,3 +179,17 @@ def test_no_cuda_toolkit_finds_no_toolchain(tmp_path):
     """Without a configured CUDA root or CUDA_PATH there is nothing to build the contenders."""
     cfg = Config(platform="linux", generator="Ninja")
     assert find_contender_toolchain(cfg, {}, [tmp_path]) is None
+
+
+@pytest.mark.medium
+def test_the_contenders_compile_with_the_configured_jobs(rig, tmp_path):
+    """The compile of the contenders ignored the build_jobs key and took every thread."""
+    cuda = tmp_path / "cuda"
+    _write_file(cuda / "bin" / "nvcc")
+    built = rig(cfg=Config(platform="linux", generator="Ninja", cxx="clang++",
+                           cuda_root=str(cuda), build_jobs=3))
+    _program_in_tree(built)
+    bench.bench_scenario("graph_runtimes", True, [], surroundings=built.surroundings)
+    compile_line = next(command.argv for command in built.runner.commands
+                        if "--build" in command.argv)
+    assert compile_line[compile_line.index("--parallel") + 1] == "3"

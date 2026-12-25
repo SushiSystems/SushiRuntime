@@ -14,7 +14,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import final
 
+from sushicore.build_admission import hardware_threads
 from sushicore.build_tree import tree_dir
+from sushicore.job_resolution import resolve_jobs
 from sushicore.provision import home
 
 from ..config import Config
@@ -186,7 +188,8 @@ class GraphRuntimesBench:
                 ws.console.error("The contenders' configure failed.")
                 return None
         if ws.driver.compile(cfg, tree, cwd=ws.root, env=environment,
-                             config=self._cmake_build_type) != 0:
+                             config=self._cmake_build_type,
+                             jobs=resolve_jobs(None, cfg.build_jobs, hardware_threads)) != 0:
             ws.console.error("The contenders' build failed.")
             return None
         return [found for name in K_CONTENDER_PROGRAMS
