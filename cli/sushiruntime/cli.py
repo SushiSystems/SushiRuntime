@@ -30,14 +30,18 @@ from sushicore.typer_help import help_group
 from . import console
 from .aliases import ALIASES
 from .config import PROFILE, config_dir, find_project_root, load_config
+from .services import api_docs as api_docs_svc
+from .services import bench as bench_svc
+from .services import build as build_svc
 from .services import diag as diag_svc
 from .services import docker as docker_svc
 from .services import packaging as packaging_svc
-from .services import project as project_svc
-from .services.project import (
-    K_BENCH_TYPE, K_DEFAULT_TREE, K_DEFAULT_TYPE, K_TREE_VARIANTS, BuildType,
-    Label, build_tree)
+from .services import run as run_svc
+from .services import testing as testing_svc
+from .services.build_trees import (
+    K_BENCH_TYPE, K_DEFAULT_TREE, K_DEFAULT_TYPE, K_TREE_VARIANTS, BuildType, build_tree)
 from .services.surroundings import Surroundings
+from .services.testing import Label
 
 K_DISTRIBUTION = "sushiruntime-cli"
 K_TOOLCHAIN = "Toolchain"
@@ -150,10 +154,10 @@ def build(
              "free memory. Writes build_report.json into the tree."),
 ):
     """Configure and build the project."""
-    raise typer.Exit(project_svc.build(type, distributed, force,
-                                       tests=not no_test, jobs=jobs, lean=lean,
-                                       build_dir=build_dir, report=report, rocm=rocm,
-                                       surroundings=_surroundings(ctx)))
+    raise typer.Exit(build_svc.build(type, distributed, force,
+                                     tests=not no_test, jobs=jobs, lean=lean,
+                                     build_dir=build_dir, report=report, rocm=rocm,
+                                     surroundings=_surroundings(ctx)))
 
 
 @app.command(
@@ -197,7 +201,7 @@ def test(
     For other GTest knobs (break-on-failure) run the binary directly:
     sr run sr_surface_tests -- --gtest_break_on_failure
     """
-    raise typer.Exit(project_svc.test(
+    raise typer.Exit(testing_svc.test(
         label, distributed, filter, _tree_type(type, asan), repeat, module, jobs, build_dir,
         surroundings=_surroundings(ctx)))
 
@@ -230,9 +234,9 @@ def bench(
         raise typer.BadParameter("--contenders runs with a scenario: sr bench graph_runtimes "
                                  "--contenders")
     if scenario is not None:
-        raise typer.Exit(project_svc.bench_scenario(scenario, contenders, list(ctx.args), type,
-                                                    _surroundings(ctx), distributed))
-    raise typer.Exit(project_svc.bench(distributed, filter, type, _surroundings(ctx)))
+        raise typer.Exit(bench_svc.bench_scenario(scenario, contenders, list(ctx.args), type,
+                                                  _surroundings(ctx), distributed))
+    raise typer.Exit(bench_svc.bench(distributed, filter, type, _surroundings(ctx)))
 
 
 @app.command(
@@ -265,9 +269,9 @@ def run(
 ):
     """Run a built executable. Args after `--` are forwarded to it."""
     raise typer.Exit(
-        project_svc.run(target=target, sort=pick or sort, distributed=distributed,
-                        build_type=_tree_type(type, asan), app_args=list(ctx.args),
-                        list_all=list_all, surroundings=_surroundings(ctx))
+        run_svc.run(target=target, sort=pick or sort, distributed=distributed,
+                    build_type=_tree_type(type, asan), app_args=list(ctx.args),
+                    list_all=list_all, surroundings=_surroundings(ctx))
     )
 
 
@@ -324,12 +328,12 @@ def _api_source(root: Path | None = None) -> ApiSource:
     Args:
         root: The checkout the XML lies below; the one the working folder sits in when None.
     """
-    return ApiSource(build=project_svc.docs, xml_dir=(root or find_project_root()) / K_API_XML)
+    return ApiSource(build=api_docs_svc.docs, xml_dir=(root or find_project_root()) / K_API_XML)
 
 
 def _docs_alias() -> None:
     """Builds the API reference; the callback behind the old spelling `sr doxygen`."""
-    raise typer.Exit(project_svc.docs())
+    raise typer.Exit(api_docs_svc.docs())
 
 
 register_docs_commands(

@@ -11,8 +11,8 @@ from sushicore import build_admission
 from typer.testing import CliRunner
 
 from sushiruntime.cli import app
-from sushiruntime.services import project
-from sushiruntime.services.project import BuildType
+from sushiruntime.services import build
+from sushiruntime.services.build_trees import BuildType
 
 pytestmark = pytest.mark.medium
 
@@ -30,14 +30,14 @@ def _compile_argv(rig) -> list[str]:
 def test_build_passes_jobs_to_the_compile_call(rig):
     """A job count given to build() is the `--parallel` count of the compile."""
     surroundings = rig()
-    assert project.build(BuildType.release, jobs=6, surroundings=surroundings.surroundings) == 0
+    assert build.build(BuildType.release, jobs=6, surroundings=surroundings.surroundings) == 0
     assert _parallel(_compile_argv(surroundings)) == "6"
 
 
 def test_build_uses_the_hardware_threads_when_no_jobs_are_given(rig):
     """Without a job count the compile gets the job count the memory gate is sized for."""
     surroundings = rig()
-    assert project.build(BuildType.release, surroundings=surroundings.surroundings) == 0
+    assert build.build(BuildType.release, surroundings=surroundings.surroundings) == 0
     assert _parallel(_compile_argv(surroundings)) == str(build_admission.hardware_threads())
 
 

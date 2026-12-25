@@ -15,8 +15,8 @@ from typer.testing import CliRunner
 
 from sushiruntime import cli
 from sushiruntime.config import Config
-from sushiruntime.services import project
-from sushiruntime.services.project import BuildType
+from sushiruntime.services import build, cmake_arguments, packaging, testing
+from sushiruntime.services.build_trees import BuildType
 
 pytestmark = pytest.mark.medium
 
@@ -82,7 +82,7 @@ def test_asan_selects_the_sanitizer_tree_in_the_tree_commands(flag, rig):
 def test_a_build_configures_and_compiles_in_the_tree_of_its_type(rig):
     """The configure and the compile both name build/default-release for a Release build."""
     built = rig()
-    assert project.build(BuildType.release, surroundings=built.surroundings) == 0
+    assert build.build(BuildType.release, surroundings=built.surroundings) == 0
     tree = str(built.root / "build" / "default-release")
     assert tree in built.shown[0]
     assert built.shown[1][1:3] == ["--build", tree]
@@ -91,7 +91,7 @@ def test_a_build_configures_and_compiles_in_the_tree_of_its_type(rig):
 def test_the_packages_get_the_compiler_the_build_path_finds(rig):
     """A compiler found on the build PATH reaches the package resolver as its full path."""
     built = rig()
-    assert project.build(BuildType.release, surroundings=built.surroundings) == 0
+    assert build.build(BuildType.release, surroundings=built.surroundings) == 0
     assert Path(built.packages.asked[0]["compiler"]).parent == Path(
         os.environ["PATH"].split(os.pathsep)[0])
 
@@ -102,8 +102,8 @@ def test_a_tree_of_another_build_type_is_refused(rig):
     tree = built.root / "build" / "x"
     tree.mkdir(parents=True)
     (tree / "CMakeCache.txt").write_text("CMAKE_BUILD_TYPE:STRING=Debug\n", encoding="utf-8")
-    assert project.build(BuildType.release, build_dir="build/x",
-                         surroundings=built.surroundings) == 1
+    assert build.build(BuildType.release, build_dir="build/x",
+                       surroundings=built.surroundings) == 1
     assert built.runner.commands == []
     assert len(built.console.texts("error")) == 1
     assert "Debug tree" in built.console.texts("error")[0]
@@ -118,7 +118,7 @@ def test_a_tree_of_another_generator_is_refused_and_kept(rig):
                                          encoding="utf-8")
     (tree / "object.o").write_text("", encoding="utf-8")
 
-    assert project.build(BuildType.debug, surroundings=built.surroundings) == 1
+    assert build.build(BuildType.debug, surroundings=built.surroundings) == 1
 
     assert "`sr clean`" in built.console.texts("error")[0]
     assert built.runner.commands == []
@@ -131,9 +131,26 @@ def test_a_configure_keeps_the_files_of_the_tree_it_configures_again(rig):
     tree = _configured_tree(built, "default-debug")
     (tree / "object.o").write_text("", encoding="utf-8")
 
-    assert project.build(BuildType.debug, surroundings=built.surroundings) == 0
+    assert build.build(BuildType.debug, surroundings=built.surroundings) == 0
 
     assert (tree / "object.o").is_file()
+
+
+def test_another_compiler_configures_the_tree_again(rig, tmp_path):
+    """The tree kept the first compiler when a newer bundle or the build above named another."""
+    built = rig()
+    assert build.build(BuildType.debug, surroundings=built.surroundings) == 0
+    (built.root / "build" / "default-debug" / "build.ninja").write_text("", encoding="utf-8")
+    assert build.build(BuildType.debug, surroundings=built.surroundings) == 0
+    _executable(tmp_path / "newer", "clang++")
+    other = next((tmp_path / "newer").iterdir())
+    handed = rig(cfg=Config(platform="linux", generator="Ninja", cxx="clang++",
+                            stack_cxx=str(other)))
+
+    assert build.build(BuildType.debug, surroundings=handed.surroundings) == 0
+
+    assert len(built.shown) == 3
+    assert f"-DCMAKE_CXX_COMPILER={other}" in handed.shown[0]
 
 
 def _sushisycl(rig, folder: Path):
@@ -149,7 +166,7 @@ def test_the_chosen_toolchain_reaches_cmake_in_a_tree_of_its_own(rig, tmp_path):
     """The configure names the toolchain and the package only it needs."""
     built = _sushisycl(rig, tmp_path / "package")
 
-    assert project.build(BuildType.debug, surroundings=built.surroundings) == 0
+    assert build.build(BuildType.debug, surroundings=built.surroundings) == 0
 
     configure = built.shown[0]
     assert str(built.root / "build" / "sushisycl-debug") in configure
@@ -157,14 +174,19 @@ def test_the_chosen_toolchain_reaches_cmake_in_a_tree_of_its_own(rig, tmp_path):
     assert f"-DSushiSYCL_DIR={(tmp_path / 'package').as_posix()}/lib/cmake/SushiSYCL" in configure
 
 
-def test_a_named_tree_of_another_toolchain_is_refused(rig, tmp_path):
-    """Every object changes with the toolchain, so --build-dir does not reconfigure such a tree."""
+@pytest.mark.parametrize("command", [
+    lambda surroundings: build.build(BuildType.debug, build_dir="build/x", surroundings=surroundings),
+    lambda surroundings: testing.test(None, build_dir="build/x", surroundings=surroundings),
+    lambda surroundings: packaging.package(build_dir="build/x", surroundings=surroundings),
+], ids=["build", "test", "package"])
+def test_a_named_tree_of_another_toolchain_is_refused(rig, tmp_path, command):
+    """A build would change every object of it; a test or a package would take another runtime."""
     built = _sushisycl(rig, tmp_path / "package")
     tree = _configured_tree(built, "x")
     (tree / "CMakeCache.txt").write_text("SUSHI_SYCL_TOOLCHAIN:STRING=intel-llvm\n",
                                          encoding="utf-8")
 
-    assert project.build(BuildType.debug, build_dir="build/x", surroundings=built.surroundings) == 1
+    assert command(built.surroundings) == 1
 
     assert built.runner.commands == []
     assert "built with the intel-llvm toolchain" in built.console.texts("error")[0]
@@ -186,7 +208,7 @@ def test_a_stopped_gate_refuses_the_build(rig):
     stop = built.root / "build" / "build_gate" / "stop"
     stop.parent.mkdir(parents=True)
     stop.write_text("", encoding="utf-8")
-    assert project.build(BuildType.debug, surroundings=built.surroundings) == 1
+    assert build.build(BuildType.debug, surroundings=built.surroundings) == 1
     assert built.runner.commands == []
     assert "memory gate" in built.console.texts("error")[0]
 
@@ -194,7 +216,7 @@ def test_a_stopped_gate_refuses_the_build(rig):
 def test_the_configure_carries_both_launcher_entries(rig):
     """The compile and the link launcher reach the cache through the gate script."""
     built = rig()
-    assert project.build(BuildType.debug, surroundings=built.surroundings) == 0
+    assert build.build(BuildType.debug, surroundings=built.surroundings) == 0
     arguments = built.shown[0]
     compile_entries = [a for a in arguments if a.startswith("-DCMAKE_CXX_COMPILER_LAUNCHER=")]
     link_entries = [a for a in arguments if a.startswith("-DCMAKE_CXX_LINKER_LAUNCHER=")]
@@ -206,9 +228,9 @@ def test_the_configure_carries_both_launcher_entries(rig):
 def test_the_tsan_type_asks_for_thread_sanitizer_in_its_own_tree(rig):
     """`--type tsan` configures RelWithDebInfo with the option, in build/tsan-relwithdebinfo."""
     built = rig()
-    assert project.build(BuildType.tsan, surroundings=built.surroundings) == 0
+    assert build.build(BuildType.tsan, surroundings=built.surroundings) == 0
     arguments = built.shown[0]
-    assert project.K_THREAD_SANITIZER_OPTION in arguments
+    assert cmake_arguments.K_THREAD_SANITIZER_OPTION in arguments
     assert "-DCMAKE_BUILD_TYPE=RelWithDebInfo" in arguments
     assert str(built.root / "build" / "tsan-relwithdebinfo") in built.shown[1]
 
@@ -216,7 +238,7 @@ def test_the_tsan_type_asks_for_thread_sanitizer_in_its_own_tree(rig):
 def test_the_report_is_written_after_the_compile(rig):
     """--report writes build_report.json into the tree and says where."""
     built = rig()
-    assert project.build(BuildType.debug, report=True, surroundings=built.surroundings) == 0
+    assert build.build(BuildType.debug, report=True, surroundings=built.surroundings) == 0
     written = built.root / "build" / "default-debug" / "build_report.json"
     assert written.is_file()
     assert f"Report: {written}" in built.console.texts("info")
@@ -225,7 +247,7 @@ def test_the_report_is_written_after_the_compile(rig):
 def test_no_report_is_written_without_the_flag(rig):
     """Without --report the log is not summarised and no report file exists."""
     built = rig()
-    assert project.build(BuildType.debug, surroundings=built.surroundings) == 0
+    assert build.build(BuildType.debug, surroundings=built.surroundings) == 0
     assert not (built.root / "build" / "default-debug" / "build_report.json").exists()
 
 
@@ -328,7 +350,7 @@ def test_a_default_tree_configured_as_distributed_is_refused_and_kept(rig):
     tree = _configured_tree(built, "default-release")
     (tree / "CMakeCache.txt").write_text("SR_ENABLE_DISTRIBUTED:BOOL=ON\n", encoding="utf-8")
 
-    assert project.build(BuildType.release, surroundings=built.surroundings) == 1
+    assert build.build(BuildType.release, surroundings=built.surroundings) == 1
 
     assert built.runner.commands == []
     assert "`sr clean --type release --toolchain intel-llvm --yes`" in built.console.texts("error")[0]

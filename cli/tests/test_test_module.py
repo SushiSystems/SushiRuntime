@@ -8,8 +8,8 @@ from __future__ import annotations
 
 import pytest
 
-from sushiruntime.services import project
-from sushiruntime.services.project import Label
+from sushiruntime.services import testing
+from sushiruntime.services.testing import Label
 
 pytestmark = pytest.mark.medium
 
@@ -20,10 +20,10 @@ def _option(argv: list[str], flag: str) -> str | None:
 
 
 def _ctest(rig, **options) -> list[str]:
-    """Runs project.test over a built Debug tree and returns the one ctest command."""
+    """Runs testing.test over a built Debug tree and returns the one ctest command."""
     built = rig()
     (built.root / "build" / "default-debug").mkdir(parents=True)
-    assert project.test(surroundings=built.surroundings, **options) == 0
+    assert testing.test(surroundings=built.surroundings, **options) == 0
     ctest = [index for index, command in enumerate(built.runner.commands) if built.argv(index)[0] == "ctest"]
     assert len(ctest) == 1
     return built.argv(ctest[0])
@@ -47,7 +47,7 @@ def test_build_dir_names_the_tree_ctest_runs(rig):
     built = rig()
     tree = built.root / "build" / "mine"
     tree.mkdir(parents=True)
-    assert project.test(label=None, build_dir="build/mine",
+    assert testing.test(label=None, build_dir="build/mine",
                         surroundings=built.surroundings) == 0
     ctest = [built.argv(index) for index, _ in enumerate(built.runner.commands)
              if built.argv(index)[0] == "ctest"]

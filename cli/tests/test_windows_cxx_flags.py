@@ -12,14 +12,14 @@ from pathlib import Path
 import pytest
 
 from sushiruntime.config import Config
-from sushiruntime.services import project
+from sushiruntime.services import cmake_arguments
 
 pytestmark = pytest.mark.small
 
 
 def _cxx_flags(asan_flags: str) -> str:
     """Returns the CMAKE_CXX_FLAGS the Windows configure states, failing when it states none."""
-    arguments = project._configure_args_windows(
+    arguments = cmake_arguments.windows_arguments(
         "cmake", Config(platform="windows", vcpkg_root="C:/vcpkg"), Path("build"), "Release",
         "auto", "OFF", asan_flags, tests=True, cxx="clang++")
     stated = [argument for argument in arguments if argument.startswith("-DCMAKE_CXX_FLAGS=")]

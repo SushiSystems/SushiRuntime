@@ -15,8 +15,8 @@ from typer.testing import CliRunner
 
 from sushiruntime import cli, config
 from sushiruntime.config import Config
-from sushiruntime.services import library_packages, project
-from sushiruntime.services.project import BuildType
+from sushiruntime.services import build, library_packages, run_environment
+from sushiruntime.services.build_trees import BuildType
 
 pytestmark = pytest.mark.medium
 
@@ -32,7 +32,7 @@ def _compiler_name(asked: dict) -> str:
 def test_build_asks_for_the_closure_with_its_own_compiler(rig):
     """The configure provisions the packages of the closure with the compiler it builds with."""
     built = rig()
-    assert project.build(BuildType.debug, surroundings=built.surroundings) == 0
+    assert build.build(BuildType.debug, surroundings=built.surroundings) == 0
     asked = built.packages.asked[0]
     assert (asked["root"], asked["build_type"], asked["options"]) == (built.root, "release", {})
     assert _compiler_name(asked) == "clang++"
@@ -41,14 +41,14 @@ def test_build_asks_for_the_closure_with_its_own_compiler(rig):
 def test_an_asan_build_links_release_packages(rig):
     """A library CLI takes no asan type, so the sanitizer build links release packages."""
     built = rig()
-    assert project.build(BuildType.asan, surroundings=built.surroundings) == 0
+    assert build.build(BuildType.asan, surroundings=built.surroundings) == 0
     assert built.packages.asked[0]["build_type"] == "release"
 
 
 def test_a_tsan_build_links_thread_sanitized_log_and_profiler_packages(rig):
     """TSan cannot follow a synchronisation edge through an uninstrumented library."""
     built = rig()
-    assert project.build(BuildType.tsan, surroundings=built.surroundings) == 0
+    assert build.build(BuildType.tsan, surroundings=built.surroundings) == 0
     asked = built.packages.asked[0]
     assert asked["build_type"] == "relwithdebinfo"
     assert asked["options"] == {"sushilog": ("--sanitize", "thread"),
@@ -76,7 +76,7 @@ def test_the_definitions_skip_a_packaged_pin(rig):
 def test_the_run_dirs_lead_the_search_path_of_the_build(rig):
     """The build puts the package folders first on the path and records them for test and run."""
     built = rig()
-    assert project.build(BuildType.release, surroundings=built.surroundings) == 0
+    assert build.build(BuildType.release, surroundings=built.surroundings) == 0
     tree = built.root / "build" / "default-release"
     compile_env = built.runner.commands[-1].env
     assert compile_env["LD_LIBRARY_PATH"].split(os.pathsep)[0] == K_LOG_LIB
@@ -89,7 +89,7 @@ def test_the_recorded_run_dirs_lead_the_search_path_of_a_later_run(rig, monkeypa
     tree = built.root / "build" / "default-release"
     library_packages.record_run_dirs(tree, [K_LOG_LIB])
     monkeypatch.setenv("LD_LIBRARY_PATH", "/old")
-    env = project._run_environment(built.surroundings.cfg, built.root, tree)
+    env = run_environment.run_environment(built.surroundings.cfg, built.root, tree)
     path = env["LD_LIBRARY_PATH"].split(os.pathsep)
     assert path[0] == K_LOG_LIB and "/old" in path
 
@@ -97,7 +97,7 @@ def test_the_recorded_run_dirs_lead_the_search_path_of_a_later_run(rig, monkeypa
 def test_lean_turns_off_the_tests_the_examples_and_the_benchmarks(rig):
     """--lean configures with no tests, no examples and no benchmarks."""
     built = rig()
-    assert project.build(BuildType.release, lean=True, surroundings=built.surroundings) == 0
+    assert build.build(BuildType.release, lean=True, surroundings=built.surroundings) == 0
     arguments = built.shown[0]
     assert "-DSR_BUILD_TESTS=OFF" in arguments
     assert "-DSR_BUILD_EXAMPLES=OFF" in arguments and "-DSR_BUILD_BENCHMARKS=OFF" in arguments
@@ -106,8 +106,8 @@ def test_lean_turns_off_the_tests_the_examples_and_the_benchmarks(rig):
 def test_the_build_dir_names_the_tree_of_the_configure_and_the_compile(rig):
     """--build-dir is the tree the configure and the compile name."""
     built = rig()
-    assert project.build(BuildType.release, build_dir="build/pkg-x",
-                         surroundings=built.surroundings) == 0
+    assert build.build(BuildType.release, build_dir="build/pkg-x",
+                       surroundings=built.surroundings) == 0
     tree = str(built.root / "build" / "pkg-x")
     assert tree in built.shown[0] and tree in built.shown[1]
 

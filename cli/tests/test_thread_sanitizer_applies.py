@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import pytest
 
-from sushiruntime.services.project import BuildType, thread_sanitizer_applies
+from sushiruntime.services.build_trees import BuildType, thread_sanitizer_applies
 
 pytestmark = pytest.mark.small
 

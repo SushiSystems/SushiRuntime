@@ -14,8 +14,8 @@
 target_bin = "sr_surface_tests"
 
 [tool.linux]
-# cc/cxx are intentionally unset: the compiler is derived from the selected
-# toolchain (acpp / clang++ / icpx). Pin them in config.local.toml only to
+# cxx is unset on purpose: the compiler is derived from the selected
+# toolchain (acpp / clang++ / icpx). Pin it in config.local.toml only to
 # override that (e.g. a custom clang path).
 generator = "Ninja"
 use_vcpkg = false

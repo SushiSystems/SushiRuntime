@@ -11,11 +11,13 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from sushicore.errors import SushiCoreError
 from sushicore.provision.package_install import install_summary
+from sushicore.toolchain_tree import refuse_another_toolchain
 
 from ..config import Config
 from ..env import load_build_env
-from .project import K_DEFAULT_TYPE, BuildType, build_tree
+from .build_trees import K_DEFAULT_TYPE, BuildType, build_tree
 from .stage_tree import StageRules, StageTree, StageTreeError
 from .surroundings import Surroundings
 
@@ -60,6 +62,12 @@ def package(prefix: str | None = None, archive: bool = True, force: bool = False
 
     if not (built / "CMakeCache.txt").is_file():
         console.error(f"No configured build tree at {built}. Run `sr build` first.")
+        return 1
+
+    try:
+        refuse_another_toolchain(built, cfg.toolchain, ws.driver.cached_value)
+    except SushiCoreError as error:
+        console.error(str(error))
         return 1
 
     default_stage = root / "build" / "dist"

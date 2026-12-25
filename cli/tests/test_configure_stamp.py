@@ -11,8 +11,7 @@ from __future__ import annotations
 
 import pytest
 
-from sushiruntime.services import project
-from sushiruntime.services.project import _configure_stamp
+from sushiruntime.services import configure_stamp
 
 pytestmark = pytest.mark.small
 
@@ -30,14 +29,14 @@ def test_the_stamp_changes_with_what_the_configure_is_given(changed):
 
     def stamp(values: dict) -> str:
         """Returns the stamp of a configure given *values*."""
-        return _configure_stamp("OFF", "auto", True, **values)
+        return configure_stamp.configure_stamp("OFF", "auto", True, **values)
 
     assert stamp({**given, **changed}) != stamp(given)
     assert stamp(dict(given)) == stamp(given)
 
 
 def test_the_base_flags_are_part_of_the_stamp(monkeypatch):
-    """A change to BASE_CXX_FLAGS configures an existing tree again."""
-    before = _configure_stamp("OFF", "auto", True, "intel-llvm", "")
-    monkeypatch.setattr(project, "BASE_CXX_FLAGS", "-fsycl")
-    assert _configure_stamp("OFF", "auto", True, "intel-llvm", "") != before
+    """A change to K_BASE_CXX_FLAGS configures an existing tree again."""
+    before = configure_stamp.configure_stamp("OFF", "auto", True, "intel-llvm", "")
+    monkeypatch.setattr(configure_stamp, "K_BASE_CXX_FLAGS", "-fsycl")
+    assert configure_stamp.configure_stamp("OFF", "auto", True, "intel-llvm", "") != before

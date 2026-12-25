@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from sushiruntime.services import project
+from sushiruntime.services import bench
 
 
 def _program_in_tree(built) -> Path:
@@ -31,8 +31,8 @@ def test_the_program_runs_once_with_the_options_given(rig):
     built = rig()
     program = _program_in_tree(built)
     built.runner.script(3)
-    assert project.bench_scenario("cluster_transfer", False, ["--samples", "5"],
-                                  surroundings=built.surroundings, distributed=True) == 3
+    assert bench.bench_scenario("cluster_transfer", False, ["--samples", "5"],
+                                surroundings=built.surroundings, distributed=True) == 3
     assert built.shown == [[str(program), "--samples", "5"]]
 
 
@@ -41,8 +41,8 @@ def test_a_tree_without_the_program_names_the_build_that_makes_it(rig):
     """The default tree lacks the program, so the run fails and names both commands."""
     built = rig()
     _program_in_tree(built)
-    assert project.bench_scenario("cluster_transfer", False, [],
-                                  surroundings=built.surroundings) == 1
+    assert bench.bench_scenario("cluster_transfer", False, [],
+                                surroundings=built.surroundings) == 1
     assert "sr build --type release --distributed" in built.console.texts("error")[0]
     assert built.shown == []
 
@@ -52,6 +52,6 @@ def test_contenders_belong_to_the_comparison(rig):
     """--contenders with another scenario is refused with 2 and runs nothing."""
     built = rig()
     _program_in_tree(built)
-    assert project.bench_scenario("cluster_transfer", True, [],
-                                  surroundings=built.surroundings, distributed=True) == 2
+    assert bench.bench_scenario("cluster_transfer", True, [],
+                                surroundings=built.surroundings, distributed=True) == 2
     assert built.shown == []

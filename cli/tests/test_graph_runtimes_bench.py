@@ -14,7 +14,7 @@ from typer.testing import CliRunner
 
 from sushiruntime.cli import app
 from sushiruntime.config import Config
-from sushiruntime.services import project
+from sushiruntime.services import bench
 from sushiruntime.services.graph_runtimes_bench import (
     ContenderToolchain,
     contender_configure_arguments,
@@ -42,8 +42,8 @@ def _write_file(path: Path) -> None:
 def test_a_missing_program_names_the_build_that_makes_it(rig):
     """Without sr_graph_runtimes in the Release tree, the run fails and says how to build it."""
     built = rig()
-    assert project.bench_scenario("graph_runtimes", False, [],
-                                  surroundings=built.surroundings) == 1
+    assert bench.bench_scenario("graph_runtimes", False, [],
+                                surroundings=built.surroundings) == 1
     assert "sr build --type release" in built.console.texts("error")[0]
 
 
@@ -65,8 +65,8 @@ def test_the_rows_are_listed_with_the_options_given(rig):
     built = rig()
     program, _ = _program_in_tree(built)
     built.runner.script(0, lines=(K_ROW_ONE,))
-    project.bench_scenario("graph_runtimes", False, ["--workload", "chain"],
-                           surroundings=built.surroundings)
+    bench.bench_scenario("graph_runtimes", False, ["--workload", "chain"],
+                         surroundings=built.surroundings)
     assert built.captured == [[str(program), "--list-rows", "--workload", "chain"]]
 
 
@@ -76,8 +76,8 @@ def test_each_listed_row_runs_in_a_process_of_its_own(rig):
     built = rig()
     program, tree = _program_in_tree(built)
     built.runner.script(0, lines=(K_ROW_ONE, K_ROW_TWO))
-    assert project.bench_scenario("graph_runtimes", False, [],
-                                  surroundings=built.surroundings) == 0
+    assert bench.bench_scenario("graph_runtimes", False, [],
+                                surroundings=built.surroundings) == 0
     results = ["--csv", str(tree / "graph_runtimes.csv")]
     assert built.shown == [[str(program), *K_ROW_ONE.split(), *results],
                            [str(program), *K_ROW_TWO.split(), *results]]
@@ -89,8 +89,8 @@ def test_a_failed_row_fails_the_run_and_the_next_row_still_runs(rig):
     built = rig()
     _program_in_tree(built)
     built.runner.script(0, lines=(K_ROW_ONE, K_ROW_TWO)).script(1).script(0)
-    assert project.bench_scenario("graph_runtimes", False, [],
-                                  surroundings=built.surroundings) == 1
+    assert bench.bench_scenario("graph_runtimes", False, [],
+                                surroundings=built.surroundings) == 1
     assert len(built.shown) == 2
 
 
@@ -100,8 +100,8 @@ def test_refused_options_run_no_row(rig):
     built = rig()
     _program_in_tree(built)
     built.runner.script(2, stderr="unknown workload 'fanout'")
-    assert project.bench_scenario("graph_runtimes", False, ["--workload", "fanout"],
-                                  surroundings=built.surroundings) == 1
+    assert bench.bench_scenario("graph_runtimes", False, ["--workload", "fanout"],
+                                surroundings=built.surroundings) == 1
     assert built.shown == []
 
 
@@ -111,8 +111,8 @@ def test_refused_options_count_no_run_and_name_no_result_file(rig):
     built = rig()
     _program_in_tree(built)
     built.runner.script(2, stderr="unknown workload 'fanout'")
-    project.bench_scenario("graph_runtimes", False, ["--workload", "fanout"],
-                           surroundings=built.surroundings)
+    bench.bench_scenario("graph_runtimes", False, ["--workload", "fanout"],
+                         surroundings=built.surroundings)
     assert len(built.console.texts("error")) == 1
     assert not any("Rows appended" in text for text in built.console.texts("info"))
 
@@ -121,7 +121,7 @@ def test_refused_options_count_no_run_and_name_no_result_file(rig):
 def test_an_unknown_scenario_is_refused(rig):
     """A scenario applications/benchmarks does not hold exits 2 and runs nothing."""
     built = rig()
-    assert project.bench_scenario("nothing", False, [], surroundings=built.surroundings) == 2
+    assert bench.bench_scenario("nothing", False, [], surroundings=built.surroundings) == 2
     assert built.shown == []
 
 

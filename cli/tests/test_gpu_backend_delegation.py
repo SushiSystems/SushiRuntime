@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from sushiruntime.config import Config
-from sushiruntime.services import project
+from sushiruntime.services import cmake_arguments
 
 pytestmark = pytest.mark.small
 
@@ -25,7 +25,7 @@ def _backend(arguments: list[str]) -> str:
 
 
 def _windows_args(gpu_backend: str) -> list[str]:
-    return project._configure_args_windows(
+    return cmake_arguments.windows_arguments(
         "cmake", Config(platform="windows", vcpkg_root="C:/vcpkg"), Path("build"), "Release",
         gpu_backend, "OFF", asan_flags="", tests=True, cxx="clang++")
 

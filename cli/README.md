@@ -96,7 +96,7 @@ the sibling checkouts `PROFILE` already names, because a module that builds a de
 in-tree must not offer that dependency's executables as its own.
 
 `sr run --pick` offers the built examples, each with its description, and `--all` offers every
-program; `--sort` is its hidden alias, announced through `ALIASES.flag_announcer`. `project.run` passes `ExampleCatalog.in_project(root)` to the shared
+program; `--sort` is its hidden alias, announced through `ALIASES.flag_announcer`. `run.py` passes `ExampleCatalog.in_project(root)` to the shared
 `resolve`, which does the choosing; this module adds nothing to it.
 
 ## sushiruntime/services/packaging.py
@@ -106,29 +106,19 @@ check whether the result works. That question has a pass or fail answer and so b
 the tests, as `sr test --label package`, which installs to the build tree's own stage
 directory and then builds and runs a consumer against it with nothing else on `PATH`.
 
-## sushiruntime/services/project.py
-
-### The trees
+## sushiruntime/services/build_trees.py
 
 Each build type has its own tree, `build/default-<type>`: `default-debug`, `default-release` and
 `default-relwithdebinfo`. A toolchain other than intel-llvm is part of the name, as in
 `build/sushisycl-debug` and `build/asan-oneapi-release`, so a switch back finds the objects where it
-left them; `--build-dir` with a tree of another toolchain is refused. The type picks the tree, so switching type recompiles nothing, and the
-configure stamp does not hold the type. A configure that would give a tree another type than the
-one cached in it is refused by `sushicore.tree_guard.refuse_unfit_tree`. Debug is the
+left them. The type picks the tree, so switching type recompiles nothing. Debug is the
 default for `build`, `test`, `run`, `package` and `env`; `bench` defaults to Release. `--type`
-picks another tree, and `--build-dir` names a tree outright.
+picks another tree, and `--build-dir` names a tree outright: `build`, `test` and `package` take it, and
+each refuses a tree another toolchain built.
 
 `--distributed` is part of the tree's name: `build/distributed-<type>`, and
 `build/asan-distributed-release` beside a sanitizer. `build`, `test`, `run`, `bench`, `package` and
-`clean` take it. A command without it works in the plain tree with the layer off. A `default-<type>`
-tree configured with the layer on is refused until the `sr clean` command the message names removes it.
-
-Every configure passes the compile and link launchers of the memory gate
-(`sushicore.build_admission.launcher_defines`), through ccache when `ccache_exe` or `PATH` has it.
-The compile gets `--parallel` with the hardware threads unless `--jobs` is given, and a stop
-file in `build/build_gate/` makes the build refuse to start. `sr build --report` prints the time
-and the peak memory of each kind of build edge, and writes `build_report.json` into the tree.
+`clean` take it. A command without it works in the plain tree with the layer off.
 
 ### The ASan tree
 
@@ -141,37 +131,17 @@ pins the run to the OpenCL CPU device, so the SYCL runtime never loads the CUDA 
 On Linux the tree carries UndefinedBehaviorSanitizer as well, with
 `-fno-sanitize-recover=undefined`, so undefined behaviour stops the test that hit it.
 
-The flags are those of the toolchain whose compiler builds the tree. oneapi names compilers to take in
+## sushiruntime/services/compiler_choice.py
+
+A build takes the toolchain's compiler, unless a setting or `SUSHISTACK_CXX` names one. When it is
+missing the build stops with the command that installs it.
+
+The ASan flags are those of the toolchain whose compiler builds the tree. oneapi names compilers to take in
 place of icpx, and [sushicore's page](https://github.com/SushiSystems/SushiCore/blob/main/docs/architecture/SYCL_TOOLCHAINS.md) says which and why, and what each Windows flag is for.
 
-### ASAN_BENCHMARKS
+## sushiruntime/services/cmake_arguments.py
 
-The benchmark binary installs a global `operator new` and `operator delete` replacement to
-count allocations (`tests/surface/api/graph/benchmark_dynamic_graph.cpp`), which is the
-same thing AddressSanitizer replaces. On Windows the two collide as a duplicate-symbol link
-error. Excluding the suite is right in any case: ASan's redzones and quarantine make its
-timings and allocation counts meaningless, so an ASan benchmark run would report numbers
-nobody should read. The sanitizer lane exists for correctness; the benchmark lane runs
-uninstrumented. A ThreadSanitizer build on Linux leaves the suite out for the same reason: the
-TSan runtime defines `operator new` too, and the link fails on the duplicate.
-
-### Suites
-
-The fine-grained suites are CTest labels, assigned in `tests/CMakeLists.txt` from the GTest
-suite-name prefix convention. Each suite maps to a label-selection regex for `ctest -L`. A
-single category anchors an exact match. The two umbrellas, functional and benchmark, are an
-alternation over their sub-labels and not a label of their own, because a baked-in umbrella
-label does not survive `gtest_discover_tests` on current CMake (see `tests/CMakeLists.txt`).
-`all` selects everything and passes no `-L`.
-
-### Configure
-
-A build tree with no stamp, from before the stamp existed or from a hand-run cmake, is
-reconfigured once so that the tree is known to match the requested configuration.
-
-A build never removes a tree. A tree configured with another generator, or for another source
-folder, is refused with a message that names `sr clean`, because CMake cannot change either in place;
-any other difference is configured in place.
+### GPU backend and toolchain
 
 GPU backend selection is delegated to CMake, `cmake/gpu/DetectGpu.cmake`, on every platform. It
 resolves the vendor: nvidia to cuda, amd to rocm, intel, or cpu. "auto" detects which vendors
@@ -187,18 +157,59 @@ make the two CLIs of a workspace disagree about one machine, since SushiEngine p
 backend and gets "auto". Detection is one question with one answer, asked in one place.
 
 `-DSUSHI_SYCL_TOOLCHAIN` is passed on every configure, so that CMake does not infer the toolchain from
-the compiler's name: a clang++ is the compiler of intel-llvm and of sushisycl. The value is part of the
-configure stamp, as are the compiler and the folder of the SushiSYCL package.
+the compiler's name: a clang++ is the compiler of intel-llvm and of sushisycl.
 
-`CMAKE_CXX_FLAGS` holds `BASE_CXX_FLAGS`, which is empty, and the ASan flags of an ASan build.
+`CMAKE_CXX_FLAGS` holds `K_BASE_CXX_FLAGS`, which is empty, and the ASan flags of an ASan build.
 It carries no `-fsycl`: `sushi_sycl_target()` of sushicore gives the device pass to the units that
-instantiate a kernel, in the toolchain's own way. The entry is passed on every configure, and `BASE_CXX_FLAGS` is part of
-the configure stamp, so a tree configured with other flags there is configured again.
+instantiate a kernel, in the toolchain's own way. The entry is passed on every configure, so a tree
+configured with other flags there is rewritten to these.
 
-### Test and run environment
+### K_ASAN_BENCHMARKS
+
+The benchmark binary installs a global `operator new` and `operator delete` replacement to
+count allocations (`tests/surface/api/graph/benchmark_dynamic_graph.cpp`), which is the
+same thing AddressSanitizer replaces. On Windows the two collide as a duplicate-symbol link
+error. Excluding the suite is right in any case: ASan's redzones and quarantine make its
+timings and allocation counts meaningless, so an ASan benchmark run would report numbers
+nobody should read. The sanitizer lane exists for correctness; the benchmark lane runs
+uninstrumented. A ThreadSanitizer build on Linux leaves the suite out for the same reason: the
+TSan runtime defines `operator new` too, and the link fails on the duplicate.
+
+## sushiruntime/services/configure_stamp.py
+
+The stamp holds what the last configure of a tree was given: the toolchain, the full path of the
+compiler, the backend, the folders of the library packages, the flags and the options of the command
+line. A build whose stamp differs configures the tree again. The build type is not in it, since the type
+picks the tree.
+
+A build tree with no stamp, from before the stamp existed or from a hand-run cmake, is
+reconfigured once so that the tree is known to match the requested configuration.
+
+## sushiruntime/services/build.py
+
+A build never removes a tree. `sushicore.tree_guard.refuse_unfit_tree` refuses a tree configured with
+another build type or generator or for another source folder, and a `default-<type>` tree configured
+with the distributed layer on, with a message that names `sr clean`, because CMake cannot change these in
+place; any other difference is configured in place.
+
+Every configure passes the compile and link launchers of the memory gate
+(`sushicore.build_admission.launcher_defines`), through ccache when `ccache_exe` or `PATH` has it.
+The compile gets `--parallel` with the hardware threads unless `--jobs` is given, and a stop
+file in `build/build_gate/` makes the build refuse to start. `sr build --report` prints the time
+and the peak memory of each kind of build edge, and writes `build_report.json` into the tree.
+
+## sushiruntime/services/testing.py
+
+A test carries its size as a CTest label, `small`, `medium` or `large`, which
+`cmake/SushiRuntimeTests.cmake` takes from the prefix of its suite, and the folder name of its module.
+`sr test --label` selects a size and `sr test --module` a module, each as an exact match; without either
+every size runs. A `quarantined` test runs only when that label is asked for, and `package` is the label
+of the check that builds a consumer of the installed library.
+
+## sushiruntime/services/run_environment.py
 
 `ctest` spawns the test binaries, so it hits the same run-time Unified Runtime mismatch as
-`sr run`, and both neutralize setvars' `LD_LIBRARY_PATH` for the oneAPI build. Both also clear
+`sr run` and `sr bench`, and all three neutralize setvars' `LD_LIBRARY_PATH` for the oneAPI build. They also clear
 an inherited `CUDA_LAUNCH_BLOCKING`: a stray `CUDA_LAUNCH_BLOCKING=1` serializes every kernel
 and silently breaks the async overlap tests.
 

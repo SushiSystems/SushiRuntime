@@ -16,7 +16,7 @@ from sushicore.diag import Diagnostics
 from .. import config as config_module
 from .. import console
 from ..config import PROFILE
-from .project import K_DEFAULT_TYPE, BuildType, build_tree
+from .build_trees import K_DEFAULT_TYPE, BuildType, build_tree
 
 
 def _build_env(cfg, build_dir: Path):
