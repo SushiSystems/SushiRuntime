@@ -42,6 +42,7 @@
 #include <SushiRuntime/machine/device_description.hpp>
 #include <SushiRuntime/profile/profile_gate.hpp>
 #include <SushiRuntime/sycl/backend_name.hpp>
+#include <SushiRuntime/sycl/toolchain_version.hpp>
 
 namespace SushiRuntime
 {
@@ -87,20 +88,6 @@ namespace SushiRuntime
                 return "none";
 #endif
             }
-
-            /** @brief Returns the version of the SYCL this library was compiled with, or "unknown". */
-            std::string sycl_toolchain()
-            {
-#if defined(__SYCL_COMPILER_VERSION)
-                return std::to_string(__SYCL_COMPILER_VERSION);
-#elif defined(SYCL_IMPLEMENTATION_SUSHISYCL)
-                return "sushisycl " + std::to_string(SUSHISYCL_VERSION_MAJOR) + "." +
-                       std::to_string(SUSHISYCL_VERSION_MINOR) + "." +
-                       std::to_string(SUSHISYCL_VERSION_PATCH);
-#else
-                return "unknown";
-#endif
-            }
         } // namespace
 
         RuntimeEnvironment::RuntimeEnvironment(
@@ -117,7 +104,7 @@ namespace SushiRuntime
             set_fact(facts.build, "sushiruntime.build_type", build_type());
             set_fact(facts.build, "sushiruntime.profile_level", std::to_string(SR_PROFILE_LEVEL));
             set_fact(facts.build, "sushiruntime.sanitizer", sanitizer());
-            set_fact(facts.build, "sushiruntime.sycl_toolchain", sycl_toolchain());
+            set_fact(facts.build, "sushiruntime.sycl_toolchain", Internal::SYCL::toolchain_version());
 
             for (const std::shared_ptr<ProfiledRuntime>& runtime : runtimes_)
             {

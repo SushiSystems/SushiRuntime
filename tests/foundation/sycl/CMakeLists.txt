@@ -7,11 +7,13 @@ sushiruntime_add_module_tests(
     MODULE sycl
     SOURCES
         compile_external_memory_extension.cpp
+        compile_peer_access_extension.cpp
         test_backend_name.cpp
         test_error_translation.cpp
         test_event_wait.cpp
         test_host_join.cpp
         test_sycl_compat.cpp
+        test_toolchain_version.cpp
     BENCHMARK_SOURCES
         benchmark_event_wait.cpp
     DEVICE_SOURCES

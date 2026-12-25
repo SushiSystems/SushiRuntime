@@ -47,6 +47,7 @@
 #include <SushiRuntime/graph/replay_recordings.hpp>
 #include <SushiRuntime/log/logger.hpp>
 #include <SushiRuntime/profile/profile.hpp>
+#include <SushiRuntime/sycl/backend_name.hpp>
 #include <SushiRuntime/sycl/error_translation.hpp>
 #include <SushiRuntime/task/node.hpp>
 #include <SushiRuntime/task/submit_form.hpp>
@@ -76,8 +77,8 @@ namespace SushiRuntime
             constexpr const char* K_RECORDING_FAILED = "recording or finalizing the command graph threw";
 
             /** @brief Lists the backends layer 2 was verified on; no other backend replays. */
-            constexpr sycl::backend K_REPLAY_BACKENDS[] = {sycl::backend::ext_oneapi_cuda,
-                                                           sycl::backend::opencl};
+            constexpr sycl::backend K_REPLAY_BACKENDS[] = {Internal::SYCL::K_CUDA_BACKEND,
+                                                           Internal::SYCL::K_OPENCL_BACKEND};
 
             /** @brief Returns whether @p backend is one of K_REPLAY_BACKENDS. */
             constexpr bool is_replay_backend(sycl::backend backend) noexcept

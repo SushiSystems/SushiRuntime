@@ -174,6 +174,9 @@ namespace GraphRuntimes
         return "SushiSYCL " + std::to_string(SUSHISYCL_VERSION_MAJOR) + "." +
                std::to_string(SUSHISYCL_VERSION_MINOR) + "." +
                std::to_string(SUSHISYCL_VERSION_PATCH);
+#elif defined(ACPP_VERSION_MAJOR)
+        return "AdaptiveCpp " + std::to_string(ACPP_VERSION_MAJOR) + "." +
+               std::to_string(ACPP_VERSION_MINOR) + "." + std::to_string(ACPP_VERSION_PATCH);
 #else
         return "unknown";
 #endif

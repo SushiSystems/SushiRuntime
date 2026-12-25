@@ -37,6 +37,7 @@
 #include <vector>
 
 #include <SushiRuntime/device/queue_flavour.hpp>
+#include <SushiRuntime/sycl/peer_access_extension.hpp>
 #include <SushiRuntime/task/handle_location.hpp>
 #include <SushiRuntime/transfer/guarded_transfer_path.hpp>
 #include <SushiRuntime/transfer/host_staged_path.hpp>
@@ -95,7 +96,7 @@ namespace SushiRuntime
 
                     [[nodiscard]] bool grant(MemorySpaceID reader, MemorySpaceID owner) override
                     {
-#if defined(SYCL_IMPLEMENTATION_INTEL) || defined(SYCL_EXT_ONEAPI_PEER_ACCESS)
+#if SR_HAS_PEER_ACCESS
                         const std::optional<std::size_t> reading = device_in(*devices_, reader);
                         const std::optional<std::size_t> owning = device_in(*devices_, owner);
                         if (!reading || !owning)

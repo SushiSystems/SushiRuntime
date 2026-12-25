@@ -22,6 +22,11 @@ number of steps each of the 12,288 work-items takes.
 The file compiles the header alone and holds at compile time that DPC++ and SushiSYCL import external
 memory, so a renamed macro of either stops the build and no test skips in silence.
 
+## compile_peer_access_extension.cpp
+
+The file compiles the header alone and holds at compile time that DPC++ and SushiSYCL grant peer
+access.
+
 ## test_backend_name.cpp
 
 The file tests the text name of a backend, which the log, the profile and the recorded facts state.
@@ -52,7 +57,7 @@ The file tests the waits of `event_wait.hpp` on a CPU device and skips where SYC
 | `Medium_EventWaitOnACPUDevice.WaitReturnsOnceEveryEventEnded` | `wait()` of a list returns after the copies of two queues. |
 | `Medium_EventWaitOnACPUDevice.WaitReturnsOnAnEventOfNoWork` | A default event ends the wait at once. |
 | `Medium_EventWaitOnACPUDevice.RegressionThreadsThatWaitAtOnceAllReturn` | Eight threads that share two queues of one context and wait for 2,000 copies each all return. With `sycl::event::wait()` in its place the case hung in 5 of 5 runs on four hardware threads. |
-| `Medium_EventWaitOnACPUDevice.WaitAndThrowRaisesTheErrorOfAPendingHostTask` | `wait_and_throw()` on a pending host task returns after it and raises what it threw. oneAPI toolchains only. |
+| `Medium_EventWaitOnACPUDevice.WaitAndThrowRaisesTheErrorOfAPendingHostTask` | `wait_and_throw()` on a pending host task returns after it and raises what it threw. Every toolchain but AdaptiveCpp. |
 
 ## test_host_join.cpp
 
@@ -73,3 +78,11 @@ of `tests/support/runtime_environment.hpp` hands out.
 | `Small_SYCLCompat.TheTraitSeesAHostTaskMemberAndNoOther` | The trait is true for a handler type with a `host_task` member and false for one without. |
 | `Medium_SYCLCompat.AHostTaskRunsOnce` | A host task enqueued through the shim runs once before wait() returns. |
 | `Medium_SYCLCompat.TheHostUSMAnswerHoldsForTheDevice` | `reports_only_host_usm()` is true exactly where SYCL reports a shared allocation as host USM. |
+
+## test_toolchain_version.cpp
+
+The file tests the text a profile records for the toolchain of the build.
+
+| Test | What it proves |
+| --- | --- |
+| `Small_ToolchainVersion.TheToolchainOfTheBuildIsNamed` | The toolchain this tree is built with states a version and is not `unknown`. |

@@ -3,8 +3,9 @@
 The module holds what every SYCL user of the tree shares. `sycl_compat.hpp` hides the
 differences between SYCL toolchains, so the rest of the tree is written once for intel-llvm,
 oneAPI, AdaptiveCpp and SushiSYCL. `backend_name.hpp` does the same for the names of the backends,
-and `external_memory_extension.hpp` for the import of memory from another API. `error_translation.hpp`
-turns what SYCL code throws into an `Error`, `host_join.hpp` orders work of one SYCL context after
+`external_memory_extension.hpp` for the import of memory from another API, and
+`peer_access_extension.hpp` for access to the memory of a peer device. `toolchain_version.hpp` names
+the toolchain and its version. `error_translation.hpp` turns what SYCL code throws into an `Error`, `host_join.hpp` orders work of one SYCL context after
 events of another, and `event_wait.hpp` waits for an event.
 The module is internal: its headers are for the other modules of the library and are not installed.
 
@@ -22,6 +23,10 @@ spelling adds it here, not at its call site.
 `external_memory_extension.hpp` defines `SR_HAS_EXTERNAL_MEMORY` and, where it is 1, the namespace
 `Internal::SYCL::ExternalMemoryExtension`. Code that imports external memory checks the macro and names
 the extension through the namespace.
+
+`peer_access_extension.hpp` defines `SR_HAS_PEER_ACCESS`, which code that asks a device for its peers
+checks. `toolchain_version.hpp` defines `Internal::SYCL::toolchain_version()`, the text the profile
+records.
 
 `error_translation.hpp` defines `Internal::SYCL::translate_exceptions()`. Every catch ladder
 around SYCL code in the engine and the surface sources is a call of it.
@@ -69,6 +74,12 @@ The import of a handle from Vulkan is part of DPC++'s bindless-images extension,
 `SYCL_EXT_ONEAPI_BINDLESS_IMAGES` announces. SushiSYCL offers the same functions in the same header and
 has no images, so it leaves that macro undefined and announces the functions with
 `SUSHISYCL_EXT_EXTERNAL_MEMORY`. AdaptiveCpp has neither. The header turns the two into one answer.
+
+## peer_access_extension.hpp
+
+`SYCL_EXT_ONEAPI_PEER_ACCESS` announces the functions in SushiSYCL and in DPC++ from clang 23 on. The
+DPC++ of clang 21 has them and leaves the macro undefined, so the header counts every DPC++.
+AdaptiveCpp has none.
 
 ## event_wait.hpp
 

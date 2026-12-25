@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 2026-12-25 — sycl: Named AdaptiveCpp and its version in the profile's `sushiruntime.sycl_toolchain` fact and in the rows of `graph_runtimes`, which said `unknown` (`modules/foundation/sycl/`).
 - 2026-12-25 — graph_runtimes: Named SushiSYCL and its version in the rows it measures, which said `unknown` (`applications/benchmarks/graph_runtimes/`).
 - 2026-12-25 — tools: Taught the device-source check the lists kept in CMake variables, and took the device pass from the four units it found without a kernel (`tools/layering/`).
 - 2026-12-25 — cli: Moved the sanitizer flags, the substitutes for icpx and the sourced script into the toolchain classes; an ASan build with none of these compilers names icpx (`cli/sushiruntime/toolchains/`).
