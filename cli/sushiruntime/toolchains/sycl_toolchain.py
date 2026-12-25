@@ -10,6 +10,7 @@ See cli/README.md.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
 if TYPE_CHECKING:
@@ -22,6 +23,14 @@ class SearchFolders:
 
     programs: tuple[str, ...] = ()
     libraries: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class EnvironmentScript:
+    """Holds the shell script that sets a toolchain's environment on Linux, and its arguments."""
+
+    path: Path
+    arguments: tuple[str, ...] = ()
 
 
 class SyclToolchain(Protocol):
@@ -44,6 +53,10 @@ class SyclToolchain(Protocol):
         """Returns the sentence that says which compiler is not installed."""
 
     @property
+    def install_note(self) -> str:
+        """Returns what a person should know before installing it, or an empty text."""
+
+    @property
     def uses_llvm_bundle(self) -> bool:
         """Says whether the intel/llvm bundle's clang++ compiles the host code."""
 
@@ -58,6 +71,16 @@ class SyclToolchain(Protocol):
 
     def search_folders(self, cfg: Config) -> SearchFolders:
         """Returns the folders its compiler and its run-time libraries are found in."""
+
+    def environment_script(self, cfg: Config) -> EnvironmentScript | None:
+        """Returns the script a Linux build sources first, or None when it needs none."""
+
+    def sanitizer_flags(self, cfg: Config) -> str:
+        """Returns the AddressSanitizer flags its C++ compiler takes."""
+
+    def sanitizer_substitutes(self, cfg: Config, search_path: str | None) \
+            -> tuple[tuple[str, str], ...]:
+        """Returns the C and C++ compilers a sanitizer build takes before its own, best first."""
 
     def definitions(self, cfg: Config) -> tuple[str, ...]:
         """Returns the `-D` arguments only this toolchain gives CMake."""

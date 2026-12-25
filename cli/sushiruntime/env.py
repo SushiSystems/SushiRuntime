@@ -38,7 +38,7 @@ def _cache_key(cfg: Config) -> str:
             "platform": cfg.platform,
             "vs_vcvars": cfg.vs_vcvars,
             "oneapi_root": cfg.oneapi_root,
-            # The toolchain decides whether setvars is sourced, so it keys the cache.
+            # The toolchain names the script that is sourced, so it keys the cache.
             "toolchain": cfg.toolchain,
             # The resolved root keys the cache, not the raw setting; see cli/README.md.
             "llvm_root": cfg.resolved_llvm_root(),
@@ -54,10 +54,9 @@ def _inject_toolchain_paths(cfg: Config, env: dict[str, str]) -> None:
 
     No platform ships a system SYCL compiler, so a toolchain's programs must be on PATH (and,
     on Linux, its libraries on LD_LIBRARY_PATH) for the compiler and its SYCL runtime
-    libraries to resolve at build and run time. oneAPI's setvars wires this up already.
+    libraries to resolve at build and run time. A toolchain whose script wires this up names
+    no folder.
     """
-    if cfg.toolchain == "oneapi":
-        return
     folders = toolchain_named(cfg.toolchain).search_folders(cfg)
     bins, libs = list(folders.programs), list(folders.libraries)
     # vcpkg's port bin directory goes on PATH for transitive DLLs; see cli/README.md.
@@ -92,21 +91,18 @@ def _inject_rocm_runtime(cfg: Config, build_dir: Path, env: dict[str, str]) -> N
 
 
 def _snapshot_linux(cfg: Config) -> dict[str, str] | None:
-    # setvars is sourced only for the oneapi toolchain; see cli/README.md.
-    if cfg.toolchain != "oneapi":
+    # Only the selected toolchain's script is sourced; see cli/README.md.
+    script = toolchain_named(cfg.toolchain).environment_script(cfg)
+    if script is None or not script.path.is_file():
         return None
-    oneapi = cfg.expand(cfg.oneapi_root)
-    setvars = Path(oneapi) / "setvars.sh" if oneapi else None
-    if not (setvars and setvars.is_file()):
-        return None
-    console.info("Loading oneAPI environment (setvars)...")
+    console.info(f"Loading the environment of {script.path}...")
     # env -0 emits NUL-separated KEY=VALUE pairs so multi-line values survive.
-    script = f'source "{setvars}" --force >/dev/null 2>&1; env -0'
+    command = " ".join(("source", f'"{script.path}"', *script.arguments, ">/dev/null 2>&1; env -0"))
     result = subprocess.run(
-        ["bash", "-c", script], capture_output=True, text=True
+        ["bash", "-c", command], capture_output=True, text=True
     )
     if result.returncode != 0:
-        console.warn("setvars.sh returned non-zero; using current env.")
+        console.warn(f"{script.path.name} returned non-zero; using current env.")
         return None
     env: dict[str, str] = {}
     for chunk in result.stdout.split("\0"):

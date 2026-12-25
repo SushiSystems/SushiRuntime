@@ -13,6 +13,7 @@ import pytest
 
 from sushiruntime.config import Config
 from sushiruntime.services import project
+from sushiruntime.toolchains.sanitizer_flags import K_ASAN_FLAGS, K_ASAN_FLAGS_WINDOWS
 
 pytestmark = pytest.mark.small
 
@@ -35,8 +36,8 @@ def test_a_release_configure_states_empty_cxx_flags(toolchain):
 
 def test_an_asan_configure_states_the_asan_flags_only():
     """The ASan flags reach the compiler; -fsycl does not."""
-    assert _cxx_flags("intel-llvm", asan=True) == project.ASAN_FLAGS_WINDOWS
-    assert _cxx_flags("adaptivecpp", asan=True) == project.ASAN_FLAGS
+    assert _cxx_flags("intel-llvm", asan=True) == K_ASAN_FLAGS_WINDOWS
+    assert _cxx_flags("adaptivecpp", asan=True) == K_ASAN_FLAGS
 
 
 def test_the_base_flags_are_part_of_the_configure_stamp(monkeypatch):

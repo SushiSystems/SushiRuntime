@@ -47,16 +47,17 @@ toolkit is `CUDA_PATH`, and the other two are `third_party/kokkos-install` and
 
 `SyclToolchain`, in `sycl_toolchain.py`, is what the CLI asks of a SYCL toolchain: its name and its
 line in `sr toolchain`, its default compilers, whether it is installed and what installs it, the
-folders its compiler and its libraries need on the search paths, and the `-D` arguments it alone gives
-CMake. One class answers for each toolchain, `K_TOOLCHAINS` in `__init__.py` lists them, and no other
-file of the CLI compares toolchain names, except where oneAPI's setvars runs. A toolchain is added by
-its class and one entry of that list, beside its branch in CMake.
+folders its compiler and its libraries need on the search paths, the script a Linux build sources
+first, the AddressSanitizer flags it takes and the compilers that sanitize in its place, and the `-D`
+arguments it alone gives CMake. One class answers for each toolchain, `K_TOOLCHAINS` in `__init__.py`
+lists them, and no other file of the CLI compares toolchain names. A toolchain is added by its class
+and one entry of that list, beside its files in `cmake/sycl/`.
 
 | File | Toolchain |
 | --- | --- |
 | `intel_llvm.py` | intel-llvm, the default |
 | `adaptive_cpp.py` | adaptivecpp. acpp is C++-only, so the C slot holds a plain C compiler; the project builds CXX only, so nothing runs it |
-| `one_api.py` | oneapi. setvars puts its folders on the paths, so it names none |
+| `one_api.py` | oneapi. It names setvars as its script, which puts its folders on the paths, so it names no folder |
 | `sushi_sycl.py` | sushisycl, a SushiSYCL package and the clang++ of the intel/llvm bundle |
 
 SushiSYCL is a package and no compiler of its own: its driver `sushisycl++` compiles the sources that
@@ -90,7 +91,7 @@ dictionary for every cmake and ctest subprocess it spawns. Sourcing oneAPI's set
 so the snapshot is cached on disk, keyed by the configuration that produced it. An unchanged
 config skips the shell.
 
-The cache key includes the toolchain, because the toolchain gates whether oneAPI's setvars is
+The cache key includes the toolchain, because the toolchain names the script that is
 sourced: switching between intel-llvm and oneapi has to rebuild the snapshot. The folders of the
 other toolchains are added to `PATH` after the snapshot is read, on every run. The key holds the resolved `llvm_root`, not the raw
 setting. When the setting is empty the bundle is probed for, and swapping which bundle is
@@ -109,7 +110,8 @@ missing from a fresh build tree, and the binary then fails to start with a bare 
 found". With the port directory on `PATH` any freshly built binary runs, whatever was copied
 where. This does not replace deployment for a shipped build.
 
-On Linux `_snapshot_linux` sources oneAPI's setvars only for the oneapi toolchain. Sourcing it
+On Linux `_snapshot_linux` sources the script the selected toolchain names, which is oneAPI's
+setvars for oneapi and nothing for the others. Sourcing setvars
 for intel-llvm or adaptivecpp prepends oneAPI's lib directory to `LD_LIBRARY_PATH`. At run
 time the binary then loads oneAPI's `libsycl` and `libur_loader` while the CUDA backend still
 resolves the llvm-sycl `libur_adapter_cuda`. That Unified Runtime version mismatch segfaults
@@ -202,7 +204,12 @@ when either is installed. A clang++ found only on `PATH` is passed over, since a
 has no SYCL; with neither, icpx builds the tree, and each sanitizer flag reaches its host pass only, through
 `-Xarch_host`, as on Windows.
 
-### ASAN_FLAGS_WINDOWS
+### sanitizer_flags.py
+
+`sushiruntime/toolchains/sanitizer_flags.py` holds the flags, `K_ASAN_FLAGS` for Linux and
+`K_ASAN_FLAGS_WINDOWS`, and `host_pass_only()`, which scopes them for icpx. The compiler that builds
+decides: `toolchain_of()` maps it to its toolchain, so a substitute for icpx takes its own flags. No
+flag is given for C, since the project enables CXX alone.
 
 Windows needs three adjustments the Linux driver does not.
 
@@ -243,19 +250,7 @@ use-after-free, double-free and global overflow reporting are all unaffected; th
 verified against a deliberate heap-buffer-overflow with the flag on.
 
 These adjustments are Windows only. The Itanium ABI unwinder Linux uses is not affected, and
-`ASAN_FLAGS` keeps full use-after-return instrumentation there.
-
-### ASAN_C_FLAGS_WINDOWS
-
-The C driver has no device pass, so it takes the plain form: `-Xarch_host` means something
-only to an offloading compilation.
-
-The string is deliberately not passed to CMake as `CMAKE_C_FLAGS`. Both projects declare
-`project(... LANGUAGES CXX)` and nothing calls `enable_language(C)`, so C is never enabled,
-the C compiler probe never runs, and CMake reported `CMAKE_C_COMPILER` and `CMAKE_C_FLAGS` as
-"manually-specified variables not used" on every configure. The string is kept because it
-feeds the ASan configure stamp, and because it is the right value to pass on the day something
-does enable C. Finding the use-after-return tuning again would be the expensive part.
+`K_ASAN_FLAGS` keeps full use-after-return instrumentation there.
 
 ### ASAN_BENCHMARKS
 
@@ -440,6 +435,12 @@ and publishing the resolved architecture. In the third, `_publish` reports the c
 under the key `PUBLISHED=`. The key is not `ARCH=`, because `resolve_arch`'s own diagnostic
 ends with it ("-> SR_CUDA_ARCH=89"). Reading the first matching line found that message in
 place of the published value and reported the number that had just been thrown away.
+
+## tests/test_toolchain_sanitizers.py
+
+The tests hold what an AddressSanitizer build and a Linux environment ask of the classes in
+`sushiruntime/toolchains/`: the flags of the compiler that builds, the compilers taken in place of icpx,
+and the script that is sourced for the selected toolchain alone.
 
 ## tests/test_toolchain_selection.py
 

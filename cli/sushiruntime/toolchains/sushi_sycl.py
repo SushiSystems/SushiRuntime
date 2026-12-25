@@ -15,7 +15,8 @@ from typing import TYPE_CHECKING, final
 from sushicore.provision import probe
 
 from .llvm_bundle import bundle_compiler, has_bundle_compiler, sanitizer_folders
-from .sycl_toolchain import SearchFolders
+from .sanitizer_flags import clang_sanitizer_flags
+from .sycl_toolchain import EnvironmentScript, SearchFolders
 
 if TYPE_CHECKING:
     from ..config import Config
@@ -45,6 +46,7 @@ class SushiSyclToolchain:
     description = "SushiSYCL (sushisycl++). Kernels for the CPU and for the GPUs CMake finds."
     compilers = ("clang", "clang++")
     missing_compiler = "The clang++ SushiSYCL compiles the host code with is not installed."
+    install_note = ""
     uses_llvm_bundle = True
 
     def windows_compiler(self, cfg: Config) -> str:
@@ -68,6 +70,19 @@ class SushiSyclToolchain:
             return SearchFolders()
         return SearchFolders(programs=(str(root / "bin"), *sanitizer_folders(cfg)),
                              libraries=(str(root / "lib"),))
+
+    def environment_script(self, cfg: Config) -> EnvironmentScript | None:
+        """Returns none: its programs need folders on the paths and no script."""
+        return None
+
+    def sanitizer_flags(self, cfg: Config) -> str:
+        """Returns the flags of the bundle's clang++."""
+        return clang_sanitizer_flags(cfg)
+
+    def sanitizer_substitutes(self, cfg: Config, search_path: str | None) \
+            -> tuple[tuple[str, str], ...]:
+        """Returns none: its own compiler sanitizes."""
+        return ()
 
     def definitions(self, cfg: Config) -> tuple[str, ...]:
         """Returns the folder find_package(SushiSYCL) reads, once a package is named."""

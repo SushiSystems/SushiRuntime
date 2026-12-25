@@ -67,15 +67,16 @@ def select(toolchain: str) -> int:
     console.success(f"Toolchain set to '{toolchain}'.")
     console.console.print(f"[muted]{path}[/muted]")
 
-    if not toolchain_named(toolchain).is_installed(cfg):
+    selected = toolchain_named(toolchain)
+    if not selected.is_installed(cfg):
         # The warning names the exact profile that installs the missing toolchain.
         hint = toolchain_install_command(toolchain)
         console.warn(
             f"'{toolchain}' is not installed yet. Builds will fail until you install it:\n"
             f"    [cmd]{hint}[/cmd]"
         )
-        if toolchain == "oneapi":
-            console.info("oneAPI is a download of several GB.")
+        if selected.install_note:
+            console.info(selected.install_note)
     else:
         console.info("Run [cmd]sr build --clean[/cmd] to reconfigure with the new toolchain.")
     return 0

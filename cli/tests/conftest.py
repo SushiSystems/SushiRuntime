@@ -179,7 +179,8 @@ def doxygen_exits_with(monkeypatch) -> Callable[[int, Path], None]:
     """Returns a function that makes *tmp* a checkout whose configured doxygen exits with a code.
 
     The checkout holds the root marker and a Doxyfile; the program is a script that ignores its
-    arguments, so the exit code of `sr docs` is the code given.
+    arguments, so the exit code of `sr docs` is the code given. The Visual Studio environment is
+    that of an empty script, since the one of the machine takes seconds and decides nothing here.
     """
 
     def prepare(code: int, tmp: Path) -> None:
@@ -192,6 +193,9 @@ def doxygen_exits_with(monkeypatch) -> Callable[[int, Path], None]:
         if os.name == "nt":
             script = bin_dir / "doxygen.bat"
             script.write_text(f"@exit /b {code}\r\n", encoding="utf-8")
+            vcvars = bin_dir / "vcvars64.bat"
+            vcvars.write_text("@exit /b 0\r\n", encoding="utf-8")
+            monkeypatch.setenv("SR_VCVARS", str(vcvars))
         else:
             script = bin_dir / "doxygen"
             script.write_text(f"#!/bin/sh\nexit {code}\n", encoding="utf-8")

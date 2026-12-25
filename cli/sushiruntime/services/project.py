@@ -34,28 +34,16 @@ from sushicore.tree_guard import VariantClaim, refuse_unfit_tree
 from ..config import PROFILE, TOOLCHAINS, Config
 from ..env import load_build_env
 from ..rocm_route import RocmRoute
-from ..toolchains import toolchain_named
+from ..toolchains import toolchain_named, toolchain_of
+from ..toolchains.sanitizer_flags import K_ASAN_FLAGS, K_ASAN_FLAGS_WINDOWS
 from . import discovery, library_packages
 from .graph_runtimes_bench import GraphRuntimesBench
 from .install_hint import toolchain_install_command
 from .program_bench import K_PROGRAM_SCENARIOS, ProgramBench
 from .surroundings import Surroundings
 
-# The ASan tree is its own tree, CUDA off, Release and UBSan too; see cli/README.md.
-ASAN_FLAGS = ("-fsanitize=address,undefined -fno-sanitize-recover=undefined "
-              "-fno-omit-frame-pointer -g -O1")
-
-# The Windows ASan flags differ from the Linux ones in three ways; see cli/README.md.
-ASAN_FLAGS_WINDOWS = (
-    "-Xarch_host -fsanitize=address -fsanitize-address-use-after-return=never "
-    "-fno-omit-frame-pointer -g -O1 -D_DISABLE_STL_ANNOTATION=1")
-
 # CMAKE_CXX_FLAGS of a Windows tree before the ASan flags; it holds no -fsycl, see cli/README.md.
 BASE_CXX_FLAGS = ""
-
-# The C driver has no device pass and takes no -Xarch_host; see cli/README.md.
-ASAN_C_FLAGS_WINDOWS = ("-fsanitize=address -fsanitize-address-use-after-return=never "
-                        "-fno-omit-frame-pointer -g -O1")
 
 # An ASan build leaves the benchmark suite out; see cli/README.md.
 ASAN_BENCHMARKS = "OFF"
@@ -163,9 +151,9 @@ _DOXYGEN_HINT = (
 
 
 def _neutralize_runtime_ld(cfg: Config, env: dict[str, str]) -> None:
-    """Strip setvars' LD_LIBRARY_PATH from a *run-time* env for the oneAPI build.
+    """Strip the LD_LIBRARY_PATH of the toolchain's script from a *run-time* env.
 
-    The oneAPI binary needs setvars at BUILD time, but not at RUN time: its
+    A oneAPI binary needs setvars at BUILD time, but not at RUN time: its
     build-tree RPATH already resolves the exact oneAPI libs it linked. Letting
     setvars' LD_LIBRARY_PATH ride along prepends a second libur_loader/umf/tcm
     set ahead of them, which mismatches the CUDA UR adapter and segfaults in
@@ -173,7 +161,7 @@ def _neutralize_runtime_ld(cfg: Config, env: dict[str, str]) -> None:
     good path instead of dropping it outright, so libcuda under nvidia/lib64
     stays reachable.
     """
-    if cfg.toolchain != "oneapi":
+    if toolchain_named(cfg.toolchain).environment_script(cfg) is None:
         return
     shell_ld = os.environ.get("LD_LIBRARY_PATH")
     if shell_ld is not None:
@@ -185,7 +173,7 @@ def _neutralize_runtime_ld(cfg: Config, env: dict[str, str]) -> None:
 def _run_environment(cfg: Config, build_dir: Path) -> dict[str, str]:
     """Return the environment a binary of *build_dir* runs under.
 
-    It is the build environment with the oneAPI library path repaired, and the run-time
+    It is the build environment with the library path repaired, and the run-time
     folders of the library packages the tree linked first on the search path.
     """
     env = load_build_env(cfg, build_dir)
@@ -198,7 +186,7 @@ def _flags_fingerprint() -> str:
     """A short digest of every compiler-flag constant this module can pass.
 
     These end up in the cache as CMAKE_CXX_FLAGS, which is as configure-affecting
-    as any option — but they are constants in this file rather than arguments, so
+    as any option — but they are constants of the CLI rather than arguments, so
     editing one changes what a fresh tree would get while leaving an existing tree
     untouched. That is how a fix to the ASan flags produced a build that kept
     failing with the old flags on its command line, indistinguishable from the fix
@@ -206,9 +194,8 @@ def _flags_fingerprint() -> str:
     """
     material = " ".join([
         BASE_CXX_FLAGS,
-        ASAN_FLAGS,
-        ASAN_FLAGS_WINDOWS,
-        ASAN_C_FLAGS_WINDOWS,
+        K_ASAN_FLAGS,
+        K_ASAN_FLAGS_WINDOWS,
         ASAN_BENCHMARKS,
     ])
     return hashlib.sha256(material.encode("utf-8")).hexdigest()[:12]
@@ -270,38 +257,22 @@ def _resolve_compiler(console, cfg: Config, force: bool,
     back to clang++/clang (which CMake then treats as the 'intel-llvm' toolchain).
 
     Availability is checked against the snapshotted build ``env`` PATH, not just
-    the parent process PATH: the oneAPI ``icpx`` only appears after setvars is
-    sourced (which ``load_build_env`` does), so the parent shell need not have it.
+    the parent process PATH: a compiler such as ``icpx`` only appears after the
+    toolchain's script is sourced (which ``load_build_env`` does).
 
-    For ASan builds with the oneapi toolchain the resolver prefers a clang-based
-    SYCL compiler: adaptivecpp (acpp), then the intel/llvm bundle's clang++. A
-    clang++ found only on PATH is not taken, since a system clang has no SYCL.
-    With neither, icpx builds the tree itself; it sanitizes the host pass.
+    An ASan build takes the first compiler the toolchain names as a substitute for
+    its own, and its own compiler when it names none.
 
     Returns the (cc, cxx) pair, or None to signal the caller to abort.
     """
     search_path = (env or {}).get("PATH")
     cc, cxx = cfg.resolved_compilers()
 
-    # ASan + oneapi: prefer a clang-based SYCL compiler; a system clang++ has no SYCL.
-    if asan and cfg.toolchain == "oneapi":
-        llvm_bin = cfg.llvm_bin()
-        candidates = [("gcc", shutil.which("acpp", path=search_path))]
-        if llvm_bin:
-            bundle_cxx = Path(llvm_bin) / "clang++"
-            candidates.append((str(Path(llvm_bin) / "clang"),
-                               str(bundle_cxx) if bundle_cxx.is_file() else None))
-        for fallback_cc, fallback_cxx in candidates:
-            if fallback_cxx is not None:
-                console.info(f"ASan: using '{fallback_cxx}' in place of icpx.")
-                return fallback_cc, fallback_cxx
-        if shutil.which(cxx, path=search_path) is None:
-            console.error(
-                "ASan needs acpp, the intel/llvm bundle or icpx, and none was found.\n"
-                "  - switch toolchain: `sr toolchain adaptivecpp` or `sr toolchain intel-llvm`")
-            return None
-        console.info("ASan: no clang-based SYCL compiler found; icpx sanitizes the host pass.")
-        return cc, cxx
+    if asan:
+        substitutes = toolchain_named(cfg.toolchain).sanitizer_substitutes(cfg, search_path)
+        if substitutes:
+            console.info(f"ASan: using '{substitutes[0][1]}' in place of '{cxx}'.")
+            return substitutes[0]
 
     if shutil.which(cxx, path=search_path) is not None:
         return cc, cxx
@@ -338,15 +309,11 @@ def _configure_args_linux(cmake: str, cfg: Config, build_dir: Path, build_type: 
         f"-DSR_BUILD_TESTS={'ON' if tests else 'OFF'}",
     ]
     if asan:
-        # icpx passes -fsanitize to the SPIR-V device pass too, which warns under -Werror.
-        cxx_flags = ASAN_FLAGS
-        if Path(cxx).name == "icpx":
-            cxx_flags = " ".join(f"-Xarch_host {flag}" if flag.startswith("-fsanitize")
-                                 or flag.startswith("-fno-sanitize") else flag
-                                 for flag in ASAN_FLAGS.split())
+        # A substitute or a pinned compiler takes the flags of its own toolchain.
+        toolchain = toolchain_of(cxx, toolchain_named(cfg.toolchain))
         args += [
-            f"-DCMAKE_C_FLAGS={ASAN_FLAGS}",
-            f"-DCMAKE_CXX_FLAGS={cxx_flags}",
+            f"-DCMAKE_C_FLAGS={K_ASAN_FLAGS}",
+            f"-DCMAKE_CXX_FLAGS={toolchain.sanitizer_flags(cfg)}",
             "-DCMAKE_EXE_LINKER_FLAGS=-fsanitize=address,undefined",
             "-DCMAKE_SHARED_LINKER_FLAGS=-fsanitize=address,undefined",
             f"-DSR_BUILD_BENCHMARKS={ASAN_BENCHMARKS}",
@@ -447,8 +414,8 @@ def _configure_args_windows(cmake: str, cfg: Config, build_dir: Path, build_type
     if cfg.rc_exe:
         args.append(f"-DCMAKE_RC_COMPILER={cfg.expand(cfg.rc_exe)}")
     # Always passed, so a tree configured with other flags is rewritten to these.
-    asan_flags = ASAN_FLAGS if cfg.toolchain == "adaptivecpp" else ASAN_FLAGS_WINDOWS
-    cxx_flags = " ".join(flag for flag in (BASE_CXX_FLAGS, asan_flags if asan else "") if flag)
+    asan_flags = toolchain_named(cfg.toolchain).sanitizer_flags(cfg) if asan else ""
+    cxx_flags = " ".join(flag for flag in (BASE_CXX_FLAGS, asan_flags) if flag)
     args += [f"-DCMAKE_CXX_FLAGS={cxx_flags}"]
     return args
 

@@ -13,7 +13,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, final
 
 from .llvm_bundle import bundle_compiler, has_bundle_compiler, sanitizer_folders
-from .sycl_toolchain import SearchFolders, setup_command
+from .sanitizer_flags import clang_sanitizer_flags
+from .sycl_toolchain import EnvironmentScript, SearchFolders, setup_command
 
 if TYPE_CHECKING:
     from ..config import Config
@@ -27,6 +28,7 @@ class IntelLlvmToolchain:
     description = "Primary, vendor-neutral. intel/llvm nightly (clang++ -fsycl)."
     compilers = ("clang", "clang++")
     missing_compiler = "The intel/llvm bundle (clang++) is not installed."
+    install_note = ""
     uses_llvm_bundle = True
 
     def windows_compiler(self, cfg: Config) -> str:
@@ -48,6 +50,19 @@ class IntelLlvmToolchain:
             return SearchFolders()
         return SearchFolders(programs=(str(Path(root) / "bin"), *sanitizer_folders(cfg)),
                              libraries=(str(Path(root) / "lib"),))
+
+    def environment_script(self, cfg: Config) -> EnvironmentScript | None:
+        """Returns none: its programs need folders on the paths and no script."""
+        return None
+
+    def sanitizer_flags(self, cfg: Config) -> str:
+        """Returns the flags of the bundle's clang++."""
+        return clang_sanitizer_flags(cfg)
+
+    def sanitizer_substitutes(self, cfg: Config, search_path: str | None) \
+            -> tuple[tuple[str, str], ...]:
+        """Returns none: its own compiler sanitizes."""
+        return ()
 
     def definitions(self, cfg: Config) -> tuple[str, ...]:
         """Returns none: CMake finds the headers beside the compiler."""

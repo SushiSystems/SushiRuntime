@@ -15,7 +15,8 @@ from typing import TYPE_CHECKING, final
 
 from sushicore.provision import probe
 
-from .sycl_toolchain import SearchFolders, setup_command
+from .sanitizer_flags import K_ASAN_FLAGS
+from .sycl_toolchain import EnvironmentScript, SearchFolders, setup_command
 
 if TYPE_CHECKING:
     from ..config import Config
@@ -30,6 +31,7 @@ class AdaptiveCppToolchain:
     # acpp is C++-only, so the C slot holds a plain C compiler the CXX-only project never runs.
     compilers = ("gcc", "acpp")
     missing_compiler = "AdaptiveCpp (acpp) is not installed."
+    install_note = ""
     uses_llvm_bundle = False
 
     def windows_compiler(self, cfg: Config) -> str:
@@ -56,6 +58,19 @@ class AdaptiveCppToolchain:
             return SearchFolders()
         return SearchFolders(programs=(str(Path(acpp).parent),),
                              libraries=(str(Path(acpp).parent.parent / "lib"),))
+
+    def environment_script(self, cfg: Config) -> EnvironmentScript | None:
+        """Returns none: its programs need folders on the paths and no script."""
+        return None
+
+    def sanitizer_flags(self, cfg: Config) -> str:
+        """Returns the plain flags on every platform: acpp has no device pass to keep them from."""
+        return K_ASAN_FLAGS
+
+    def sanitizer_substitutes(self, cfg: Config, search_path: str | None) \
+            -> tuple[tuple[str, str], ...]:
+        """Returns none: its own compiler sanitizes."""
+        return ()
 
     def definitions(self, cfg: Config) -> tuple[str, ...]:
         """Returns none: find_package(AdaptiveCpp) follows the compiler."""
