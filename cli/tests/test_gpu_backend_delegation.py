@@ -25,9 +25,9 @@ def _backend(arguments: list[str]) -> str:
 
 
 def _windows_args(gpu_backend: str) -> list[str]:
-    return cmake_arguments.windows_arguments(
-        "cmake", Config(platform="windows", vcpkg_root="C:/vcpkg"), Path("build"), "Release",
-        gpu_backend, "OFF", asan_flags="", tests=True, cxx="clang++")
+    return cmake_arguments.configure_command(
+        "cmake", Config(platform="windows", vcpkg_root="C:/vcpkg"),
+        cmake_arguments.ConfigureRequest(Path("build"), "Release", "clang++", gpu_backend))
 
 
 @pytest.mark.parametrize("resolved", ["auto", "cpu"])

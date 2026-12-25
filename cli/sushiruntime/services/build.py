@@ -15,7 +15,7 @@ from pathlib import Path
 from sushicore import build_admission, build_report
 from sushicore.errors import SushiCoreError
 from sushicore.ninja_log import NinjaLogMark, mark_ninja_log
-from sushicore.provision.sushi_packages import PackageError, configure_arguments
+from sushicore.provision.sushi_packages import PackageSet, configure_arguments
 from sushicore.toolchain_tree import refuse_another_toolchain
 from sushicore.tree_guard import VariantClaim, refuse_unfit_tree
 
@@ -25,9 +25,7 @@ from . import library_packages
 from .build_trees import (
     K_CMAKE_BUILD_TYPE, K_TREE_VARIANTS, BuildType, build_tree, clean_command,
     thread_sanitizer_applies, tree_features)
-from .cmake_arguments import (
-    K_ASAN_BENCHMARKS, K_LEAN_ARGUMENTS, K_THREAD_SANITIZER_OPTION, launcher_arguments,
-    linux_arguments, windows_arguments)
+from .cmake_arguments import ConfigureRequest, configure_command, launcher_arguments
 from .compiler_choice import (
     build_compiler, check_sanitizer_runtime, on_build_path, sanitizer_flags)
 from .configure_stamp import K_STAMP_NAME, configure_stamp, stamp_differs
@@ -49,114 +47,147 @@ def build(build_type: BuildType, distributed: bool = False, force: bool = False,
             from; the CLI's own when None.
     """
     ws = surroundings or Surroundings()
-    console, driver = ws.console, ws.driver
-    console.header("Project Build")
-    root = ws.root
-    cfg = ws.cfg
-    asan = build_type == BuildType.asan
-    dist = "ON" if distributed else "OFF"
-    cmake_build_type = K_CMAKE_BUILD_TYPE[build_type]
-    tree = build_tree(root, build_type, build_dir, distributed, cfg.toolchain)
-    tests = tests and not lean
-
-    claim = VariantClaim(
-        K_TREE_VARIANTS, tree_features(distributed),
-        clean_command(build_type, distributed, cfg.toolchain)) if build_dir is None else None
+    ws.console.header("Project Build")
+    tree = build_tree(ws.root, build_type, build_dir, distributed, ws.cfg.toolchain)
+    if build_type == BuildType.tsan and not thread_sanitizer_applies(ws.cfg.is_windows, build_type):
+        ws.console.error("--type tsan: ThreadSanitizer is not built on Windows.")
+        return 1
     try:
-        refuse_another_toolchain(tree, cfg.toolchain, driver.cached_value)
-        refuse_unfit_tree(driver, tree, build_type=cmake_build_type, generator=cfg.generator,
-                          source=root, program="sr", variant=claim)
+        _refuse_tree(ws, tree, build_type, distributed, names_its_tree=build_dir is not None)
     except SushiCoreError as error:
-        console.error(str(error))
+        ws.console.error(str(error))
         return 1
 
-    if distributed:
+    asan = build_type == BuildType.asan
+    env = load_build_env(ws.cfg, ws.root, tree)
+    compiler = build_compiler(ws, ws.cfg, force, env, asan)
+    if compiler is None:
+        return 1
+    request = ConfigureRequest(
+        tree=tree, build_type=K_CMAKE_BUILD_TYPE[build_type], compiler=compiler,
+        # cmake/gpu/DetectGpu selects the GPU backend on every platform; see cli/README.md.
+        gpu_backend="cpu" if asan else "auto",
+        distributed=distributed, tests=tests and not lean, lean=lean,
+        asan_flags=sanitizer_flags(ws.cfg, ws.root, compiler) if asan else "",
+        thread_sanitizer=thread_sanitizer_applies(ws.cfg.is_windows, build_type),
+        rocm_route=_rocm_route(ws, asan) if rocm else None)
+    _announce(ws, request, asan)
+    try:
+        packages = _provide_packages(ws, build_type, tree, compiler, env)
+    except SushiCoreError as error:
+        ws.console.error(str(error))
+        return 1
+
+    return (_configure(ws, request, packages, env)
+            or _compile(ws, request, env, jobs or build_admission.hardware_threads(), report))
+
+
+def _refuse_tree(ws: Surroundings, tree: Path, build_type: BuildType, distributed: bool,
+                 names_its_tree: bool) -> None:
+    """Refuse a tree CMake cannot turn into the one asked for.
+
+    Args:
+        names_its_tree: The caller named the tree, so its name claims no variant.
+
+    Raises:
+        SushiCoreError: Another toolchain, build type, generator or source folder has the tree,
+            or the memory gate is stopped.
+    """
+    toolchain = ws.cfg.toolchain
+    claim = None if names_its_tree else VariantClaim(
+        K_TREE_VARIANTS, tree_features(distributed),
+        clean_command(build_type, distributed, toolchain))
+    refuse_another_toolchain(tree, toolchain, ws.driver.cached_value)
+    refuse_unfit_tree(ws.driver, tree, build_type=K_CMAKE_BUILD_TYPE[build_type],
+                      generator=ws.cfg.generator, source=ws.root, program="sr", variant=claim)
+
+
+def _rocm_route(ws: Surroundings, asan: bool) -> RocmRoute | None:
+    """Return the ROCm route `--rocm` asked for, or None after saying why there is none."""
+    if asan:
+        ws.console.warn("--rocm: an AddressSanitizer build compiles for no GPU; building without it.")
+        return None
+    route = RocmRoute.discover() if ws.cfg.is_windows else None
+    if route is None:
+        ws.console.warn(
+            "--rocm: no ROCm route under the SushiSystems home; building without it.")
+        return None
+    ws.console.info(f"ROCm route: {route.root}")
+    return route
+
+
+def _announce(ws: Surroundings, request: ConfigureRequest, asan: bool) -> None:
+    """Print what this build turns on or leaves out."""
+    console, tree = ws.console, request.tree.name
+    if request.distributed:
         console.info("Distributed master-worker layer: ON")
     if asan:
-        console.info(f"AddressSanitizer: ON (isolated {tree.name} tree, CUDA OFF)")
-    console.info(f"Tests: {'ON' if tests else 'OFF'}")
-    if lean:
+        console.info(f"AddressSanitizer: ON (isolated {tree} tree, CUDA OFF)")
+    if request.thread_sanitizer:
+        console.info(f"ThreadSanitizer: ON (isolated {tree} tree)")
+    console.info(f"Tests: {'ON' if request.tests else 'OFF'}")
+    if request.lean:
         console.info("Lean: no tests, examples or benchmarks")
 
-    # cmake/gpu/DetectGpu selects the GPU backend on every platform; see cli/README.md.
-    gpu_backend = "cpu" if asan else "auto"
 
-    if build_type == BuildType.tsan and not thread_sanitizer_applies(cfg.is_windows, build_type):
-        console.error("--type tsan: ThreadSanitizer is not built on Windows.")
-        return 1
-    if thread_sanitizer_applies(cfg.is_windows, build_type):
-        console.info(f"ThreadSanitizer: ON (isolated {tree.name} tree)")
+def _provide_packages(ws: Surroundings, build_type: BuildType, tree: Path, compiler: str,
+                      env: dict[str, str]) -> PackageSet:
+    """Return the built library packages and put their run-time folders on the path of *env*.
 
-    env = load_build_env(cfg, root, tree)
-
-    cxx = build_compiler(ws, cfg, force, env, asan)
-    if cxx is None:
-        return 1
-    asan_flags = sanitizer_flags(cfg, root, cxx) if asan else ""
-    compiler = on_build_path(cxx, env)
-    try:
-        packages = library_packages.resolve(
-            cfg, root, build_type.value, compiler, console.info, console.warn,
-            provision=ws.provision_packages)
-    except PackageError as error:
-        console.error(str(error))
-        return 1
-    run_dirs = packages.run_dirs(cfg.platform)
+    Raises:
+        SushiCoreError: A package cannot be chosen or built.
+    """
+    packages = library_packages.resolve(
+        ws.cfg, ws.root, build_type.value, on_build_path(compiler, env), ws.console.info,
+        ws.console.warn, provision=ws.provision_packages)
+    run_dirs = packages.run_dirs(ws.cfg.platform)
     library_packages.record_run_dirs(tree, run_dirs)
-    library_packages.prepend_run_dirs(cfg, env, run_dirs)
+    library_packages.prepend_run_dirs(ws.cfg, env, run_dirs)
+    return packages
 
-    sushi_definitions = (*configure_arguments(cfg, root, packages),
-                         *cfg.sycl_toolchain().definitions(cfg.toolchain_search(root)))
-    # The Windows ROCm route, asked for with --rocm, for a build that may offload.
-    rocm_route = (RocmRoute.discover()
-                  if rocm and cfg.is_windows and gpu_backend == "auto" else None)
-    if rocm and rocm_route is None:
-        console.warn("--rocm: no ROCm route under the SushiSystems home; building without it.")
-    if rocm_route is not None:
-        console.info(f"ROCm route: {rocm_route.root}")
-    stamp_key = configure_stamp(dist, gpu_backend, tests,
-                                cfg.toolchain, compiler, sushi_definitions, lean,
-                                rocm_route.fingerprint(os.environ) if rocm_route else "",
-                                asan_flags)
-    if driver.needs_configure(tree, cfg.generator, root=root) or stamp_differs(tree, stamp_key):
-        console.info(f"Configuring CMake... (type={build_type.value}, "
-                     f"distributed={dist}, gpu={gpu_backend}, tests={'ON' if tests else 'OFF'})")
-        if cfg.is_windows:
-            if asan and (rc := check_sanitizer_runtime(console, cfg, root)) != 0:
-                return rc
-            args = windows_arguments(driver.cmake(cfg), cfg, tree, cmake_build_type,
-                                     gpu_backend, dist, asan_flags, tests, cxx,
-                                     rocm_route)
-        else:
-            args = linux_arguments(driver.cmake(cfg), cfg, tree, cmake_build_type,
-                                   gpu_backend, dist, asan_flags, tests, cxx)
-            # A benchmark replaces operator new, which TSan's runtime defines as well.
-            if thread_sanitizer_applies(cfg.is_windows, build_type):
-                args += [K_THREAD_SANITIZER_OPTION, f"-DSR_BUILD_BENCHMARKS={K_ASAN_BENCHMARKS}"]
-        if lean:
-            args += K_LEAN_ARGUMENTS
-        # Each package, the SYCL library's too, reaches CMake as <Package>_DIR.
-        args += list(sushi_definitions)
-        args += launcher_arguments(cfg, tree)
-        rc = driver.configure(args, cwd=root, env=env)
-        if rc != 0:
-            console.error("CMake configure failed.")
-            return rc
-        tree.mkdir(parents=True, exist_ok=True)
-        (tree / K_STAMP_NAME).write_text(stamp_key)
-        library_packages.record_run_dirs(tree, run_dirs)
 
-    console.info("Building...")
-    mark = mark_ninja_log(tree)
-    rc = driver.compile(cfg, tree, cwd=root, env=env, config=cmake_build_type,
-                         jobs=jobs or build_admission.hardware_threads())
+def _configure(ws: Surroundings, request: ConfigureRequest, packages: PackageSet,
+               env: dict[str, str]) -> int:
+    """Configure the tree when it differs from *request*, and return CMake's exit code."""
+    cfg, root, tree = ws.cfg, ws.root, request.tree
+    # Each package, the SYCL library's too, reaches CMake as <Package>_DIR.
+    definitions = (*configure_arguments(cfg, root, packages),
+                   *cfg.sycl_toolchain().definitions(cfg.toolchain_search(root)))
+    stamp = configure_stamp(cfg.toolchain, request, on_build_path(request.compiler, env),
+                            definitions, os.environ)
+    if not (ws.driver.needs_configure(tree, cfg.generator, root=root)
+            or stamp_differs(tree, stamp)):
+        return 0
+    ws.console.info(f"Configuring CMake... (type={request.build_type}, "
+                    f"gpu={request.gpu_backend})")
+    if request.asan_flags and (code := check_sanitizer_runtime(ws.console, cfg, root)) != 0:
+        return code
+    command = [*configure_command(ws.driver.cmake(cfg), cfg, request), *definitions,
+               *launcher_arguments(cfg, tree)]
+    code = ws.driver.configure(command, cwd=root, env=env)
+    if code != 0:
+        ws.console.error("CMake configure failed.")
+        return code
+    tree.mkdir(parents=True, exist_ok=True)
+    (tree / K_STAMP_NAME).write_text(stamp)
+    library_packages.record_run_dirs(tree, packages.run_dirs(cfg.platform))
+    return 0
+
+
+def _compile(ws: Surroundings, request: ConfigureRequest, env: dict[str, str], jobs: int,
+             report: bool) -> int:
+    """Compile the configured tree and return the exit code."""
+    ws.console.info("Building...")
+    mark = mark_ninja_log(request.tree)
+    code = ws.driver.compile(ws.cfg, request.tree, cwd=ws.root, env=env,
+                             config=request.build_type, jobs=jobs)
     if report:
-        _print_report(console, tree, mark)
-    if rc == 0:
-        console.success("Build completed successfully!")
+        _print_report(ws.console, request.tree, mark)
+    if code == 0:
+        ws.console.success("Build completed successfully!")
     else:
-        console.error("Build failed.")
-    return rc
+        ws.console.error("Build failed.")
+    return code
 
 
 def _print_report(console, tree: Path, mark: NinjaLogMark) -> None:

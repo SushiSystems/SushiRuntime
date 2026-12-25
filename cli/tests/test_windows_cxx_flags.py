@@ -19,9 +19,10 @@ pytestmark = pytest.mark.small
 
 def _cxx_flags(asan_flags: str) -> str:
     """Returns the CMAKE_CXX_FLAGS the Windows configure states, failing when it states none."""
-    arguments = cmake_arguments.windows_arguments(
-        "cmake", Config(platform="windows", vcpkg_root="C:/vcpkg"), Path("build"), "Release",
-        "auto", "OFF", asan_flags, tests=True, cxx="clang++")
+    arguments = cmake_arguments.configure_command(
+        "cmake", Config(platform="windows", vcpkg_root="C:/vcpkg"),
+        cmake_arguments.ConfigureRequest(Path("build"), "Release", "clang++", "auto",
+                                         asan_flags=asan_flags))
     stated = [argument for argument in arguments if argument.startswith("-DCMAKE_CXX_FLAGS=")]
     assert len(stated) == 1, f"CMAKE_CXX_FLAGS stated {len(stated)} times:\n{arguments}"
     return stated[0].split("=", 1)[1]

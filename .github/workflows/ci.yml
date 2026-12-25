@@ -82,7 +82,7 @@ jobs:
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .ccache
-          key: ccache-linux-icpx-release-${{ hashFiles('**/CMakeLists.txt', 'cmake/**', 'cli/sushiruntime/services/project.py') }}-${{ github.sha }}
+          key: ccache-linux-icpx-release-${{ hashFiles('**/CMakeLists.txt', 'cmake/**', 'cli/sushiruntime/services/cmake_arguments.py') }}-${{ github.sha }}
           restore-keys: ccache-linux-icpx-release-
       - name: sr build --distributed
         run: sr build --distributed
@@ -91,7 +91,7 @@ jobs:
         if: always()
         with:
           path: .ccache
-          key: ccache-linux-icpx-release-${{ hashFiles('**/CMakeLists.txt', 'cmake/**', 'cli/sushiruntime/services/project.py') }}-${{ github.sha }}
+          key: ccache-linux-icpx-release-${{ hashFiles('**/CMakeLists.txt', 'cmake/**', 'cli/sushiruntime/services/cmake_arguments.py') }}-${{ github.sha }}
       - name: sr test --label small --distributed
         run: sr test --label small --distributed
       - name: sr test --label medium --distributed
@@ -110,7 +110,7 @@ jobs:
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .ccache
-          key: ccache-linux-intel-llvm-release-${{ hashFiles('**/CMakeLists.txt', 'cmake/**', 'cli/sushiruntime/services/project.py') }}-${{ github.sha }}
+          key: ccache-linux-intel-llvm-release-${{ hashFiles('**/CMakeLists.txt', 'cmake/**', 'cli/sushiruntime/services/cmake_arguments.py') }}-${{ github.sha }}
           restore-keys: ccache-linux-intel-llvm-release-
       - name: sr build --distributed
         run: sr build --distributed
@@ -119,7 +119,7 @@ jobs:
         if: always()
         with:
           path: .ccache
-          key: ccache-linux-intel-llvm-release-${{ hashFiles('**/CMakeLists.txt', 'cmake/**', 'cli/sushiruntime/services/project.py') }}-${{ github.sha }}
+          key: ccache-linux-intel-llvm-release-${{ hashFiles('**/CMakeLists.txt', 'cmake/**', 'cli/sushiruntime/services/cmake_arguments.py') }}-${{ github.sha }}
       - name: sr test --label small --distributed
         run: sr test --label small --distributed
       - name: sr test --label medium --distributed
@@ -139,7 +139,7 @@ jobs:
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .ccache
-          key: ccache-linux-adaptivecpp-release-${{ hashFiles('**/CMakeLists.txt', 'cmake/**', 'cli/sushiruntime/services/project.py') }}-${{ github.sha }}
+          key: ccache-linux-adaptivecpp-release-${{ hashFiles('**/CMakeLists.txt', 'cmake/**', 'cli/sushiruntime/services/cmake_arguments.py') }}-${{ github.sha }}
           restore-keys: ccache-linux-adaptivecpp-release-
       - name: sr build --distributed
         run: sr build --distributed
@@ -148,7 +148,7 @@ jobs:
         if: always()
         with:
           path: .ccache
-          key: ccache-linux-adaptivecpp-release-${{ hashFiles('**/CMakeLists.txt', 'cmake/**', 'cli/sushiruntime/services/project.py') }}-${{ github.sha }}
+          key: ccache-linux-adaptivecpp-release-${{ hashFiles('**/CMakeLists.txt', 'cmake/**', 'cli/sushiruntime/services/cmake_arguments.py') }}-${{ github.sha }}
       - name: sr test --label small --distributed
         run: sr test --label small --distributed
       - name: sr test --label medium --distributed
@@ -170,7 +170,7 @@ jobs:
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .ccache
-          key: ccache-windows-intel-llvm-release-${{ hashFiles('**/CMakeLists.txt', 'cmake/**', 'cli/sushiruntime/services/project.py') }}-${{ github.sha }}
+          key: ccache-windows-intel-llvm-release-${{ hashFiles('**/CMakeLists.txt', 'cmake/**', 'cli/sushiruntime/services/cmake_arguments.py') }}-${{ github.sha }}
           restore-keys: ccache-windows-intel-llvm-release-
       # sr setup installs vcpkg, its ports and the intel/llvm bundle under ~/.sushisystems.
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -191,7 +191,7 @@ jobs:
         if: always()
         with:
           path: .ccache
-          key: ccache-windows-intel-llvm-release-${{ hashFiles('**/CMakeLists.txt', 'cmake/**', 'cli/sushiruntime/services/project.py') }}-${{ github.sha }}
+          key: ccache-windows-intel-llvm-release-${{ hashFiles('**/CMakeLists.txt', 'cmake/**', 'cli/sushiruntime/services/cmake_arguments.py') }}-${{ github.sha }}
       - name: sr test --label small --distributed
         run: sr test --label small --distributed
       - name: sr test --label medium --distributed
@@ -208,7 +208,7 @@ jobs:
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .ccache
-          key: ccache-linux-icpx-asan-${{ hashFiles('**/CMakeLists.txt', 'cmake/**', 'cli/sushiruntime/services/project.py') }}-${{ github.sha }}
+          key: ccache-linux-icpx-asan-${{ hashFiles('**/CMakeLists.txt', 'cmake/**', 'cli/sushiruntime/services/cmake_arguments.py') }}-${{ github.sha }}
           restore-keys: ccache-linux-icpx-asan-
       - name: sr build --type asan --distributed
         run: sr build --type asan --distributed
@@ -217,7 +217,7 @@ jobs:
         if: always()
         with:
           path: .ccache
-          key: ccache-linux-icpx-asan-${{ hashFiles('**/CMakeLists.txt', 'cmake/**', 'cli/sushiruntime/services/project.py') }}-${{ github.sha }}
+          key: ccache-linux-icpx-asan-${{ hashFiles('**/CMakeLists.txt', 'cmake/**', 'cli/sushiruntime/services/cmake_arguments.py') }}-${{ github.sha }}
       - name: sr test --asan --label small --distributed
         run: sr test --asan --label small --distributed
 
@@ -261,7 +261,7 @@ jobs:
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .ccache
-          key: ccache-linux-icpx-tsan-${{ hashFiles('**/CMakeLists.txt', 'cmake/**', 'cli/sushiruntime/services/project.py') }}-${{ github.sha }}
+          key: ccache-linux-icpx-tsan-${{ hashFiles('**/CMakeLists.txt', 'cmake/**', 'cli/sushiruntime/services/cmake_arguments.py') }}-${{ github.sha }}
           restore-keys: ccache-linux-icpx-tsan-
       # The SYCL runtime, oneTBB and the OpenCL CPU device are not instrumented, so TSan reports
       # races inside their own thread pools; this option keeps it to the code built here.
@@ -272,7 +272,7 @@ jobs:
         if: always()
         with:
           path: .ccache
-          key: ccache-linux-icpx-tsan-${{ hashFiles('**/CMakeLists.txt', 'cmake/**', 'cli/sushiruntime/services/project.py') }}-${{ github.sha }}
+          key: ccache-linux-icpx-tsan-${{ hashFiles('**/CMakeLists.txt', 'cmake/**', 'cli/sushiruntime/services/cmake_arguments.py') }}-${{ github.sha }}
       - name: sr test --type tsan --label small --distributed
         env:
           TSAN_OPTIONS: halt_on_error=1:second_deadlock_stack=1:ignore_noninstrumented_modules=1

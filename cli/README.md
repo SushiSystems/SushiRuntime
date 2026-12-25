@@ -91,9 +91,10 @@ which is why `sr env` takes a flag the others do not.
 ## sushiruntime/services/discovery.py
 
 The walk over the build tree is shared; see `sushicore.discovery.ExecutableIndex`. This module
-contributes only which directories to prune, and it does not spell them out either. They are
+gives it the directories to prune, and it does not spell them out either. They are
 the sibling checkouts `PROFILE` already names, because a module that builds a dependency
-in-tree must not offer that dependency's executables as its own.
+in-tree must not offer that dependency's executables as its own. `program_in()` finds a benchmark
+program by its name in the one folder it lies in, with or without `.exe`.
 
 `sr run --pick` offers the built examples, each with its description, and `--all` offers every
 program; `--sort` is its hidden alias, announced through `ALIASES.flag_announcer`. `run.py` passes `ExampleCatalog.in_project(root)` to the shared
@@ -105,6 +106,10 @@ Packaging is the release action: install to a prefix, then archive that prefix. 
 check whether the result works. That question has a pass or fail answer and so belongs with
 the tests, as `sr test --label package`, which installs to the build tree's own stage
 directory and then builds and runs a consumer against it with nothing else on `PATH`.
+
+The prefix is emptied before each install, so `stage_tree.py` marks a folder it staged with `.sr-stage` and
+never empties the checkout, the home folder or the build tree. A folder with files and no mark is emptied
+only with `--force`.
 
 ## sushiruntime/services/build_trees.py
 
@@ -134,7 +139,8 @@ On Linux the tree carries UndefinedBehaviorSanitizer as well, with
 ## sushiruntime/services/compiler_choice.py
 
 A build takes the toolchain's compiler, unless a setting or `SUSHISTACK_CXX` names one. When it is
-missing the build stops with the command that installs it.
+missing the build stops and says what to do: on Windows with the command that installs it, on Linux
+with the ways out, another toolchain or `--force`, which falls back to `clang++`.
 
 The ASan flags are those of the toolchain whose compiler builds the tree. oneapi names compilers to take in
 place of icpx, and [sushicore's page](https://github.com/SushiSystems/SushiCore/blob/main/docs/architecture/SYCL_TOOLCHAINS.md) says which and why, and what each Windows flag is for.
@@ -161,10 +167,13 @@ the compiler's name: a clang++ is the compiler of intel-llvm and of sushisycl.
 
 `CMAKE_CXX_FLAGS` holds `K_BASE_CXX_FLAGS`, which is empty, and the ASan flags of an ASan build.
 It carries no `-fsycl`: `sushi_sycl_target()` of sushicore gives the device pass to the units that
-instantiate a kernel, in the toolchain's own way. The entry is passed on every configure, so a tree
-configured with other flags there is rewritten to these.
+instantiate a kernel, in the toolchain's own way. A Windows configure always passes the entry, so a tree
+configured with other flags there is rewritten to these. On Linux only an ASan build passes it.
 
-### K_ASAN_BENCHMARKS
+`ConfigureRequest` holds what a build asks the configure for, and `configure_command()` writes it: the
+arguments every system states first, then those of the system. The stamp reads the same request.
+
+### K_SANITIZER_BENCHMARKS
 
 The benchmark binary installs a global `operator new` and `operator delete` replacement to
 count allocations (`tests/surface/api/graph/benchmark_dynamic_graph.cpp`), which is the
@@ -187,16 +196,29 @@ reconfigured once so that the tree is known to match the requested configuration
 
 ## sushiruntime/services/build.py
 
-A build never removes a tree. `sushicore.tree_guard.refuse_unfit_tree` refuses a tree configured with
-another build type or generator or for another source folder, and a `default-<type>` tree configured
-with the distributed layer on, with a message that names `sr clean`, because CMake cannot change these in
-place; any other difference is configured in place.
+A build never removes a tree. It refuses one that CMake cannot change in place, and the message says how
+to go on: a tree of another toolchain (`sushicore.toolchain_tree.refuse_another_toolchain`), and a tree
+of another build type or generator or for another source folder, or a `default-<type>` tree configured with
+the distributed layer on (`sushicore.tree_guard.refuse_unfit_tree`). Any other difference is configured
+in place.
 
 Every configure passes the compile and link launchers of the memory gate
 (`sushicore.build_admission.launcher_defines`), through ccache when `ccache_exe` or `PATH` has it.
 The compile gets `--parallel` with the hardware threads unless `--jobs` is given, and a stop
 file in `build/build_gate/` makes the build refuse to start. `sr build --report` prints the time
 and the peak memory of each kind of build edge, and writes `build_report.json` into the tree.
+
+## sushiruntime/services/bench.py
+
+`sr bench` runs every program under `tests/` of the tree whose name holds `_benchmarks`, in name order, and
+fails when one fails. `sr bench <scenario>` runs a program of `applications/benchmarks` with the options
+after `--`. `program_bench.py` runs a scenario that is one program; `graph_runtimes_bench.py` runs the
+comparison with other runtimes, one process per row, and builds its contenders with `--contenders`.
+
+## sushiruntime/services/run.py
+
+`sr run` starts one program of a built tree and returns its exit code. With a sanitizer tree it adds what
+the sanitizer needs from the environment.
 
 ## sushiruntime/services/testing.py
 
@@ -219,7 +241,9 @@ and silently breaks the async overlap tests.
 `build` asks `cfg.sushi_packages` for the packages of its closure, with the compiler the build
 uses, and passes `-D<Package>_DIR` for each to CMake; no `-D<NAME>_DIR` reaches CMake for a
 packaged library. The packages take the build type sushicore's `package_build_type`
-names: release for every type but `relwithdebinfo`. The runtime passes no option to a library.
+names: release for every type but `relwithdebinfo`. ThreadSanitizer cannot see a synchronisation inside
+a library built without it, so for a `tsan` tree SushiLog and SushiProfiler are built as `relwithdebinfo`
+packages with `--sanitize thread`. No other build passes an option to a library.
 
 The run-time folders of the packages go first on `PATH` (Windows) or `LD_LIBRARY_PATH` (Linux)
 for the build, and `build` records them in `.sushiruntime_package_dirs.json` in the tree, so
@@ -237,11 +261,10 @@ compiler that outranks the configured one, on both platforms.
 
 `build`, `test`, `bench`, `run`, `clean`, `docs`, `package` and the `container` services take an
 optional `surroundings` argument: the console they print through, the runner that spawns their
-commands, the checkout, the configuration, the provisioner of library packages and the function
-that captures a command's output. Every part defaults to what the command used before the
-argument existed, so `sr` behaves as it did. A caller of the Typer app hands the same object in
-as the app's context object (`CliRunner().invoke(app, args, obj=surroundings)`); a command
-reads it and passes it on, and no flag or output changes. The tests build it from
+commands, the checkout, the configuration and the provisioner of library packages. A part left out is
+the CLI's own. A caller of the Typer app hands the same object in
+as the app's context object (`CliRunner().invoke(app, args, obj=surroundings)`), and every command
+of these services but `docs` passes it on. The tests build it from
 `sushicore.console_memory.RecordingConsole` and `sushicore.proc_memory.RecordingRunner`, so a
 command runs to the end and the test reads the commands it recorded.
 
@@ -276,8 +299,8 @@ own. A private runner gets three things wrong that `Runner` gets right: it print
 name as `argv[0]` where a resolved path belongs; and it lets a missing docker binary raise
 Python's file-not-found error in place of the shared not-found guidance.
 
-The tests pin what `docker.build` and `docker.run` hand to it: the argv for every flag
-combination, and that the interactive `docker run -it` invocation still lets `Runner.run`
+The tests pin what `docker.build` and `docker.run` hand to it: the argv without a flag and with the
+flags in use together, and that the interactive `docker run -it` invocation still lets `Runner.run`
 inherit this process's stdio exactly as `subprocess.run(cmd, cwd=str(cwd))` did.
 
 ## tests/test_gpu_backend_delegation.py
