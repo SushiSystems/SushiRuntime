@@ -12,7 +12,8 @@ symbol or passage it explains, and that header's file block cites this page.
 
 pin_current_thread_to_core() uses the OS affinity API (SetThreadGroupAffinity on Windows,
 pthread_setaffinity_np on POSIX) to bind the thread so the scheduler never migrates it to a
-different core. The body is in `source/affinity.cpp`, so the header pulls in no OS header.
+different core. The check of the id and the log lines are in `source/affinity.cpp`. The OS calls are
+in `source/thread_binding_windows.cpp` and `source/thread_binding_posix.cpp`.
 
 The core id counts logical cores from 0. On Windows it runs through the processor groups in
 order, so a core above 63 can be named. An id below 0, or at or above the number of logical cores
