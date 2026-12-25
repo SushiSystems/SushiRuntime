@@ -21,7 +21,6 @@
 /* permissions and limitations under the License.                         */
 /**************************************************************************/
 
-
 /**
  * @file hooked_copy_task.hpp
  * @brief Declares HookedCopyTask, a host task whose next copy runs a hook the test arms.

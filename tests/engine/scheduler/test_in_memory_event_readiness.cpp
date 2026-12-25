@@ -1,5 +1,5 @@
 /**************************************************************************/
-/* test_in_memory_event_readiness.cpp                                    */
+/* test_in_memory_event_readiness.cpp                                     */
 /**************************************************************************/
 /*                          This file is part of:                         */
 /*                              SushiRuntime                              */

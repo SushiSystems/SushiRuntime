@@ -20,6 +20,7 @@
 /* implied. See the License for the specific language governing           */
 /* permissions and limitations under the License.                         */
 /**************************************************************************/
+
 /**
  * @file guarded_transfer_path.cpp
  * @brief Defines GuardedTransferPath, which runs each copy of a path with the device gate open.

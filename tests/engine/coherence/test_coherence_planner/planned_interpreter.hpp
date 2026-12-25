@@ -21,7 +21,6 @@
 /* permissions and limitations under the License.                         */
 /**************************************************************************/
 
-
 /**
  * @file planned_interpreter.hpp
  * @brief Declares run_planned, which runs a graph through CoherencePlanner and its planned nodes.

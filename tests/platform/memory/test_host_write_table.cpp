@@ -20,6 +20,7 @@
 /* implied. See the License for the specific language governing           */
 /* permissions and limitations under the License.                         */
 /**************************************************************************/
+
 /**
  * @file test_host_write_table.cpp
  * @brief Tests HostWriteTable: the marks of host writes, kept apart from the residency directory.

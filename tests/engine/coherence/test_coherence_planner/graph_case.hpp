@@ -21,7 +21,6 @@
 /* permissions and limitations under the License.                         */
 /**************************************************************************/
 
-
 /**
  * @file graph_case.hpp
  * @brief Declares GraphCase and Outcome, the values the randomized coherence test passes around.

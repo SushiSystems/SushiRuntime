@@ -20,6 +20,7 @@
 /* implied. See the License for the specific language governing           */
 /* permissions and limitations under the License.                         */
 /**************************************************************************/
+
 /**
  * @file host_form_window.hpp
  * @brief Declares run_inside_window(), which runs a node on the host with the device gate open for its host form.

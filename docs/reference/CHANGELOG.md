@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 2026-12-25 — licensing: Wrote the licence box of 144 older files as the licence tool writes it, so a run of the tool changes no file (`modules/`, `tests/`).
 - 2026-12-25 — api: Added `sycl_toolchain()`, the SYCL implementation the library was compiled with; `graph_runtimes` calls it in place of reading the toolchains' macros (`sycl_toolchain.hpp`).
 - 2026-12-25 — cmake: Took the options of a device unit from sushicore's public `sushi_sycl_device_options()`, in place of a copy that called a private function of it (`cmake/sycl/Dpcpp.cmake`).
 - 2026-12-25 — tests: Ran the tests of errors that only SYCL's asynchronous handler sees on SushiSYCL too; they ran on DPC++ alone (`tests/surface/api/`, `tests/foundation/sycl/`).

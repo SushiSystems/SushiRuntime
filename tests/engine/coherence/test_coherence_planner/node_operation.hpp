@@ -21,7 +21,6 @@
 /* permissions and limitations under the License.                         */
 /**************************************************************************/
 
-
 /**
  * @file node_operation.hpp
  * @brief Declares run_node, the integer operation every generated node performs.

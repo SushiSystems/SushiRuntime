@@ -21,7 +21,6 @@
 /* permissions and limitations under the License.                         */
 /**************************************************************************/
 
-
 /**
  * @file graph_generator.hpp
  * @brief Declares generate_graph, which builds one random graph from a seed.

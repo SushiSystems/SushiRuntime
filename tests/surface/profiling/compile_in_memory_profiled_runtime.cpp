@@ -1,5 +1,5 @@
 /**************************************************************************/
-/* compile_in_memory_profiled_runtime.cpp                                     */
+/* compile_in_memory_profiled_runtime.cpp                                 */
 /**************************************************************************/
 /*                          This file is part of:                         */
 /*                              SushiRuntime                              */

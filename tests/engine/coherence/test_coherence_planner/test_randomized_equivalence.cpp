@@ -21,7 +21,6 @@
 /* permissions and limitations under the License.                         */
 /**************************************************************************/
 
-
 /**
  * @file test_randomized_equivalence.cpp
  * @brief Tests that the planner and the planned nodes give the bytes of a sequential reference.

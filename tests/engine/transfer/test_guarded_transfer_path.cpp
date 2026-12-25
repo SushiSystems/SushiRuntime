@@ -20,6 +20,7 @@
 /* implied. See the License for the specific language governing           */
 /* permissions and limitations under the License.                         */
 /**************************************************************************/
+
 /**
  * @file test_guarded_transfer_path.cpp
  * @brief Tests that a guarded transfer path copies guarded pages and leaves its gate closed after each copy.

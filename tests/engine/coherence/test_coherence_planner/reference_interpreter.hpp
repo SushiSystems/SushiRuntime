@@ -21,7 +21,6 @@
 /* permissions and limitations under the License.                         */
 /**************************************************************************/
 
-
 /**
  * @file reference_interpreter.hpp
  * @brief Declares run_reference, the sequential interpreter that keeps one copy of each buffer.
