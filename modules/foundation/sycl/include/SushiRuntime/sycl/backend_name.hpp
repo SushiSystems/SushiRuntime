@@ -23,7 +23,7 @@
 
 /**
  * @file backend_name.hpp
- * @brief Declares the backends as every SYCL toolchain spells them, and the text name of each.
+ * @brief Declares the backends as every SYCL toolchain spells them, and what tells them apart.
  * @author Mustafa Garip
  * @see modules/foundation/sycl/README.md
  */
@@ -48,6 +48,12 @@ namespace SushiRuntime
 
         /** @brief Names the HIP backend. */
         inline constexpr sycl::backend K_HIP_BACKEND = sycl::backend::hip;
+
+        /** @brief Returns whether a backend runs kernels on the CPU with no driver below it. */
+        [[nodiscard]] constexpr bool is_host_backend(sycl::backend backend) noexcept
+        {
+            return backend == sycl::backend::omp;
+        }
 #else
         /** @brief Names the OpenCL backend. */
         inline constexpr sycl::backend K_OPENCL_BACKEND = sycl::backend::opencl;
@@ -60,6 +66,16 @@ namespace SushiRuntime
 
         /** @brief Names the HIP backend. */
         inline constexpr sycl::backend K_HIP_BACKEND = sycl::backend::ext_oneapi_hip;
+
+        /** @brief Returns whether a backend runs kernels on the CPU with no driver below it. */
+        [[nodiscard]] constexpr bool is_host_backend([[maybe_unused]] sycl::backend backend) noexcept
+        {
+#if defined(SYCL_IMPLEMENTATION_SUSHISYCL)
+            return backend == sycl::backend::ext_sushisycl_host;
+#else
+            return false;
+#endif
+        }
 #endif
 
         /** @brief Returns the text name of a backend, "other" for one the library does not know. */

@@ -29,12 +29,14 @@ access.
 
 ## test_backend_name.cpp
 
-The file tests the text name of a backend, which the log, the profile and the recorded facts state.
+The file tests the text name of a backend, which the log, the profile and the recorded facts state,
+and which backend runs kernels on the CPU with no driver.
 
 | Test | What it proves |
 | --- | --- |
 | `AKnownBackendHasItsName` | OpenCL, Level Zero, CUDA and HIP have their names on every toolchain. |
 | `AnUnknownBackendIsOther` | A backend the library does not know is named `other`. |
+| `ABackendOfADriverIsNotTheHostBackend` | OpenCL, Level Zero, CUDA and HIP do not count as the host backend. |
 
 ## test_error_translation.cpp
 

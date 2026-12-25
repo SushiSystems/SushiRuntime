@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 2026-12-26 — execution: Added graph replay on the CPU of SushiSYCL; an opted-in graph ran there as a chain (`replays_on()`).
 - 2026-12-26 — cli: Fixed `sr bench graph_runtimes --contenders` compiling the contenders without reading the `build_jobs` key (`graph_runtimes_bench.py`).
 - 2026-12-25 — cli: Raised sushicore to 0.29.3, whose toolchains let Linux link a program again only when something changed (`cli/pyproject.toml`).
 - 2026-12-25 — cli: Fixed `sr build` and `sr test` ignoring the `build_jobs` config key, and raised sushicore to 0.29.0 (`cli/sushiruntime/services/`).

@@ -32,7 +32,8 @@ them while the replay executes.
 `prepare_replay()` settles once per classification whether a chained plan replays. A plan whose
 `ReplayRecordings::step()` is set replays; one whose `ReplayRecordings::refusal()` is set does not; any
 other is checked and recorded. `replay_refusal()` walks the chain's order and refuses a task body, a
-node whose `SubmitForm` is `StepBound`, and a `LateWindow` with a device count or base slot. `replays_on()` admits a device of the CUDA or OpenCL backend whose driver reports
+node whose `SubmitForm` is `StepBound`, and a `LateWindow` with a device count or base slot. `replays_on()` admits a device of the
+CUDA or OpenCL backend, or of the CPU backend SushiSYCL runs itself, that reports
 `aspect::ext_oneapi_limited_graph`, since an OpenCL driver without command buffers refuses every
 recording, and none where the SYCL implementation has no `sycl/ext/oneapi/experimental/graph.hpp`,
 as AdaptiveCpp has none. A refusal is kept through

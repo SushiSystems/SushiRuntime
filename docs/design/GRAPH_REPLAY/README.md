@@ -240,8 +240,8 @@ as `classify_chain()` logs its own:
 - a `StepBound` node, whose command group reads host state that may change between steps: a State
   rule reads the fields the State swaps, and a late-count resolver asks its host providers at submit;
 - a late-bound window with a device count or base slot, which phase 10 has still to lift;
-- a backend other than CUDA and OpenCL, which decision 4 keeps on layer 1 until the spike or CI
-  has replayed on it.
+- a backend that has not replayed yet, which decision 4 keeps on layer 1 until the spike or CI has:
+  CUDA and OpenCL have, and so has the CPU of SushiSYCL, whose backend `is_host_backend()` names.
 
 Native host work never reaches layer 2: it keeps a plan off the chain already. Any exception while
 recording or finalizing is logged once as a warning, with the plan's node count and the error, and

@@ -57,8 +57,8 @@ namespace SushiRuntime
         replay_refusal(const Internal::Graph::CompiledGraph& graph) noexcept;
 
         /**
-         * @brief Returns whether layer 2 runs on a device: one whose backend the spike or CI has
-         *        replayed on and whose driver reports the oneAPI graph extension.
+         * @brief Returns whether layer 2 runs on a device: one of a backend it was verified on that
+         *        reports the oneAPI graph extension.
          * @see docs/design/GRAPH_REPLAY/README.md
          */
         [[nodiscard]] SUSHIRUNTIME_API bool replays_on(const sycl::device& device) noexcept;

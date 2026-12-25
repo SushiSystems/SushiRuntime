@@ -23,7 +23,7 @@
 
 /**
  * @file test_chain_replay.cpp
- * @brief Tests which chained plans replay_refusal() lets a recording capture, and why it refuses the rest.
+ * @brief Tests which chained plans and devices a recording is let to run on, and why the rest are refused.
  * @see tests/engine/execution/README.md
  * @author Mustafa Garip
  */
@@ -134,3 +134,13 @@ TEST(Small_ChainReplay, ATaskBodyIsRefused)
     ASSERT_NE(refused, nullptr);
     EXPECT_NE(std::string(refused).find("task body"), std::string::npos) << refused;
 }
+
+#if defined(SYCL_IMPLEMENTATION_SUSHISYCL)
+/** @brief Tests that a graph replays on the CPU of SushiSYCL, whose backend has no driver below it. */
+TEST(Medium_ChainReplay, TheCPUOfSushiSYCLReplays)
+{
+    const sycl::device cpu{sycl::cpu_selector_v};
+
+    EXPECT_TRUE(replays_on(cpu));
+}
+#endif

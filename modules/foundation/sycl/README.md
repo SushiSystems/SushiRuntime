@@ -70,6 +70,8 @@ allocated.
 AdaptiveCpp names its backends `ocl`, `level_zero`, `cuda` and `hip`; DPC++ and SushiSYCL write
 `opencl` and, for the others, names such as `ext_oneapi_cuda`. The constants hide the two spellings. A
 backend outside the four, such as the CPU backends of AdaptiveCpp and SushiSYCL, is named `other`.
+`is_host_backend()` tells those two from the rest: they run kernels on the CPU with no driver below
+them. DPC++ reaches the CPU through OpenCL and has no such backend.
 
 ## external_memory_extension.hpp
 

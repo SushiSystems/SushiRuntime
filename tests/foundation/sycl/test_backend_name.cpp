@@ -23,7 +23,7 @@
 
 /**
  * @file test_backend_name.cpp
- * @brief Tests the text name of every backend.
+ * @brief Tests the text name of every backend and which one runs on the host.
  * @see tests/foundation/sycl/README.md
  * @author Mustafa Garip
  */
@@ -48,4 +48,13 @@ TEST(Small_BackendName, AKnownBackendHasItsName)
 TEST(Small_BackendName, AnUnknownBackendIsOther)
 {
     EXPECT_STREQ(backend_name(static_cast<sycl::backend>(0x7F)), "other");
+}
+
+/** @brief Tests that no backend of a driver counts as the CPU backend a toolchain runs itself. */
+TEST(Small_BackendName, ABackendOfADriverIsNotTheHostBackend)
+{
+    EXPECT_FALSE(is_host_backend(K_OPENCL_BACKEND));
+    EXPECT_FALSE(is_host_backend(K_LEVEL_ZERO_BACKEND));
+    EXPECT_FALSE(is_host_backend(K_CUDA_BACKEND));
+    EXPECT_FALSE(is_host_backend(K_HIP_BACKEND));
 }

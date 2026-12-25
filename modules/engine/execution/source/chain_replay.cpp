@@ -76,17 +76,20 @@ namespace SushiRuntime
             /** @brief Names the reason a plan stays on layer 1 after its recording threw. */
             constexpr const char* K_RECORDING_FAILED = "recording or finalizing the command graph threw";
 
-            /** @brief Lists the backends layer 2 was verified on; no other backend replays. */
+            /** @brief Lists the drivers' backends layer 2 was verified on; see is_replay_backend(). */
             constexpr sycl::backend K_REPLAY_BACKENDS[] = {Internal::SYCL::K_CUDA_BACKEND,
                                                            Internal::SYCL::K_OPENCL_BACKEND};
 
-            /** @brief Returns whether @p backend is one of K_REPLAY_BACKENDS. */
+            /**
+             * @brief Returns whether layer 2 was verified on @p backend: one of K_REPLAY_BACKENDS, or
+             *        the CPU backend a toolchain runs itself.
+             */
             constexpr bool is_replay_backend(sycl::backend backend) noexcept
             {
                 for (const sycl::backend verified : K_REPLAY_BACKENDS)
                     if (verified == backend)
                         return true;
-                return false;
+                return Internal::SYCL::is_host_backend(backend);
             }
 
             /** @brief Returns whether a graph finalized on @p device may be updated in place. */
@@ -245,8 +248,8 @@ namespace SushiRuntime
         }
 
         /**
-         * @brief Returns whether layer 2 runs on a device: a CUDA or OpenCL one, which the spike
-         *        replayed on, whose driver reports the oneAPI graph extension.
+         * @brief Returns whether layer 2 runs on a device: one of a backend it was verified on that
+         *        reports the oneAPI graph extension.
          *
          * An OpenCL driver without command buffers refuses every recording, so the backend alone
          * does not settle it. A SYCL implementation without the extension replays on none.
@@ -289,7 +292,7 @@ namespace SushiRuntime
             sycl::queue& queue = context.devices().queue(chain.queue_index, Internal::Device::QueueFlavour{true, false});
             const char* refusal = replay_refusal(graph);
             if (refusal == nullptr && !queue_replays(queue))
-                refusal = "the device's backend has not replayed a recorded graph in the spike or CI";
+                refusal = "layer 2 was not verified on the device's backend, or its driver has no command graphs";
             if (refusal != nullptr)
             {
                 SR_LOG_DEBUG(K_EXECUTION_LOG_CATEGORY, "The plan runs as a chain, not replayed: {}.", refusal);
