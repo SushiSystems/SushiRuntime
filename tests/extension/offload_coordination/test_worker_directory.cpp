@@ -456,6 +456,36 @@ namespace WorkerDirectoryTests
         EXPECT_FALSE(reached.load());
     }
 
+    /** @brief Tests that a wait for the last peer to go counts those that stay past its limit. */
+    TEST_F(Small_WorkerDirectory, WaitUntilEmptyCountsThePeersThatStay)
+    {
+        connect(K_THIRD, at(milliseconds(0)));
+        ASSERT_TRUE(register_two_workers());
+
+        EXPECT_EQ(directory_.wait_until_empty(milliseconds(0)), 3u);
+    }
+
+    /** @brief Tests that a wait for the last peer to go ends at once when there is none. */
+    TEST_F(Small_WorkerDirectory, WaitUntilEmptyEndsAtOnceWithoutAPeer)
+    {
+        EXPECT_EQ(directory_.wait_until_empty(K_UNTIL_WOKEN), 0u);
+    }
+
+    /** @brief Tests that the removal of the last peer wakes a thread that waits for it. */
+    TEST_F(Medium_WorkerDirectory, WaitUntilEmptyWakesOnTheLastRemoval)
+    {
+        connect(K_THIRD, at(milliseconds(0)));
+        connect(K_FIRST, at(milliseconds(0)));
+        std::atomic<std::size_t> left{2};
+        std::thread waiter([&] { left = directory_.wait_until_empty(K_UNTIL_WOKEN); });
+
+        directory_.remove_peer(K_FIRST);
+        directory_.remove_peer(K_THIRD);
+        waiter.join();
+
+        EXPECT_EQ(left.load(), 0u);
+    }
+
     /** @brief Tests that a chooser sees each alive worker by rising id, with its load. */
     TEST_F(Small_WorkerDirectory, AChooserSeesTheAliveWorkersByRisingId)
     {
@@ -791,6 +821,19 @@ namespace WorkerDirectoryTests
         EXPECT_TRUE(listed.empty());
         EXPECT_TRUE(chooser.ids.empty());
         EXPECT_TRUE(snapshot(at(milliseconds(1))).empty());
+    }
+
+    /** @brief Tests that a closed directory still lists each connected peer, worker or not. */
+    TEST_F(Small_WorkerDirectory, AClosedDirectoryListsEveryConnectedPeer)
+    {
+        connect(K_THIRD, at(milliseconds(0)));
+        ASSERT_TRUE(register_two_workers());
+        directory_.close();
+
+        std::vector<PeerID> listed;
+        directory_.list_peers(listed);
+
+        EXPECT_EQ(values_of(listed), (std::vector<std::uint32_t>{1, 2, 3}));
     }
 
     /** @brief Tests that no wait on a closed directory is met, not even one for no worker. */

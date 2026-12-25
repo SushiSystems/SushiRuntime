@@ -214,6 +214,9 @@ namespace SushiRuntime
                 /** @brief Appends every alive worker, for a PING or a BUFFER_RELEASE to each. */
                 void list_workers(std::vector<PeerID>& out) const;
 
+                /** @brief Appends every connected peer, registered or not, also once closed. */
+                void list_peers(std::vector<PeerID>& out) const;
+
                 /** @brief Returns whether an alive worker has a kernel for this operation. */
                 [[nodiscard]] bool supports(OperationID op) const;
 
@@ -227,6 +230,13 @@ namespace SushiRuntime
                  */
                 [[nodiscard]] bool wait_for_workers(std::size_t count,
                                                     std::chrono::milliseconds timeout);
+
+                /**
+                 * @brief Blocks on a condition, without polling, until every peer was removed or
+                 *        the timeout passes.
+                 * @return The number of peers that are still connected.
+                 */
+                [[nodiscard]] std::size_t wait_until_empty(std::chrono::milliseconds timeout);
 
                 /** @brief Returns who a registered worker is, or nothing for any other peer. */
                 [[nodiscard]] std::optional<WorkerIdentity> identity(PeerID worker) const;
@@ -324,8 +334,8 @@ namespace SushiRuntime
                 /// @brief Guards the sessions; held across WorkerChooser::choose() only.
                 mutable std::mutex mutex_;
 
-                /// @brief Wakes wait_for_workers() on a registration and on close().
-                std::condition_variable registered_;
+                /// @brief Wakes every wait when a worker opens, a peer is removed or close() runs.
+                std::condition_variable changed_;
 
                 /// @brief The number of alive workers, for alive_count().
                 std::atomic<std::size_t> alive_count_{0};

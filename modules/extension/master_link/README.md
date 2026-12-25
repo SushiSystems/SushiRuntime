@@ -46,6 +46,14 @@ interval without a `WELCOME`. The first `WELCOME` registers the link and later o
 connection change nothing. A `REJECT` ends nothing by itself: the link keeps its words and names them in
 the line of the loss that follows, since a master that is full now may have room at the next attempt.
 
+### A master that leaves
+
+A master that stops in order says `GOODBYE` and leaves the connection open. `on_goodbye()` logs its
+reason and its text at INFO and closes the connection, so the loss that follows is one the link made
+itself: it is logged at DEBUG, and the queued jobs are dropped as after any loss. The transport decides
+whether to dial again. A `GOODBYE` whose reason is `Liveness` says that the master gave this worker up;
+the connection is closed as well, and the loss is a WARN that names the reason.
+
 ### How a refused worker ends
 
 `on_refused()` records a connection whose other end proved nothing and logs it at WARN, the first and
@@ -57,7 +65,9 @@ to do about it:
 | --- | --- |
 | `WrongProof` | `RejectedAuthentication` |
 | `VersionMismatch`, `NotAHandshake` | `ProtocolMismatch` |
-| any other, or none since the last connection | `MasterLost` when the link had registered, else `MasterUnreachable` |
+| any other, or none since the last connection | `MasterLeft` when the master of that connection had said `GOODBYE` and left, else `MasterLost` when the link had registered, else `MasterUnreachable` |
+
+`MasterLeft` is no failure, so its line is an INFO.
 
 ### Leaving
 

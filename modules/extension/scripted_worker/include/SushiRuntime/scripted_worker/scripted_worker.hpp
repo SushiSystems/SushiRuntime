@@ -184,7 +184,7 @@ namespace SushiRuntime
                     send(peer, registration);
                 }
 
-                /** @brief Answers PING and TASK_DISPATCH until the worker falls silent. */
+                /** @brief Answers PING, TASK_DISPATCH and GOODBYE until the worker falls silent. */
                 void on_frame(PeerID peer, MessageType type, std::uint8_t /*flags*/,
                               span<const std::byte> payload) override
                 {
@@ -195,6 +195,8 @@ namespace SushiRuntime
                         answer_ping(peer, payload);
                     else if (type == MessageType::TaskDispatch)
                         take_dispatch(peer, payload);
+                    else if (type == MessageType::Goodbye)
+                        transport_->close_peer(peer);
                 }
 
                 /** @brief Ignores a loss; the transport does not reconnect. */

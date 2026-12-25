@@ -158,7 +158,8 @@ master and logs one WARN. Stopping returns every task still out on a worker to t
 runs it on this machine, and the stopped master declines every later node of that run. The stopped
 master stays installed until a detach() or an attach() after the run, or the runtime's
 destruction, removes it. This is how a caller gives up on a cluster that stopped answering while
-execute() waits on it.
+execute() waits on it; a worker that does not answer the master's `GOODBYE` holds the stop for up to
+2 s ("Stop order").
 
 Once the master is stopped, by detach() or by the runtime, every handle reports no worker:
 `alive_workers()` is 0, `supports()` is false for every operation, `wait_for_workers()` returns
@@ -379,9 +380,14 @@ tasks it places. The details are in `offload_coordination/README.md`.
    directory marks every worker not alive, the way a lost peer is marked, and registers nobody
    from here on. A transport's `stop()` reports no loss, so this is what empties the counts.
 2. `ClusterMonitor::stop()` joins the monitor.
-3. `Transport::stop()` joins every reader, so no handler runs. A coordinator whose `start()` did
-   not start the transport skips this step: the transport then belongs to another master.
-4. `PendingTasks::drain()` and `NodeReturn::resubmit()`, then `HeldNodes::drain()` and
+3. `PeerDeparture::dismiss_all()` sends `GOODBYE` to every connected peer, registered or not, and
+   waits until each has closed its connection, for at most 2 s or the liveness timeout, whichever is
+   shorter. A peer that connects meanwhile is sent away too. The worker closes and the master waits,
+   because a TCP connection the master shut down while a `HEARTBEAT` was on its way is reset, and a
+   reset can cost the worker a `GOODBYE` it has not read yet.
+4. `Transport::stop()` joins every reader, so no handler runs. A coordinator whose `start()` did
+   not start the transport skips steps 3 and 4: the transport then belongs to another master.
+5. `PendingTasks::drain()` and `NodeReturn::resubmit()`, then `HeldNodes::drain()` and
    `NodeReturn::offer()`: each node still out or held goes back to the scheduler, which the seam allows
    until `stop()` returns. `try_offload()` answers false from step 1, so they run locally.
 
@@ -427,6 +433,9 @@ worker alone held first. The directory forgets a peer once, so a second call for
 nothing. One line names the worker id, its name, its endpoint, the cause and the number of tasks
 returned. A peer this side closes is closed before that: from then on a dispatch to it fails in
 `send()` and is undone by `TaskSender`.
+
+A peer that goes while the master stops is no loss: `peers_lost` stays, and its tasks go back with
+all others in step 5 of the stop.
 
 ### Counters
 
@@ -590,15 +599,15 @@ for a reason other than `stop()` still needs `stop()`.
 end, `on_connected()` closes the connection, and the heartbeat thread sends nothing. The link is
 where it belongs because the link writes those lines and sends the `GOODBYE` that makes the next
 loss the worker's own, so every composer of a link gets the rule, and the agent passes each loss
-and each abandon to the link without a filter. The agent logs the transport's cause at WARN only
-when the link answers `Ended`. A master that goes away while `DispatchExecutor::stop()` still
-drains, before `say_goodbye()`, is a real loss and is logged as one.
+and each abandon to the link without a filter. The agent logs neither. A master that goes away while
+`DispatchExecutor::stop()` still drains, before `say_goodbye()`, is a real loss and is logged as one,
+unless that master had said `GOODBYE` itself.
 
 ### A link that ended
 
-A link ends for good as `MasterUnreachable`, `RejectedAuthentication`, `ProtocolMismatch` or
-`MasterLost`. `MasterLink` then stops the transport from its heartbeat thread, once, so the
-connector makes no further connection. The link holds the rule because `finish()` is the one place
+A link ends for good as `MasterUnreachable`, `RejectedAuthentication`, `ProtocolMismatch`,
+`MasterLost` or `MasterLeft`. `MasterLink` then stops the transport from its heartbeat thread, once,
+so the connector makes no further connection. The link holds the rule because `finish()` is the one place
 an end becomes final, and because an event cannot call `Transport::stop()`, which joins the
 thread the event runs on; the heartbeat thread is no transport thread. A stopped transport reports
 no loss, so the link forgets its connection itself. The agent's `stop()` still runs the whole stop
@@ -660,12 +669,12 @@ the machine; a machine that reports none is named `worker`.
 
 | Code | When |
 | --- | --- |
-| 0 | the stop flag was set and the agent stopped in order; also `--help` and `--version` |
+| 0 | the stop flag was set and the agent stopped in order, or the master said `GOODBYE` as it stopped and `--no-reconnect` was given; also `--help` and `--version` |
 | 1 | a bad or unknown flag or value, a missing master, an unknown log level, a secret file that cannot be read or holds fewer than 32 bytes or more than 1 MiB; one line on the error stream, prefixed `sushiruntime worker: `, says which. Also an option the transport refuses, such as no secret for a master that is on no loopback address, or a label the wire cannot carry; one ERROR record says which |
 | 2 | the transport gave up before the first registration (`WorkerEnd::MasterUnreachable`) |
 | 3 | the master proved another secret: at the first attempt of a worker that never had a session, else after 60 s of such refusals |
 | 4 | the other end speaks another protocol version or is no master, after the same time as code 3 |
-| 5 | the master was lost after a registration and `--no-reconnect` was given |
+| 5 | the master was lost after a registration, without a `GOODBYE`, and `--no-reconnect` was given |
 | 70 | an exception reached `run_worker()`, the runtime could not be made, the agent did not start for a reason no option names, or the registry is null |
 | 130 | a second signal; the handler ends the process without running destructors |
 
@@ -686,7 +695,7 @@ The flag is one per process, which is why at most one `StopSignal` exists at a t
 | 4 | v0.5.0 | `HELLO` carries the worker's operating system, devices and labels; `TASK_DISPATCH` carries the index of the device that runs the kernel |
 | 5 | v0.6.0 | Every field that names a buffer holds its 16-byte `GlobalHandle` in place of a 64-bit id |
 | 6 | v0.8.0 | `TASK_DISPATCH` carries the range of a part and the bytes it writes of each output; each device of `HELLO` carries its key and its profile |
-| 7 | unreleased | `HELLO`, `CHALLENGE` and `PROOF` hold two public keys and the proofs alone, and `REGISTER`, the seventeenth message, carries what a worker says of itself. With a secret every frame behind `PROOF` is encrypted and carries a 16-byte tag |
+| 7 | v0.10.0 | `HELLO`, `CHALLENGE` and `PROOF` hold two public keys and the proofs alone, and `REGISTER`, the seventeenth message, carries what a worker says of itself. With a secret every frame behind `PROOF` is encrypted and carries a 16-byte tag |
 
 `Wire::K_PROTOCOL_VERSION` in `wire/wire_frame.hpp` holds the current number. Master and worker
 must carry the same version: the reader checks it on every frame and there is no negotiation. The

@@ -56,7 +56,10 @@ The directory keeps one session per peer, which has proved the secret already. `
 `register_worker()` turns the peer into a worker with the `Wire::WorkerRegistration` of its `REGISTER`,
 `open_worker()` lets it take tasks, and `remove_peer()` erases it. A registered worker that is not open is
 not alive, so no chooser sees it and `wait_for_workers()` does not count it. `standing()` answers `Unknown`, `Connected` or `Registered`, and
-`take_unregistered()` lists each peer once that stayed `Connected` past a limit.
+`take_unregistered()` lists each peer once that stayed `Connected` past a limit. `list_peers()` names
+every peer, worker or not, and `wait_until_empty()` blocks until the last one is removed or a time has
+passed. Both also work on a closed directory, since a master that leaves sends its peers away after the
+close.
 
 ### Facts per worker
 
@@ -391,6 +394,14 @@ versions it alone held first and returns the tasks through `NodeReturn::resubmit
 forgets a peer once, so of two calls for one peer the second does nothing and logs nothing. A worker
 that leaves is logged at WARN with the reason and the number of tasks returned. A frame that does not
 decode and one whose seal fails both count as closed for a malformed frame.
+
+`dismiss_all()` is for a master that leaves: it says `GOODBYE` to every peer of the directory and waits
+until each has closed its connection, with one WARN that counts those that stay past the limit.
+`dismiss_if_leaving()` says it to a peer that connects meanwhile. From then on a peer that goes is
+forgotten with one DEBUG. It is no worker lost, and its tasks stay in `PendingTasks`, which the
+coordinator drains once the transport has stopped. The coordinator adds a peer to the directory and
+then asks whether the master leaves, and `dismiss_all()` marks the leaving and then lists the peers, so
+each peer gets its `GOODBYE` from one of the two.
 
 ## buffer_sharing.hpp and handle_ownership.hpp
 

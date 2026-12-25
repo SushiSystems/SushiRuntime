@@ -137,12 +137,12 @@ namespace SushiRuntime
                 ~Cluster() = default;
 
                 /**
-                 * @brief Stops the master and removes it from its runtime; does nothing once the
-                 *        runtime has released it.
+                 * @brief Stops the master and removes it, unless its runtime has released it.
                  *
-                 * Tasks out on a worker come back and run on this machine. During a run in
-                 * flight the stopped master stays installed and offloads nothing; a detach()
-                 * or attach() after that run, or the runtime's destruction, removes it.
+                 * Each worker is told first, and one that does not answer costs up to 2 s. Tasks
+                 * out on a worker run on this machine. During a run in flight the stopped master
+                 * stays installed and offloads nothing, until a detach() or attach() after that
+                 * run or the runtime's destruction removes it.
                  */
                 void detach();
 

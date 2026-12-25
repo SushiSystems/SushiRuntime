@@ -95,6 +95,8 @@ namespace SushiRuntime
                         return WorkerEnd::ProtocolMismatch;
                     case LinkEnd::MasterLost:
                         return WorkerEnd::MasterLost;
+                    case LinkEnd::MasterLeft:
+                        return WorkerEnd::MasterLeft;
                 }
                 return WorkerEnd::Running;
             }

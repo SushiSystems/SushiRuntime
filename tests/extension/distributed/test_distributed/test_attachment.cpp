@@ -41,6 +41,8 @@
 #include <gtest/gtest.h>
 #include <sycl/sycl.hpp>
 
+#include <SushiLog/log/log_level.hpp>
+
 #include <SushiRuntime/core/error.hpp>
 #include <SushiRuntime/core/result.hpp>
 #include <SushiRuntime/core/span.hpp>
@@ -54,6 +56,7 @@
 #include <SushiRuntime/api/runtime/runtime.hpp>
 #include <SushiRuntime/context_access/context_access.hpp>
 #include <SushiRuntime/device_probe/device_probe.hpp>
+#include <SushiRuntime/test_runner/log_capture.hpp>
 #include <SushiRuntime/transport/endpoint.hpp>
 #include <SushiRuntime/transport/recording_transport_events.hpp>
 #include <SushiRuntime/transport/transport.hpp>
@@ -65,6 +68,7 @@
 #include <SushiRuntime/distributed/kernel_registry.hpp>
 #include <SushiRuntime/distributed/shared_secret.hpp>
 #include <SushiRuntime/distributed/tcp_transport.hpp>
+#include <SushiRuntime/distributed/worker_agent.hpp>
 
 #include "support/background_run.hpp"
 #include "support/runtime_environment.hpp"
@@ -372,6 +376,33 @@ namespace
 
         worker.stop();
         first.detach();
+    }
+
+    /**
+     * @brief Tests that detach() ends a worker in order, with no warning on either side.
+     *
+     * The master closed the connection without a word, so the worker ended as MasterLost.
+     */
+    TEST(Medium_DistributedE2ETest, Regression_ADetachedClusterEndsItsWorkerInOrder)
+    {
+        std::atomic<int> worker_runs{0};
+        const std::shared_ptr<TCPTransport> listener = TCPTransport::make_master();
+        Cluster cluster =
+            Cluster::attach(TestSupport::RuntimeEnvironment::runtime(), listener).value();
+        TCPWorkerOptions once;
+        once.reconnect = false;
+        LocalWorker worker(TCPTransport::make_worker(listener->local_endpoint(), std::move(once)),
+                           vec_add_kernels(worker_runs));
+        ASSERT_TRUE(worker.start());
+        ASSERT_TRUE(cluster.wait_for_workers(1, K_WAIT));
+        const TestRunner::LogCapture log;
+
+        cluster.detach();
+
+        EXPECT_EQ(worker.wait_for_end(K_WAIT), WorkerEnd::MasterLeft);
+        EXPECT_EQ(cluster.statistics().peers_lost, 0u);
+        EXPECT_EQ(log.count_at(SushiLog::LogLevel::Warn), 0u);
+        worker.stop();
     }
 
     /** @brief Tests that a detached handle reports no worker, no kernel and no reached count. */

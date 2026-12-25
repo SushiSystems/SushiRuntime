@@ -188,7 +188,8 @@ namespace SushiRuntime
         {
             const NextWait wait = schedule.on_lost(clock_.now_ns());
             if (!wait.has_value())
-                give_up("master " + master_.to_string() + " was lost and reconnecting is off");
+                give_up("the connection to master " + master_.to_string() +
+                        " ended and reconnecting is off");
             return wait;
         }
 

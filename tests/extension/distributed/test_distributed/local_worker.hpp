@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include <chrono>
 #include <memory>
 #include <utility>
 
@@ -70,6 +71,12 @@ namespace DistributedTests
             void stop() noexcept
             {
                 agent_.stop();
+            }
+
+            /** @brief Returns how the agent ended, or Running when @p limit passed first. */
+            [[nodiscard]] WorkerEnd wait_for_end(std::chrono::milliseconds limit)
+            {
+                return agent_.wait_for_end(limit);
             }
 
             /** @brief Returns the agent's counters. */

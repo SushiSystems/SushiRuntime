@@ -44,6 +44,11 @@ connections closed at the master end (`TestSupport::ExecutorFabric`).
 | `Small_MasterLink.ARefusalIsLoggedWithItsAddressAndCause` | The WARN of a refused connection names the master's address and the cause, and the link goes on. |
 | `Small_MasterLinkEnd.AnAbandonedConnectEndsByTheLastRefusal` | One row per cause of the last refusal: the end it gives a worker that never registered, and one ERROR with the transport's cause and what to do. |
 | `Small_MasterLink.AnAbandonedConnectEndsByWhetherTheLinkEverRegistered`, `AConnectionClearsTheRefusalBeforeIt` | Without a refusal since the last connection the end is `MasterLost` after a registration and `MasterUnreachable` before one. |
+| `Small_MasterLink.Regression_AMasterThatSaysGoodbyeIsNotLost`, `AGoodbyeBeforeWelcomeWarnsNobody` | The link closes the connection of a master that says `GOODBYE`, and the loss after it logs no WARN, before a `WELCOME` as after one. |
+| `Small_MasterLink.NoHeartbeatIsDueAfterAGoodbye`, `AGoodbyeOnAnotherConnectionChangesNothing` | A link whose master left sends nothing more, and a `GOODBYE` of an older connection closes and changes nothing. |
+| `Small_MasterLink.AGoodbyeForLivenessIsALossWithItsReason` | A master that gives the worker up is a master lost: the WARN names the reason of its `GOODBYE`. |
+| `Small_MasterLinkGoodbye.AnAbandonedConnectEndsByTheReasonOfTheGoodbye` | One row per reason: `Detach` and `Shutdown` end the link as `MasterLeft` with no ERROR, `Liveness` as `MasterLost` with one. |
+| `Small_MasterLink.AConnectionClearsTheGoodbyeBeforeIt`, `ARefusalAfterTheGoodbyeDecidesTheEnd` | What happens after a `GOODBYE` decides the end: a new connection that is then lost, or a refusal. |
 | `Medium_MasterLinkThread.TheThreadSendsHeartbeatsUntilStopped` | The started thread sends `HEARTBEAT`s on the machine clock and `stop()` joins it. |
 
 ## test_master_connection.cpp

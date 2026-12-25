@@ -61,6 +61,7 @@ namespace SushiRuntime
                     case LinkEnd::MasterUnreachable:
                         return "check that the master runs and its port is open";
                     case LinkEnd::MasterLost:
+                    case LinkEnd::MasterLeft:
                     case LinkEnd::Stopped:
                     case LinkEnd::Running:
                         break;
@@ -76,6 +77,8 @@ namespace SushiRuntime
             if (last_refusal_ == PeerRefusalCause::VersionMismatch ||
                 last_refusal_ == PeerRefusalCause::NotAHandshake)
                 return LinkEnd::ProtocolMismatch;
+            if (has_master_left_)
+                return LinkEnd::MasterLeft;
             return ever_registered_ ? LinkEnd::MasterLost : LinkEnd::MasterUnreachable;
         }
 
@@ -95,7 +98,7 @@ namespace SushiRuntime
         {
             peer_ = PeerID{};
             phase_ = Phase::Idle;
-            rejection_.clear();
+            last_words_.clear();
             watched_peer_.store(0, std::memory_order_relaxed);
         }
 
@@ -156,6 +159,7 @@ namespace SushiRuntime
                 peer_ = peer;
                 phase_ = Phase::Registering;
                 last_refusal_.reset();
+                has_master_left_ = false;
                 register_at_ = steady_time(clock_);
                 watched_peer_.store(peer.value, std::memory_order_relaxed);
                 stamp_frame();
@@ -199,9 +203,9 @@ namespace SushiRuntime
             const std::lock_guard<std::mutex> lock(mutex_);
             if (peer_ != peer)
                 return;
-            rejection_ = Wire::reject_reason_words(reject.reason);
+            last_words_ = Wire::reject_reason_words(reject.reason);
             if (!reject.text.empty())
-                rejection_.append(" (").append(reject.text).append(")");
+                last_words_.append(" (").append(reject.text).append(")");
         }
 
         void MasterLink::on_ping(PeerID peer, const Wire::PingMessage& ping)
@@ -223,9 +227,21 @@ namespace SushiRuntime
 
         void MasterLink::on_goodbye(PeerID peer, const Wire::GoodbyeMessage& goodbye)
         {
+            const std::string words = Wire::goodbye_words(goodbye);
+            {
+                const std::lock_guard<std::mutex> lock(mutex_);
+                if (peer_ != peer)
+                    return;
+                has_master_left_ = goodbye.reason != Wire::GoodbyeReason::Liveness;
+                last_words_ = "it " + words;
+                if (phase_ == Phase::Registered)
+                    phase_ = Phase::Closing;
+            }
+
             SR_LOG_INFO(K_MASTER_LINK_LOG_CATEGORY,
-                        "master (peer {}) is leaving ({}): {}", peer.value,
-                        Wire::goodbye_reason_words(goodbye.reason), std::string(goodbye.text));
+                        "master (peer {}) {}; this worker closes the connection", peer.value,
+                        words);
+            transport_.close_peer(peer);
         }
 
         void MasterLink::note_frame(PeerID peer) noexcept
@@ -241,17 +257,19 @@ namespace SushiRuntime
                 why.append(" (").append(loss.text).append(")");
 
             bool was_registered = false;
+            bool has_left = false;
             std::uint64_t failure = 0;
             {
                 const std::lock_guard<std::mutex> lock(mutex_);
                 if (peer_ != peer)
                     return LinkChange::None;
 
+                has_left = has_master_left_;
                 was_registered = phase_ == Phase::Registered || phase_ == Phase::Closing;
                 if (!was_registered)
                     failure = ++failures_;
-                if (!rejection_.empty())
-                    why = rejection_;
+                if (!last_words_.empty())
+                    why = last_words_;
                 forget_connection();
             }
             changed_.notify_all();
@@ -265,21 +283,21 @@ namespace SushiRuntime
                 return LinkChange::None;
             }
 
-            if (was_registered)
-            {
+            if (has_left)
+                SR_LOG_DEBUG(K_MASTER_LINK_LOG_CATEGORY,
+                             "connection to the master (peer {}) ended in order: {}", peer.value,
+                             why);
+            else if (was_registered)
                 SR_LOG_WARN(K_MASTER_LINK_LOG_CATEGORY,
                             "master (peer {}) lost: {}; queued jobs are dropped and the "
                             "transport decides whether to reconnect",
                             peer.value, why);
-                return LinkChange::Disconnected;
-            }
-
-            if (is_logged_attempt(failure))
+            else if (is_logged_attempt(failure))
                 SR_LOG_WARN(K_MASTER_LINK_LOG_CATEGORY,
                             "master (peer {}) did not register this worker: {}; failure {}, the "
                             "transport decides whether to reconnect",
                             peer.value, why, failure);
-            return LinkChange::None;
+            return was_registered ? LinkChange::Disconnected : LinkChange::None;
         }
 
         void MasterLink::on_refused(const PeerRefusal& refusal)
@@ -314,7 +332,13 @@ namespace SushiRuntime
                 const std::lock_guard<std::mutex> lock(mutex_);
                 end = end_of_search();
             }
-            if (finish(end))
+            if (!finish(end))
+                return LinkChange::Ended;
+
+            if (end == LinkEnd::MasterLeft)
+                SR_LOG_INFO(K_MASTER_LINK_LOG_CATEGORY,
+                            "{}; the master had said GOODBYE, so this worker ends in order", cause);
+            else
                 SR_LOG_ERROR(K_MASTER_LINK_LOG_CATEGORY,
                              "{}; {}; this worker serves no one from here on", cause,
                              remedy_of(end));

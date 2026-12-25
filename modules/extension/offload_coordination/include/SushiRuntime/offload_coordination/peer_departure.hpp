@@ -31,6 +31,7 @@
 #pragma once
 
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <string>
 
@@ -54,12 +55,13 @@ namespace SushiRuntime
         /** @brief Holds how many peers left, by the reason a caller asks about. */
         struct PeerDepartureStatistics
         {
-            std::uint64_t workers_lost = 0;     /**< Registered workers that left. */
+            std::uint64_t workers_lost = 0;     /**< Workers that left a master that serves. */
             std::uint64_t closed_malformed = 0; /**< Peers closed for a frame that is not sound. */
         };
 
         /**
-         * @brief Ends the session of a peer that left, said GOODBYE or broke the protocol.
+         * @brief Ends the session of a peer that left, said GOODBYE, broke the protocol or is sent
+         *        away.
          *
          * The tasks of a worker go back to the scheduler, the producers of the data it alone held
          * first. The directory forgets a peer once, so of two calls for one peer the second does
@@ -96,6 +98,18 @@ namespace SushiRuntime
                  */
                 void drop_malformed(PeerID peer, const std::string& cause);
 
+                /**
+                 * @brief Says GOODBYE to every connected peer and waits for each to close.
+                 *
+                 * From here on a peer that goes is no worker lost, and its tasks stay pending.
+                 * @param limit Bounds the wait; one WARN counts the peers that stay past it.
+                 * @pre The directory is closed, so no peer registers.
+                 */
+                void dismiss_all(std::chrono::milliseconds limit) noexcept;
+
+                /** @brief Says GOODBYE to a peer that has just connected to a master that leaves. */
+                void dismiss_if_leaving(PeerID peer);
+
                 /** @brief Returns the counters; reads atomics and takes no lock. */
                 [[nodiscard]] PeerDepartureStatistics statistics() const noexcept;
 
@@ -103,10 +117,13 @@ namespace SushiRuntime
                 /** @brief Holds what the directory knew of a peer and the tasks it gave back. */
                 struct Retired;
 
-                /** @brief Forgets a peer and gives the tasks of a worker back. */
+                /** @brief Queues a GOODBYE for a peer, which closes its connection on it. */
+                void dismiss(PeerID peer);
+
+                /** @brief Forgets a peer; gives the tasks of a worker back unless the master leaves. */
                 [[nodiscard]] Retired retire(PeerID peer);
 
-                /** @brief Logs one WARN for a peer the directory knew. */
+                /** @brief Logs one line for a peer the directory knew. */
                 static void log_left(PeerID peer, const Retired& retired,
                                      const std::string& cause);
 
@@ -131,7 +148,10 @@ namespace SushiRuntime
                 /// @brief Takes the nodes back.
                 NodeReturn& returned_;
 
-                /// @brief Registered workers that left.
+                /// @brief Set by dismiss_all(): the peers are sent away.
+                std::atomic<bool> is_leaving_{false};
+
+                /// @brief Workers that left before dismiss_all().
                 std::atomic<std::uint64_t> workers_lost_{0};
 
                 /// @brief Peers closed for a frame that does not decode or was changed on its way.

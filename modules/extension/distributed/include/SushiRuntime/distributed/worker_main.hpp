@@ -53,6 +53,7 @@ namespace SushiRuntime
         enum class WorkerExitCode : int
         {
             StoppedBySignal = 0,        /**< The first SIGINT, SIGTERM or SIGBREAK was served. */
+            MasterLeft = 0,             /**< The master said GOODBYE and reconnecting is off. */
             BadArguments = 1,           /**< A flag, the endpoint or the secret is wrong. */
             MasterUnreachable = 2,      /**< No connection within the connect timeout. */
             RejectedAuthentication = 3, /**< The master holds another secret. */

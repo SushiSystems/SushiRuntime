@@ -89,6 +89,14 @@ namespace
         return options;
     }
 
+    /** @brief Returns the GOODBYE of a master that leaves for @p reason. */
+    Wire::GoodbyeMessage goodbye_for(Wire::GoodbyeReason reason)
+    {
+        Wire::GoodbyeMessage goodbye;
+        goodbye.reason = reason;
+        return goodbye;
+    }
+
     /** @brief Holds a link over an in-process transport whose master end records. */
     class LinkRig
     {
@@ -390,6 +398,72 @@ TEST_F(Small_MasterLink, ALossAfterGoodbyeIsTheWorkersOwn)
     EXPECT_EQ(rig_.link_.end(), LinkEnd::Stopped);
 }
 
+/**
+ * @brief Tests that the link closes the connection of a master that left in order, unwarned.
+ *
+ * A worker warned of a lost master at the end of every run that had gone well.
+ */
+TEST_F(Small_MasterLink, Regression_AMasterThatSaysGoodbyeIsNotLost)
+{
+    const TestRunner::LogCapture log;
+    rig_.register_master(7, 0);
+
+    rig_.link_.on_goodbye(rig_.peer(), goodbye_for(Wire::GoodbyeReason::Detach));
+
+    EXPECT_EQ(rig_.closed_count(), 1u) << "the link left the connection open";
+    EXPECT_EQ(rig_.link_.on_lost(rig_.peer(), PeerLoss{}), LinkChange::Disconnected);
+    EXPECT_EQ(rig_.link_.end(), LinkEnd::Running) << "a worker that reconnects waits for a master";
+    EXPECT_EQ(log.count_at(SushiLog::LogLevel::Warn), 0u);
+}
+
+/** @brief Tests that a GOODBYE before WELCOME closes the connection without a warning. */
+TEST_F(Small_MasterLink, AGoodbyeBeforeWelcomeWarnsNobody)
+{
+    const TestRunner::LogCapture log;
+    rig_.link_.on_connected(rig_.peer());
+
+    rig_.link_.on_goodbye(rig_.peer(), goodbye_for(Wire::GoodbyeReason::Detach));
+
+    EXPECT_EQ(rig_.closed_count(), 1u);
+    EXPECT_EQ(rig_.link_.on_lost(rig_.peer(), PeerLoss{}), LinkChange::None);
+    EXPECT_EQ(log.count_at(SushiLog::LogLevel::Warn), 0u);
+}
+
+/** @brief Tests that a link whose master said GOODBYE plans no further heartbeat to it. */
+TEST_F(Small_MasterLink, NoHeartbeatIsDueAfterAGoodbye)
+{
+    rig_.register_master(7, 0);
+
+    rig_.link_.on_goodbye(rig_.peer(), goodbye_for(Wire::GoodbyeReason::Detach));
+
+    EXPECT_FALSE(rig_.link_.step().has_value());
+    EXPECT_FALSE(rig_.link_.master().has_value());
+}
+
+/** @brief Tests that a master that gives this worker up is lost, and the line says why. */
+TEST_F(Small_MasterLink, AGoodbyeForLivenessIsALossWithItsReason)
+{
+    const TestRunner::LogCapture log;
+    rig_.register_master(7, 0);
+
+    rig_.link_.on_goodbye(rig_.peer(), goodbye_for(Wire::GoodbyeReason::Liveness));
+    rig_.link_.on_lost(rig_.peer(), PeerLoss{});
+
+    EXPECT_TRUE(log.has_message(SushiLog::LogLevel::Warn, "lost: it said GOODBYE (liveness)"));
+}
+
+/** @brief Tests that a GOODBYE on another connection than the open one changes nothing. */
+TEST_F(Small_MasterLink, AGoodbyeOnAnotherConnectionChangesNothing)
+{
+    rig_.register_master(7, 0);
+
+    rig_.link_.on_goodbye(PeerID{99}, goodbye_for(Wire::GoodbyeReason::Detach));
+
+    EXPECT_EQ(rig_.closed_count(), 0u);
+    ASSERT_TRUE(rig_.link_.master().has_value());
+    EXPECT_EQ(*rig_.link_.master(), rig_.peer());
+}
+
 /** @brief Tests that a loss before WELCOME ends nothing and is logged with the master's REJECT. */
 TEST_F(Small_MasterLink, ALossBeforeWelcomeNamesTheRejectThatCameBefore)
 {
@@ -511,6 +585,81 @@ TEST_F(Small_MasterLink, AConnectionClearsTheRefusalBeforeIt)
     EXPECT_EQ(rig_.link_.on_connect_abandoned("gave up"), LinkChange::Ended);
 
     EXPECT_EQ(rig_.link_.end(), LinkEnd::MasterLost);
+}
+
+namespace
+{
+    /** @brief Holds why a master said GOODBYE and how a link that connects no more then ends. */
+    struct GoodbyeRow
+    {
+        const char* meaning;        /**< Names the reason in a test report. */
+        Wire::GoodbyeReason reason; /**< The reason in the GOODBYE. */
+        LinkEnd end;                /**< How the link ends. */
+        std::size_t errors;         /**< How many ERROR lines that end writes. */
+    };
+
+    /** @brief Names a row by its reason in a test report. */
+    std::string name_of_goodbye(const ::testing::TestParamInfo<GoodbyeRow>& info)
+    {
+        return info.param.meaning;
+    }
+
+    const GoodbyeRow K_GOODBYES[] = {
+        {"Detach", Wire::GoodbyeReason::Detach, LinkEnd::MasterLeft, 0},
+        {"Shutdown", Wire::GoodbyeReason::Shutdown, LinkEnd::MasterLeft, 0},
+        {"Liveness", Wire::GoodbyeReason::Liveness, LinkEnd::MasterLost, 1},
+    };
+} // namespace
+
+/** @brief Runs a test once per reason a master says GOODBYE for. */
+class Small_MasterLinkGoodbye : public ::testing::TestWithParam<GoodbyeRow>
+{
+};
+
+/** @brief Tests that a master that left is no master lost, unless it gave this worker up. */
+TEST_P(Small_MasterLinkGoodbye, AnAbandonedConnectEndsByTheReasonOfTheGoodbye)
+{
+    const TestRunner::LogCapture log;
+    ManualClock clock(K_START_NS);
+    LinkRig rig(clock, link_options());
+    rig.register_master(7, 0);
+    rig.link_.on_goodbye(rig.peer(), goodbye_for(GetParam().reason));
+    rig.link_.on_lost(rig.peer(), PeerLoss{});
+
+    EXPECT_EQ(rig.link_.on_connect_abandoned("reconnecting is off"), LinkChange::Ended);
+
+    EXPECT_EQ(rig.link_.end(), GetParam().end);
+    EXPECT_EQ(log.count_at(SushiLog::LogLevel::Error), GetParam().errors);
+}
+
+INSTANTIATE_TEST_SUITE_P(Rows, Small_MasterLinkGoodbye, ::testing::ValuesIn(K_GOODBYES),
+                         name_of_goodbye);
+
+/** @brief Tests that the GOODBYE of one connection says nothing about the next one. */
+TEST_F(Small_MasterLink, AConnectionClearsTheGoodbyeBeforeIt)
+{
+    rig_.register_master(7, 0);
+    rig_.link_.on_goodbye(rig_.peer(), goodbye_for(Wire::GoodbyeReason::Detach));
+    rig_.link_.on_lost(rig_.peer(), PeerLoss{});
+    rig_.register_master(8, 0);
+    rig_.link_.on_lost(rig_.peer(), PeerLoss{});
+
+    EXPECT_EQ(rig_.link_.on_connect_abandoned("gave up"), LinkChange::Ended);
+
+    EXPECT_EQ(rig_.link_.end(), LinkEnd::MasterLost);
+}
+
+/** @brief Tests that a refusal the worker meets after the GOODBYE decides how the link ends. */
+TEST_F(Small_MasterLink, ARefusalAfterTheGoodbyeDecidesTheEnd)
+{
+    rig_.register_master(7, 0);
+    rig_.link_.on_goodbye(rig_.peer(), goodbye_for(Wire::GoodbyeReason::Detach));
+    rig_.link_.on_lost(rig_.peer(), PeerLoss{});
+    rig_.link_.on_refused(refusal_of(PeerRefusalCause::WrongProof));
+
+    EXPECT_EQ(rig_.link_.on_connect_abandoned("gave up"), LinkChange::Ended);
+
+    EXPECT_EQ(rig_.link_.end(), LinkEnd::RejectedAuthentication);
 }
 
 /** @brief Tests that the thread sends heartbeats on the machine clock and stop() joins it. */

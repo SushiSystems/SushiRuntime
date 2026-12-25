@@ -102,7 +102,7 @@ namespace SushiRuntime
         {
             is_connected_ = false;
             plan(schedule_->on_lost(endpoint_.now()),
-                 "the in-process master was lost and reconnecting is off");
+                 "the connection to the in-process master ended and reconnecting is off");
         }
 
         void MasterSearch::plan(const std::optional<std::chrono::milliseconds>& wait,

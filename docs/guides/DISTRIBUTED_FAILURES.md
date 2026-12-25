@@ -89,8 +89,26 @@ no frame from master (peer 1) for 5012 ms (limit 5000 ms); closing the connectio
 
 With `--no-reconnect` the worker exits with code 5 instead.
 
-A master that stops in order, through `detach()` or the runtime's destruction, takes back every
-task that is still out and runs it locally. It logs
+## The master stops
+
+A master that stops in order, through `detach()` or the runtime's destruction, says so to each worker.
+The worker closes the connection and logs this at INFO, with no warning:
+
+```
+master (peer 1) said GOODBYE (detach): the master stops; this worker closes the connection
+```
+
+It then tries to reach the master again as after a loss, so it serves the next run that listens on the
+same address. With `--no-reconnect` it exits with code 0.
+
+The master waits for the workers to close, for at most 2 s or the liveness timeout, whichever is
+shorter. A worker that hangs costs that time and one line, which counts the peers:
+
+```
+1 peers did not close their connection within 2000 ms of this master's GOODBYE; the master closes them
+```
+
+The master then takes back every task that is still out and runs it locally. It logs
 `distributed master stopped; 3 tasks returned to the scheduler`.
 
 ## The secrets differ

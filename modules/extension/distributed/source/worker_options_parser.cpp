@@ -327,7 +327,7 @@ namespace SushiRuntime
 
             /** @brief Lists the flags that take no value, in the order the usage text shows. */
             constexpr std::array<SwitchOption, 3> K_SWITCH_OPTIONS = {{
-                {"--no-reconnect", "exit with code 5 when the master is lost",
+                {"--no-reconnect", "exit with code 0 when the master stops, 5 when it is lost",
                  WorkerOptionsStatus::Run, apply_no_reconnect},
                 {"--version", "print the protocol version and the build, then exit",
                  WorkerOptionsStatus::Version, nullptr},

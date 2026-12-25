@@ -95,6 +95,7 @@ namespace SushiRuntime
             RejectedAuthentication, /**< The master holds another secret. */
             ProtocolMismatch,       /**< The peer is another protocol version, or no master. */
             MasterLost,             /**< The master went away and the transport does not retry. */
+            MasterLeft,             /**< It said GOODBYE first; the transport does not retry. */
         };
 
         /**

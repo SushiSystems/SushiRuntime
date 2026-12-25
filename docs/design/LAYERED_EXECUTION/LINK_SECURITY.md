@@ -138,6 +138,15 @@ goes on connecting, and ends only when every attempt of the last 60 s was refuse
 then start it again, on the new build if the cluster was upgraded meanwhile. `GOODBYE` is sealed,
 so only the master can send a worker away.
 
+## A master that stops
+
+A master that stops sends each worker a `GOODBYE` and leaves the connection open; the worker closes
+it. The reader closes because a TCP connection the master shut down while a `HEARTBEAT` was on its way
+is reset, and a reset can cost the worker a `GOODBYE` it has not read yet. The master waits for the
+workers for at most 2 s or the liveness timeout, whichever is shorter, since a worker silent for the
+liveness timeout counts as dead anyway. A worker that reads `GOODBYE` and leaves the closing to the
+master costs it that time and nothing else, so the protocol version stays 7.
+
 ## Where the parts live
 
 | Module | Part |

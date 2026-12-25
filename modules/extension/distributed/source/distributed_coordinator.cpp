@@ -32,6 +32,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <exception>
 #include <string>
@@ -83,6 +84,9 @@ namespace SushiRuntime
         {
             /** @brief Names the endpoint of a transport whose start() reported none. */
             constexpr const char* K_UNNAMED_ENDPOINT = "an unnamed endpoint";
+
+            /** @brief Bounds the wait in stop() for the peers to close after GOODBYE. */
+            constexpr std::chrono::milliseconds K_FAREWELL_LIMIT{2000};
 
             /** @brief Returns the given policy, or LeastLoadedOffloadPolicy when it is null. */
             std::shared_ptr<OffloadPolicy> policy_or_default(
@@ -209,10 +213,11 @@ namespace SushiRuntime
                     });
             }
 
-            /** @brief Expects a REGISTER from a new peer. */
+            /** @brief Expects a REGISTER from a new peer, or sends it away when the master stops. */
             void on_peer_connected(PeerID peer, const PeerDescription& info) override
             {
                 admission.expect(peer, info.endpoint);
+                departure.dismiss_if_leaving(peer);
                 SR_LOG_DEBUG(K_DISTRIBUTED_LOG_CATEGORY,
                              "peer {} connected from {}; it owes REGISTER", peer.value,
                              info.endpoint);
@@ -448,7 +453,11 @@ namespace SushiRuntime
 
             // A transport another master started keeps running: it carries that master's peers.
             if (impl.owns_transport_run.exchange(false, std::memory_order_acq_rel))
+            {
+                impl.departure.dismiss_all(
+                    std::min(K_FAREWELL_LIMIT, impl.monitor.liveness_timeout()));
                 impl.transport->stop();
+            }
 
             std::vector<PendingTask> tasks;
             std::vector<Internal::Graph::Node*> held;

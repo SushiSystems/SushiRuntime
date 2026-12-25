@@ -48,7 +48,7 @@ namespace SushiRuntime
             Idle,        /**< No connection. */
             Registering, /**< REGISTER went out; WELCOME is awaited. */
             Registered,  /**< WELCOME arrived. */
-            Closing,     /**< The link closed a silent master and waits for the loss. */
+            Closing,     /**< The link closed the connection and waits for the loss. */
         };
 
         /**

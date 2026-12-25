@@ -14,3 +14,4 @@ The tests of the in-memory worker endpoint of `modules/extension/scripted_worker
 | Test | What it proves |
 | --- | --- |
 | `Medium_ScriptedWorker.ConnectingSendsARegisterNamingItsFacts` | A `ScriptedWorker` that reports the name `rack-7` sends the master a `REGISTER` that carries it when it connects. |
+| `Medium_ScriptedWorker.AGoodbyeClosesItsConnection` | The master that says `GOODBYE` sees the worker's connection end, though it closed nothing itself. |

@@ -30,6 +30,8 @@
 
 #pragma once
 
+#include <string>
+
 #include <SushiRuntime/transport/transport.hpp>
 #include <SushiRuntime/wire/wire_messages.hpp>
 
@@ -113,5 +115,15 @@ namespace SushiRuntime::Distributed::Wire
                 return "detach";
         }
         return "unknown reason";
+    }
+
+    /** @brief Returns the words a log line uses for a GOODBYE: its reason, then its text if any. */
+    [[nodiscard]] inline std::string goodbye_words(const GoodbyeMessage& goodbye)
+    {
+        std::string words = "said GOODBYE (";
+        words.append(goodbye_reason_words(goodbye.reason)).append(")");
+        if (!goodbye.text.empty())
+            words.append(": ").append(goodbye.text);
+        return words;
     }
 } // namespace SushiRuntime::Distributed::Wire

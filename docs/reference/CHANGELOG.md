@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- 2026-12-25 — distributed: Fixed a master that stopped without a word to its workers; it says GOODBYE, and a worker with `--no-reconnect` ends as `WorkerEnd::MasterLeft` with exit code 0, not 5 (`PeerDeparture::dismiss_all()`).
+
 ## v0.11.0 — 2026-12-25
 
 - 2026-12-25 — distributed: Fixed the first task after `Cluster::wait_for_workers()` being lost for the liveness timeout when it reached the worker before its `WELCOME` (`worker_admission.cpp`).

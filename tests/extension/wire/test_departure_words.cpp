@@ -96,3 +96,14 @@ TEST(Small_DepartureWords, EveryReasonOfAGoodbyeHasWordsOfItsOwn)
     EXPECT_EQ(words.size(), 3u);
     EXPECT_EQ(words.count("unknown reason"), 0u);
 }
+
+/** @brief Tests that the words of a GOODBYE name its reason and end on its text, if it has one. */
+TEST(Small_DepartureWords, AGoodbyeNamesItsReasonAndItsText)
+{
+    Wire::GoodbyeMessage goodbye;
+    goodbye.reason = Wire::GoodbyeReason::Detach;
+    EXPECT_EQ(Wire::goodbye_words(goodbye), "said GOODBYE (detach)");
+
+    goodbye.text = "the run ended";
+    EXPECT_EQ(Wire::goodbye_words(goodbye), "said GOODBYE (detach): the run ended");
+}

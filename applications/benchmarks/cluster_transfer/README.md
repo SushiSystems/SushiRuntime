@@ -27,7 +27,7 @@ sr run sr_cluster_transfer_worker --distributed --type release -- --master 192.1
 Any 32 random bytes make a secret file; the [guide](../../../docs/guides/DISTRIBUTED_GUIDE.md) says how to
 write one. On one machine leave `--listen` and `--secret-file` out and give the worker
 `--master 127.0.0.1:5555`. The master ends after its last case. The worker then waits for the next
-master, or exits with code 5 when it was started with `--no-reconnect`.
+master, or exits with code 0 when it was started with `--no-reconnect`.
 
 | Option of the master | Default | Meaning |
 | --- | --- | --- |

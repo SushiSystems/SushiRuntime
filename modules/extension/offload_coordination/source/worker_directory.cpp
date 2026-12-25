@@ -43,7 +43,7 @@ namespace SushiRuntime
         namespace
         {
             /** @brief Bounds a wait so that adding it to the clock's reading cannot overflow. */
-            constexpr std::chrono::hours K_LONGEST_WAIT{24 * 365};
+            constexpr std::chrono::milliseconds K_LONGEST_WAIT = std::chrono::hours(24 * 365);
         } // namespace
 
         WorkerDirectory::WorkerDirectory() = default;
@@ -95,7 +95,7 @@ namespace SushiRuntime
                 device_generation_.fetch_add(1, std::memory_order_release);
             }
 
-            registered_.notify_all();
+            changed_.notify_all();
         }
 
         RemovedPeer WorkerDirectory::remove_peer(PeerID peer)
@@ -113,6 +113,7 @@ namespace SushiRuntime
             removed.name = std::move(session.worker.facts.name);
             removed.endpoint = std::move(session.endpoint);
             sessions_.erase(position);
+            changed_.notify_all();
             return removed;
         }
 
@@ -255,6 +256,13 @@ namespace SushiRuntime
             }
         }
 
+        void WorkerDirectory::list_peers(std::vector<PeerID>& out) const
+        {
+            const std::lock_guard<std::mutex> lock(mutex_);
+            for (const auto& entry : sessions_)
+                out.push_back(PeerID{entry.first});
+        }
+
         bool WorkerDirectory::supports(OperationID op) const
         {
             const std::lock_guard<std::mutex> lock(mutex_);
@@ -275,10 +283,17 @@ namespace SushiRuntime
             };
 
             std::unique_lock<std::mutex> lock(mutex_);
-            const std::chrono::milliseconds bounded =
-                std::min<std::chrono::milliseconds>(timeout, K_LONGEST_WAIT);
-            registered_.wait_for(lock, bounded, [this, &reached] { return closed_ || reached(); });
+            changed_.wait_for(lock, std::min(timeout, K_LONGEST_WAIT),
+                              [this, &reached] { return closed_ || reached(); });
             return !closed_ && reached();
+        }
+
+        std::size_t WorkerDirectory::wait_until_empty(std::chrono::milliseconds timeout)
+        {
+            std::unique_lock<std::mutex> lock(mutex_);
+            changed_.wait_for(lock, std::min(timeout, K_LONGEST_WAIT),
+                              [this] { return sessions_.empty(); });
+            return sessions_.size();
         }
 
         std::optional<WorkerIdentity> WorkerDirectory::identity(PeerID worker) const
@@ -370,7 +385,7 @@ namespace SushiRuntime
                     retire(session);
             }
 
-            registered_.notify_all();
+            changed_.notify_all();
         }
 
         WorkerOffer WorkerDirectory::offer_of(std::uint32_t id, const Session& session) noexcept

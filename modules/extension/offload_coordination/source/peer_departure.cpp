@@ -31,12 +31,14 @@
 #include <SushiRuntime/offload_coordination/peer_departure.hpp>
 
 #include <cstddef>
+#include <exception>
 #include <vector>
 
 #include <SushiRuntime/core/span.hpp>
 #include <SushiRuntime/log/logger.hpp>
 #include <SushiRuntime/wire/departure_words.hpp>
 #include <SushiRuntime/wire/wire_messages.hpp>
+#include <SushiRuntime/frame_transport/control_frame.hpp>
 #include <SushiRuntime/pending_tasks/pending_tasks.hpp>
 
 #include <SushiRuntime/offload_coordination/node_return.hpp>
@@ -65,6 +67,9 @@ namespace SushiRuntime
         {
             /** @brief What the directory knew about the peer. */
             RemovedPeer peer;
+
+            /** @brief Whether the master was leaving when the peer went. */
+            bool while_leaving = false;
 
             /** @brief The tasks of the worker that went back to the scheduler. */
             std::size_t tasks_returned = 0;
@@ -105,12 +110,7 @@ namespace SushiRuntime
 
         void PeerDeparture::leave(PeerID peer, const Wire::GoodbyeMessage& goodbye)
         {
-            std::string cause = "said GOODBYE (";
-            cause += Wire::goodbye_reason_words(goodbye.reason);
-            cause += ")";
-            if (!goodbye.text.empty())
-                cause.append(": ").append(goodbye.text);
-            close(peer, cause);
+            close(peer, Wire::goodbye_words(goodbye));
         }
 
         void PeerDeparture::drop(PeerID peer, const std::string& cause)
@@ -124,6 +124,45 @@ namespace SushiRuntime
                 closed_malformed_.fetch_add(1, std::memory_order_relaxed);
         }
 
+        void PeerDeparture::dismiss_all(std::chrono::milliseconds limit) noexcept
+        {
+            // A peer that connects from here on is sent away as it is announced.
+            is_leaving_.store(true, std::memory_order_release);
+            try
+            {
+                std::vector<PeerID> peers;
+                directory_.list_peers(peers);
+                for (const PeerID peer : peers)
+                    dismiss(peer);
+
+                const std::size_t staying = directory_.wait_until_empty(limit);
+                if (staying > 0)
+                    SR_LOG_WARN(K_OFFLOAD_COORDINATION_LOG_CATEGORY,
+                                "{} peers did not close their connection within {} ms of this "
+                                "master's GOODBYE; the master closes them",
+                                staying, limit.count());
+            }
+            catch (const std::exception& error)
+            {
+                SR_LOG_WARN(K_OFFLOAD_COORDINATION_LOG_CATEGORY,
+                            "GOODBYE did not go to every peer: {}; a worker that got none takes "
+                            "this master for lost",
+                            error.what());
+            }
+            catch (...)
+            {
+                SR_LOG_WARN(K_OFFLOAD_COORDINATION_LOG_CATEGORY,
+                            "GOODBYE did not go to every peer: unknown exception; a worker that "
+                            "got none takes this master for lost");
+            }
+        }
+
+        void PeerDeparture::dismiss_if_leaving(PeerID peer)
+        {
+            if (is_leaving_.load(std::memory_order_acquire))
+                dismiss(peer);
+        }
+
         PeerDepartureStatistics PeerDeparture::statistics() const noexcept
         {
             PeerDepartureStatistics snapshot;
@@ -132,11 +171,20 @@ namespace SushiRuntime
             return snapshot;
         }
 
+        void PeerDeparture::dismiss(PeerID peer)
+        {
+            Wire::GoodbyeMessage goodbye;
+            goodbye.reason = Wire::GoodbyeReason::Detach;
+            goodbye.text = "the master stops";
+            send_control(transport_, peer, goodbye);
+        }
+
         PeerDeparture::Retired PeerDeparture::retire(PeerID peer)
         {
             Retired retired;
+            retired.while_leaving = is_leaving_.load(std::memory_order_acquire);
             retired.peer = directory_.remove_peer(peer);
-            if (!retired.peer.registered)
+            if (!retired.peer.registered || retired.while_leaving)
                 return retired;
 
             // The count rises before the worker's tasks go back to the scheduler.
@@ -164,7 +212,11 @@ namespace SushiRuntime
         void PeerDeparture::log_left(PeerID peer, const Retired& retired,
                                      const std::string& cause)
         {
-            if (retired.peer.registered)
+            if (retired.while_leaving)
+                SR_LOG_DEBUG(K_OFFLOAD_COORDINATION_LOG_CATEGORY,
+                             "peer {} {} is gone while this master leaves: {}", peer.value,
+                             retired.peer.endpoint, cause);
+            else if (retired.peer.registered)
                 SR_LOG_WARN(K_OFFLOAD_COORDINATION_LOG_CATEGORY,
                             "worker {} \"{}\" {} lost: {}; {} tasks returned to the scheduler",
                             peer.value, retired.peer.name, retired.peer.endpoint, cause,

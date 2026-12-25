@@ -105,6 +105,7 @@ The file pins the `REGISTER` message, in both directions, to literal bytes typed
 | `EveryCauseOfARefusalHasWordsOfItsOwn` | Every `PeerRefusalCause` has its own words. |
 | `EveryReasonOfARejectHasWordsOfItsOwn` | Every `RejectReason` has its own words. |
 | `EveryReasonOfAGoodbyeHasWordsOfItsOwn` | Every `GoodbyeReason` has its own words. |
+| `AGoodbyeNamesItsReasonAndItsText` | `goodbye_words()` names the reason, and the text behind it when there is one. |
 
 ## test_wire_codec.cpp
 

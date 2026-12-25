@@ -20,7 +20,7 @@ It depends on `core`, `handle`, `machine` and `transport`.
 | `wire_messages.hpp` | one struct for each of the other messages |
 | `message_router.hpp` | `MessageRouter`, `RouteStatus` |
 | `frame_router.hpp` | `FrameRouter`, `MalformedFrame` |
-| `departure_words.hpp` | `loss_cause_words()`, `refusal_cause_words()`, `reject_reason_words()`, `goodbye_reason_words()` |
+| `departure_words.hpp` | `loss_cause_words()`, `refusal_cause_words()`, `reject_reason_words()`, `goodbye_reason_words()`, `goodbye_words()` |
 
 ## frame_router.hpp
 

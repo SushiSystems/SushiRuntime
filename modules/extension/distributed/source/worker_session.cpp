@@ -56,13 +56,14 @@ namespace SushiRuntime
             };
 
             /** @brief Lists every end; Running is the end of a wait the stop flag cut short. */
-            constexpr std::array<EndExitCode, 6> K_EXIT_CODES = {{
+            constexpr std::array<EndExitCode, 7> K_EXIT_CODES = {{
                 {WorkerEnd::Running, WorkerExitCode::StoppedBySignal},
                 {WorkerEnd::Stopped, WorkerExitCode::StoppedBySignal},
                 {WorkerEnd::MasterUnreachable, WorkerExitCode::MasterUnreachable},
                 {WorkerEnd::RejectedAuthentication, WorkerExitCode::RejectedAuthentication},
                 {WorkerEnd::ProtocolMismatch, WorkerExitCode::ProtocolMismatch},
                 {WorkerEnd::MasterLost, WorkerExitCode::MasterLost},
+                {WorkerEnd::MasterLeft, WorkerExitCode::MasterLeft},
             }};
 
             /** @brief Returns the exit code of a worker whose agent did not start. */

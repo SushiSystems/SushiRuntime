@@ -39,16 +39,22 @@
 #include <SushiRuntime/log/sushiruntime_log_project.hpp>
 #include <SushiRuntime/task/node.hpp>
 #include <SushiRuntime/test_runner/log_capture.hpp>
+#include <SushiRuntime/transport/message_type.hpp>
+#include <SushiRuntime/transport/recording_transport_events.hpp>
 #include <SushiRuntime/transport/transport.hpp>
 #include <SushiRuntime/wire/wire_messages.hpp>
 
 #include <SushiRuntime/offload_coordination/peer_departure.hpp>
 #include <SushiRuntime/offload_coordination/producer_table.hpp>
+#include <SushiRuntime/offload_coordination/worker_directory.hpp>
 
 #include "offload_rig.hpp"
+#include "support/worker_wire.hpp"
 
 namespace OffloadTests
 {
+    using TestSupport::WorkerWire::decode;
+
     /** @brief Ends the connections of one registered worker and of a peer that never registered. */
     class Small_PeerDeparture : public OffloadRig
     {
@@ -196,5 +202,74 @@ namespace OffloadTests
 
         EXPECT_EQ(log.count_at(SushiLog::LogLevel::Warn), 0u);
         EXPECT_TRUE(log.has_message(SushiLog::LogLevel::Debug, "closed before it registered"));
+    }
+
+    /**
+     * @brief Tests that a master that leaves tells every peer so, registered or not.
+     *
+     * It closed the connections without a word, so each worker took it for lost.
+     */
+    TEST_F(Small_PeerDeparture, Regression_AMasterThatLeavesSaysGoodbyeToEveryPeer)
+    {
+        connect_stranger();
+
+        departure_.dismiss_all(K_NO_WAIT);
+        executor_->run_all();
+
+        const std::vector<RecordedFrame> heard = worker_events_.frames_of(MessageType::Goodbye);
+        ASSERT_EQ(heard.size(), 1u);
+        EXPECT_EQ(decode<Wire::GoodbyeMessage>(heard[0]).reason, Wire::GoodbyeReason::Detach);
+        EXPECT_EQ(second_events_.frame_count(MessageType::Goodbye), 1u);
+    }
+
+    /** @brief Tests that a worker sent away is no worker lost and its tasks stay pending. */
+    TEST_F(Small_PeerDeparture, AWorkerSentAwayIsNotLostAndItsTasksStayPending)
+    {
+        const sushi_ptr<Node> node = send_node();
+        departure_.dismiss_all(K_NO_WAIT);
+        const TestRunner::LogCapture log;
+
+        departure_.lost(worker_peer_, loss_of(PeerLossCause::ClosedByPeer));
+
+        EXPECT_EQ(directory_.standing(worker_peer_), PeerStanding::Unknown);
+        EXPECT_EQ(departure_.statistics().workers_lost, 0u);
+        EXPECT_EQ(pending_.size(), 1u);
+        EXPECT_TRUE(sink_.resubmitted().empty());
+        EXPECT_EQ(log.count_at(SushiLog::LogLevel::Warn), 0u);
+    }
+
+    /** @brief Tests that one WARN counts the peers that stay past the limit of the wait. */
+    TEST_F(Small_PeerDeparture, PeersThatStayPastTheLimitAreCountedInOneWarning)
+    {
+        const TestRunner::LogCapture log;
+        connect_stranger();
+
+        departure_.dismiss_all(K_NO_WAIT);
+
+        EXPECT_EQ(log.count_at(SushiLog::LogLevel::Warn), 1u);
+        EXPECT_TRUE(log.has_message(SushiLog::LogLevel::Warn, "2 peers did not close"));
+    }
+
+    /** @brief Tests that a peer that connects while the master leaves is sent away too. */
+    TEST_F(Small_PeerDeparture, APeerThatConnectsWhileTheMasterLeavesIsSentAway)
+    {
+        departure_.dismiss_all(K_NO_WAIT);
+        const PeerID late = connect_stranger();
+
+        departure_.dismiss_if_leaving(late);
+        executor_->run_all();
+
+        EXPECT_EQ(second_events_.frame_count(MessageType::Goodbye), 1u);
+    }
+
+    /** @brief Tests that a peer that connects to a master that serves hears no GOODBYE. */
+    TEST_F(Small_PeerDeparture, APeerThatConnectsToAServingMasterStays)
+    {
+        const PeerID stranger = connect_stranger();
+
+        departure_.dismiss_if_leaving(stranger);
+        executor_->run_all();
+
+        EXPECT_EQ(second_events_.frame_count(MessageType::Goodbye), 0u);
     }
 } // namespace OffloadTests

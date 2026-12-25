@@ -21,9 +21,11 @@ through its headers.
 ### ScriptedWorker
 
 Registers with a master as a worker that claims the kernel of one operation. It sends `REGISTER` when
-it connects and answers `PING` with `PONG`, so the master counts it alive. `DispatchAnswer` says what it does with a `TASK_DISPATCH`: `Accept` confirms it and
+it connects, answers `PING` with `PONG`, so the master counts it alive, and closes its connection on
+`GOODBYE`. `DispatchAnswer` says what it does with a `TASK_DISPATCH`: `Accept` confirms it and
 holds the task until the test answers, `Fail` confirms it and reports that the kernel failed, and
-`FallSilent` sends nothing from the dispatch on, not even `PONG`. Its transport does not reconnect.
+`FallSilent` answers nothing from the dispatch on, neither a `PING` nor a `GOODBYE`. Its transport does
+not reconnect.
 `kill()` stops the transport at once, with no `GOODBYE` and no result, as a worker process that dies
 mid-run.
 `report()` sets the facts of its `REGISTER` (without it the name is `scripted-worker` and the rest is

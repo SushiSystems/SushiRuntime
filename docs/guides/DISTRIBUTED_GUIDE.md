@@ -118,8 +118,9 @@ names the protocol version.
 
 The handle it returns is a view: copies name the same master, and destroying one changes
 nothing. The runtime stops the master when the runtime is destroyed; `cluster.detach()` does it
-sooner. `attach` returns `InvalidState` while a run is in flight and `Unsupported` for a runtime that
-`Runtime::create_host()` made, which sends no node to a worker.
+sooner. Either tells the workers and waits up to 2 s for one that does not answer. `attach` returns
+`InvalidState` while a run is in flight and `Unsupported` for a runtime that `Runtime::create_host()`
+made, which sends no node to a worker.
 
 Wait for your workers before the first run, with `cluster.wait_for_workers(count, timeout)`. A
 graph decides at compile time which of its tasks
@@ -228,7 +229,8 @@ flags, defaults and exit codes are in [the module README](../../modules/extensio
 section "worker_main.hpp". The codes a deployment meets: 1 when a flag, a value or the secret is
 wrong or missing, 2 when the master was not reached within the connect timeout (60 s by default), 3
 when the secrets of the two machines differ, 4 when the other end speaks another protocol version or is
-no master, 5 when the master was lost and `--no-reconnect` was given.
+no master, 5 when the master was lost and `--no-reconnect` was given. With that flag a master that
+stops in order ends the worker with 0.
 
 `run_worker(argc, argv, kernels)` refuses a flag it does not know. If your worker has flags of
 its own, parse the command line yourself, fill a `WorkerOptions` and call
@@ -454,7 +456,7 @@ are read one by one, not at one instant.
 | `redispatched` | Tasks taken back from a worker and resubmitted: the worker was lost, it reported a failure, the task was reaped, or the master stopped |
 | `stale_writebacks` | Output chunks the master refused, because their task was not out on a worker or they named another version than it writes |
 | `handshake_rejected_auth`, `handshake_rejected_version` | Connections refused for a proof made with another secret; connections refused for another protocol version. A worker with another secret leaves before it sends a proof and moves neither |
-| `peers_lost` | Registered workers that left, for any reason |
+| `peers_lost` | Registered workers that left for any reason but the master's own stop |
 | `peers_closed_malformed` | Peers closed for a header that is wrong, a frame whose seal does not open or a payload that does not decode |
 | `tasks_reaped_deadline` | Tasks with no result within `task_deadline`, or within the deadline of the placement rule that placed them |
 | `tasks_reaped_unacknowledged` | Dispatches no worker confirmed within the liveness timeout |

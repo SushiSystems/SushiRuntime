@@ -178,6 +178,9 @@ The file drives `RefusedConnections` with a `ManualClock` and reads its lines fr
 | `AGoodbyeClosesTheConnectionAndItsReasonIsLogged` | The reason and the text of a `GOODBYE` are logged. |
 | `AMalformedFrameIsCountedWhoeverFoundIt`, `AFrameWhoseSealFailsIsCountedAndLogged` | Bytes the transport or a handler cannot read raise `closed_malformed`, and so does a frame whose seal fails. |
 | `APeerThatNeverRegisteredIsNoWorkerLost`, `AStrangerThisSideClosedIsLoggedOnlyAtDebug` | A peer that never registered raises no `workers_lost`, and one this side closed has its line already. |
+| `Regression_AMasterThatLeavesSaysGoodbyeToEveryPeer` | `dismiss_all()` sends `GOODBYE` with the reason `Detach` to a worker and to a peer that never registered. |
+| `AWorkerSentAwayIsNotLostAndItsTasksStayPending`, `PeersThatStayPastTheLimitAreCountedInOneWarning` | The loss after a `GOODBYE` of the master raises no `workers_lost`, returns no task and logs no WARN; peers that stay past the limit are counted in one. |
+| `APeerThatConnectsWhileTheMasterLeavesIsSentAway`, `APeerThatConnectsToAServingMasterStays` | `dismiss_if_leaving()` says `GOODBYE` after `dismiss_all()` and nothing before it. |
 
 ## test_worker_directory.cpp
 
@@ -189,12 +192,13 @@ The file tests `WorkerDirectory` with fixed points of time and a chooser that no
 | Time to register | `TakeUnregisteredListsNobodyAtTheLimitAndThePeerAfterIt`, `TakeUnregisteredCountsFromTheConnectOfEachPeer`, `TakeUnregisteredIgnoresTheFramesASlowPeerKeepsSending`, `TakeUnregisteredNeverListsARegisteredWorker`, `TakeUnregisteredListsEachPeerOnce` | The time runs from the peer's own connection, buys nothing by sending frames, and lists each late peer once. |
 | Removal | `RemovePeerReportsAnUnregisteredPeerByItsEndpoint`, `RemovePeerReportsAWorkerByNameAndEndpoint`, `RemovePeerOfAPeerAlreadyRemovedFindsNothing` | A peer is removed once, and what is reported of it is what it registered with. |
 | Waits | `WaitForZeroWorkersIsReachedAtOnce`, `WaitForAWorkerNobodyRegisteredTimesOut`, `WaitForWorkersIsReachedAtOnceOnceTheCountIsAlive`, `Medium_WorkerDirectory.WaitForWorkersWakesOnRegistration`, `Medium_WorkerDirectory.CloseWakesAWaiterWhoseCountWasNotReached` | A wait ends with its count, its timeout or the close (finding DIST-10). |
+| Wait for the last peer | `WaitUntilEmptyCountsThePeersThatStay`, `WaitUntilEmptyEndsAtOnceWithoutAPeer`, `Medium_WorkerDirectory.WaitUntilEmptyWakesOnTheLastRemoval` | The wait returns the number of peers left when its time has passed, and 0 as soon as the last peer is removed. |
 | Slots | `AChooserSeesTheAliveWorkersByRisingId`, `ASlotIsCountedOnTheChosenWorker`, `AFullWorkerTakesNothingMoreWhateverIsChosen`, `APositionPastTheWorkersTakesNoSlot`, `FreeSlotFreesOneSlotAndNeverGoesBelowNone` | The directory counts the slot under its lock, whatever a chooser answers. |
 | Silence | `TakeSilentLeavesAWorkerThatIsAtTheLimit`, `TakeSilentListsTheSilentWorkerOnce`, `ATakenWorkerCountsForNothing`, `LateFrameDoesNotBringATakenWorkerBack`, `RemovePeerReportsATakenWorkerAsRegisteredAndUncountsItOnce` | A worker past the limit is listed once and counts, runs and takes nothing from then on. |
 | What is read | `SnapshotListsOnlyAPeerThatRegistered`, `SnapshotReportsWhatTheWorkerSent`, `SnapshotCarriesTheFactsOfTheWorker`, `SupportsNoOperationNoWorkerSent` | The snapshot holds the figures of the worker's last frames and the facts it registered with. |
 | Devices | `AListedDeviceKeepsItsPlaceItsKeyAndItsProfile`, `AWorkerRefusedPartsListsNoDeviceAndStaysAWorker`, `TheDeviceGenerationRisesOnlyWhenTheListedDevicesMayChange` | A device is listed with its place, key and profile until its worker refuses parts. The generation rises when a worker comes, refuses parts or goes, and not at a `PONG`, a heartbeat or a second refusal. |
 | Link | `TheBandwidthOfATransferIsMeasuredFromItsFirstChunk`, `ATransferOfOneChunkMeasuresNothing` | 4000 bytes within 2 ms after the first chunk are 2 000 000 bytes per second. |
-| Close | `AClosedDirectoryHasNoWorker`, `AClosedDirectoryReachesNoCount`, `AClosedDirectoryRegistersNoPeer`, `CloseUncountsAWorkerOnceAndKeepsItsSession` | A closed directory shows, counts and registers nobody (finding QC-36). |
+| Close | `AClosedDirectoryHasNoWorker`, `AClosedDirectoryReachesNoCount`, `AClosedDirectoryRegistersNoPeer`, `CloseUncountsAWorkerOnceAndKeepsItsSession`, `AClosedDirectoryListsEveryConnectedPeer` | A closed directory shows, counts and registers nobody (finding QC-36), and still lists each connected peer by rising id. |
 
 ## The choosers
 

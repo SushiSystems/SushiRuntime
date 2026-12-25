@@ -77,6 +77,7 @@ namespace SushiRuntime
             RejectedAuthentication, /**< The master holds another secret. */
             ProtocolMismatch,       /**< The peer speaks another version, or is no master. */
             MasterLost,             /**< The master went away and the transport does not retry. */
+            MasterLeft,             /**< It said GOODBYE first; the transport does not retry. */
         };
 
         /**
@@ -144,7 +145,14 @@ namespace SushiRuntime
                 /** @brief Answers a PING with its token and the free memory probe's value. */
                 void on_ping(PeerID peer, const Wire::PingMessage& ping);
 
-                /** @brief Notes that the master is leaving; the loss follows from the transport. */
+                /**
+                 * @brief Closes the connection of a master that said GOODBYE; the loss follows
+                 *        from the transport.
+                 *
+                 * That loss is no warning, and a connect abandoned after it ends the link as
+                 * MasterLeft. A GOODBYE for liveness gives this worker up, so both go as after a
+                 * master lost.
+                 */
                 void on_goodbye(PeerID peer, const Wire::GoodbyeMessage& goodbye);
 
                 /** @brief Refreshes the master's liveness; called for every frame. */
@@ -162,8 +170,8 @@ namespace SushiRuntime
                 /**
                  * @brief Ends the link as the last refusal says.
                  *
-                 * Without a refusal it is MasterLost after a registration, else
-                 * MasterUnreachable.
+                 * Without a refusal it is MasterLeft after a master's GOODBYE, MasterLost after a
+                 * registration, else MasterUnreachable.
                  * @param cause Why the transport gave up, for the log line.
                  * @return None, and nothing ends, once the link is leaving.
                  */
@@ -285,11 +293,14 @@ namespace SushiRuntime
                 /// @brief How far the registration on that connection has come.
                 Phase phase_ = Phase::Idle;
 
-                /// @brief What the master's REJECT said on that connection; empty for none.
-                std::string rejection_;
+                /// @brief What the master's REJECT or GOODBYE said on that connection, or empty.
+                std::string last_words_;
 
                 /// @brief Why the last connection proved nothing; nothing after one that did.
                 std::optional<PeerRefusalCause> last_refusal_;
+
+                /// @brief Whether the master of the last connection said GOODBYE and left.
+                bool has_master_left_ = false;
 
                 /// @brief Counts the connections since the last WELCOME that came to nothing.
                 std::uint64_t failures_ = 0;

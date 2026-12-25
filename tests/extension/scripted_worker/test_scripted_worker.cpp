@@ -33,10 +33,13 @@
 
 #include <gtest/gtest.h>
 
+#include <SushiRuntime/frame_transport/frame_sending.hpp>
 #include <SushiRuntime/in_process_transport/in_process_transport.hpp>
 #include <SushiRuntime/scripted_worker/scripted_worker.hpp>
 #include <SushiRuntime/machine/node_facts.hpp>
 #include <SushiRuntime/transport/recording_transport_events.hpp>
+#include <SushiRuntime/transport/transport.hpp>
+#include <SushiRuntime/wire/wire_messages.hpp>
 #include <SushiRuntime/wire/worker_registration.hpp>
 
 using namespace SushiRuntime;
@@ -66,6 +69,24 @@ namespace
                         {frame.payload.data(), frame.payload.size()}, registration)
                         .ok());
         EXPECT_EQ(registration.facts.name, "rack-7");
+        master->stop();
+    }
+
+    /** @brief Tests that the scripted worker closes its connection on GOODBYE, as a real one. */
+    TEST(Medium_ScriptedWorker, AGoodbyeClosesItsConnection)
+    {
+        InProcessFabric fabric;
+        const std::shared_ptr<Transport> master = InProcessTransport::make_master(fabric);
+        RecordingTransportEvents master_events;
+        ASSERT_TRUE(master->start(master_events).is_ok());
+        ScriptedWorker worker(fabric, OperationID{}, DispatchAnswer::Accept);
+        ASSERT_TRUE(worker.start());
+        ASSERT_TRUE(master_events.wait_for_connections(1, K_LIMIT));
+
+        ASSERT_EQ(send_message(*master, master_events.connected()[0], Wire::GoodbyeMessage()),
+                  SendStatus::Queued);
+
+        EXPECT_TRUE(master_events.wait_for_losses(1, K_LIMIT));
         master->stop();
     }
 } // namespace

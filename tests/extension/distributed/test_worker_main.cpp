@@ -117,8 +117,9 @@ namespace
     /** @brief Names what a fake master does with a worker that registers. */
     enum class MasterScript : std::uint8_t
     {
-        Welcome,          /**< Welcomes the worker. */
-        WelcomeThenClose, /**< Welcomes the worker, then closes its connection. */
+        Welcome,            /**< Welcomes the worker. */
+        WelcomeThenClose,   /**< Welcomes the worker, then closes its connection. */
+        WelcomeThenGoodbye, /**< Welcomes the worker, then says GOODBYE and closes nothing. */
     };
 
     /** @brief Plays the master's frames of one script over a master transport it starts. */
@@ -214,7 +215,7 @@ namespace
                 changed_.notify_all();
             }
 
-            /** @brief Welcomes the worker; the closing script then ends the connection. */
+            /** @brief Welcomes the worker, then ends its connection as the script says. */
             void answer_register(PeerID peer)
             {
                 Wire::WelcomeMessage welcome;
@@ -227,6 +228,16 @@ namespace
 
                 if (script_ == MasterScript::WelcomeThenClose)
                     transport_->close_peer(peer);
+                else if (script_ == MasterScript::WelcomeThenGoodbye)
+                    say_goodbye(peer);
+            }
+
+            /** @brief Says GOODBYE as a master that detaches its cluster. */
+            void say_goodbye(PeerID peer)
+            {
+                Wire::GoodbyeMessage goodbye;
+                goodbye.reason = Wire::GoodbyeReason::Detach;
+                EXPECT_EQ(send_message(*transport_, peer, goodbye), SendStatus::Queued);
             }
 
             /// @brief What the master does with a worker.
@@ -493,6 +504,23 @@ TEST(Medium_WorkerMainTest, MasterNotReachedExitsTwo)
     const std::optional<WorkerExitCode> exit_code = worker.exit_code();
     ASSERT_TRUE(exit_code.has_value());
     EXPECT_EQ(*exit_code, WorkerExitCode::MasterUnreachable);
+}
+
+/**
+ * @brief Tests that a master that says GOODBYE ends a worker that does not reconnect with code 0.
+ *
+ * Such a worker returned 5 after every run that had gone well.
+ */
+TEST(Medium_WorkerMainTest, Regression_AMasterThatLeavesInOrderExitsZero)
+{
+    const std::shared_ptr<TCPTransport> listener = TCPTransport::make_master();
+    FakeMaster master(MasterScript::WelcomeThenGoodbye, listener);
+    ASSERT_TRUE(master.started().is_ok()) << master.started().message;
+    ServedWorker worker(listener->local_endpoint(), K_MASTER_TIMEOUT, listener);
+
+    const std::optional<WorkerExitCode> exit_code = worker.exit_code();
+    ASSERT_TRUE(exit_code.has_value());
+    EXPECT_EQ(*exit_code, WorkerExitCode::MasterLeft);
 }
 
 /** @brief Tests that losing the master with reconnecting off ends the worker with exit code 5. */
