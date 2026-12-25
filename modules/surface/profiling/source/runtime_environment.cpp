@@ -104,7 +104,8 @@ namespace SushiRuntime
             set_fact(facts.build, "sushiruntime.build_type", build_type());
             set_fact(facts.build, "sushiruntime.profile_level", std::to_string(SR_PROFILE_LEVEL));
             set_fact(facts.build, "sushiruntime.sanitizer", sanitizer());
-            set_fact(facts.build, "sushiruntime.sycl_toolchain", Internal::SYCL::toolchain_version());
+            set_fact(facts.build, "sushiruntime.sycl_toolchain",
+                     Internal::SYCL::recorded_text(Internal::SYCL::toolchain_version()));
 
             for (const std::shared_ptr<ProfiledRuntime>& runtime : runtimes_)
             {

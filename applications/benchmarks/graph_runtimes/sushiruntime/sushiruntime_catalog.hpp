@@ -52,7 +52,7 @@ namespace GraphRuntimes
 
             std::string runtime_version() const override;
 
-            /** @brief Names the DPC++ library and compiler it was built with, or "unknown". */
+            /** @brief Names the SYCL implementation the library was built with, or "unknown". */
             std::string sycl_runtime() const override;
     };
 } // namespace GraphRuntimes

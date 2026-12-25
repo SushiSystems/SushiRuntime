@@ -81,8 +81,11 @@ of `tests/support/runtime_environment.hpp` hands out.
 
 ## test_toolchain_version.cpp
 
-The file tests the text a profile records for the toolchain of the build.
+The file tests what the toolchain of the build states and the two texts made from it. The rows of the
+texts hold values of their own, so each toolchain's text is tested on every toolchain.
 
 | Test | What it proves |
 | --- | --- |
 | `Small_ToolchainVersion.TheToolchainOfTheBuildIsNamed` | The toolchain this tree is built with states a version and is not `unknown`. |
+| `Small_ToolchainVersion.TheFullTextHoldsAllThatIsStated` | The name, the version and the date of the compiler are in the text, and a part a toolchain does not state leaves no gap. |
+| `Small_ToolchainVersion.TheRecordedTextIsTheDateWhereThereIsOne` | A DPC++ build records the bare date, as the records of earlier releases do, so `compare_records` still takes the two together. |

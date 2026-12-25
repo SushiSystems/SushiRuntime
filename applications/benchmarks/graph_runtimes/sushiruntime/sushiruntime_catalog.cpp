@@ -36,12 +36,9 @@
 #include <utility>
 #include <vector>
 
-#if __has_include(<sycl/version.hpp>)
-#include <sycl/version.hpp>
-#endif
-
 #include <SushiRuntime/api/runtime/advanced_controls.hpp>
 #include <SushiRuntime/api/runtime/runtime.hpp>
+#include <SushiRuntime/api/runtime/sycl_toolchain.hpp>
 #include <SushiRuntime/core/version.hpp>
 #include <SushiRuntime/machine/device_description.hpp>
 
@@ -165,20 +162,6 @@ namespace GraphRuntimes
 
     std::string SushiRuntimeCatalog::sycl_runtime() const
     {
-#if defined(__LIBSYCL_MAJOR_VERSION) && defined(__SYCL_COMPILER_VERSION)
-        return "DPC++ libsycl " + std::to_string(__LIBSYCL_MAJOR_VERSION) + "." +
-               std::to_string(__LIBSYCL_MINOR_VERSION) + "." +
-               std::to_string(__LIBSYCL_PATCH_VERSION) + " compiler " +
-               std::to_string(__SYCL_COMPILER_VERSION);
-#elif defined(SYCL_IMPLEMENTATION_SUSHISYCL)
-        return "SushiSYCL " + std::to_string(SUSHISYCL_VERSION_MAJOR) + "." +
-               std::to_string(SUSHISYCL_VERSION_MINOR) + "." +
-               std::to_string(SUSHISYCL_VERSION_PATCH);
-#elif defined(ACPP_VERSION_MAJOR)
-        return "AdaptiveCpp " + std::to_string(ACPP_VERSION_MAJOR) + "." +
-               std::to_string(ACPP_VERSION_MINOR) + "." + std::to_string(ACPP_VERSION_PATCH);
-#else
-        return "unknown";
-#endif
+        return SushiRuntime::sycl_toolchain();
     }
 } // namespace GraphRuntimes

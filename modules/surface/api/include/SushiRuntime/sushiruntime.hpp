@@ -58,6 +58,7 @@
 #include <SushiRuntime/api/runtime/placement_scope.hpp>
 #include <SushiRuntime/api/runtime/runtime.hpp>
 #include <SushiRuntime/api/runtime/runtime_config.hpp>
+#include <SushiRuntime/api/runtime/sycl_toolchain.hpp>
 #include <SushiRuntime/api/vocabulary/captures.hpp>
 #include <SushiRuntime/api/vocabulary/coupled.hpp>
 #include <SushiRuntime/api/vocabulary/dependencies.hpp>

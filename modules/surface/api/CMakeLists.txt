@@ -34,6 +34,7 @@ sushiruntime_add_module(
         runtime.cpp
         step_machinery.cpp
         step_run.cpp
+        sycl_toolchain.cpp
     DEPENDS
         core
         handle

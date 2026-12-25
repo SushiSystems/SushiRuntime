@@ -23,7 +23,7 @@
 
 /**
  * @file test_toolchain_version.cpp
- * @brief Tests that the toolchain that compiles the library is named.
+ * @brief Tests that the toolchain of the build is named, and the two texts a toolchain is given.
  * @see tests/foundation/sycl/README.md
  * @author Mustafa Garip
  */
@@ -32,11 +32,29 @@
 
 #include <SushiRuntime/sycl/toolchain_version.hpp>
 
+using namespace SushiRuntime::Internal::SYCL;
+
 /** @brief Tests that the toolchain of this build states its version, which every supported one does. */
 TEST(Small_ToolchainVersion, TheToolchainOfTheBuildIsNamed)
 {
-    const std::string version = SushiRuntime::Internal::SYCL::toolchain_version();
+    const ToolchainVersion toolchain = toolchain_version();
 
-    EXPECT_NE(version, "unknown");
-    EXPECT_NE(version.find_first_of("0123456789"), std::string::npos) << version;
+    EXPECT_NE(toolchain.name, "unknown");
+    EXPECT_NE(toolchain.version, "");
+}
+
+/** @brief Tests that the full text holds the name, the version and the date of the compiler. */
+TEST(Small_ToolchainVersion, TheFullTextHoldsAllThatIsStated)
+{
+    EXPECT_EQ(full_text({"DPC++ libsycl", "8.0.0", "20251229"}),
+              "DPC++ libsycl 8.0.0 compiler 20251229");
+    EXPECT_EQ(full_text({"SushiSYCL", "0.1.0", ""}), "SushiSYCL 0.1.0");
+    EXPECT_EQ(full_text({"unknown", "", ""}), "unknown");
+}
+
+/** @brief Tests that a profile records the date of a compiler, and the full text without one. */
+TEST(Small_ToolchainVersion, TheRecordedTextIsTheDateWhereThereIsOne)
+{
+    EXPECT_EQ(recorded_text({"DPC++ libsycl", "8.0.0", "20251229"}), "20251229");
+    EXPECT_EQ(recorded_text({"SushiSYCL", "0.1.0", ""}), "SushiSYCL 0.1.0");
 }

@@ -199,3 +199,9 @@ thing a player on a machine with no SYCL device would see.
 | `StillConstructsOnAConformingLane` | A lane that has an fp64 device still builds a runtime with `require_fp64` set. The CPU lanes this suite runs on all report fp64. |
 | `IsRefusedWithUnsupported` | On a lane with no fp64 device, `Runtime::create()` returns `Unsupported` and not a driver error from inside a kernel launch. The fixture skips where a device reports fp64. |
 | `AnEmptyFilterFailsWithUnsupported` | A filter that admits nothing fails at construction with `ErrorCode::Unsupported` through `Runtime::create()`. The message names the filter, so the reader can tell a machine that has nothing from a filter that excluded everything; `tests/engine/execution/test_runtime_context.cpp` reads that text small. |
+
+## test_sycl_toolchain.cpp
+
+| Test | What it proves |
+| --- | --- |
+| `TheLibraryNamesTheToolchainOfItsBuild` | `sycl_toolchain()` gives the text the toolchain that compiled the test makes in the test itself. `tests/foundation/sycl/test_toolchain_version.cpp` tests the text. |

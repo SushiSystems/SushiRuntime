@@ -198,6 +198,14 @@ stated device, so `Residency::Planned` there returns `InvalidArgument`.
 The scope reads the rules without a lock, as a compile does, so `device()` and `set_placement_rules()`
 are called from the thread that starts runs.
 
+## sycl_toolchain.hpp
+
+`sycl_toolchain()` names the SYCL implementation the library was compiled with, for example
+`DPC++ libsycl 8.0.0 compiler 20251229` or `SushiSYCL 0.1.0`. An application that records what it ran on
+calls it and reads no version macro of a toolchain itself. The answer is the library's: a program
+compiled with another toolchain gets the same text. A profile's `sushiruntime.sycl_toolchain` fact is
+shorter for DPC++, the date alone, because the records of earlier releases hold that.
+
 ## runtime.hpp
 
 ### create

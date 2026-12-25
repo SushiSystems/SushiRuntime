@@ -30,6 +30,7 @@
 
 #include <SushiRuntime/sushiruntime.hpp>
 
+#include <string>
 #include <type_traits>
 
 namespace
@@ -57,4 +58,5 @@ namespace
     static_assert(std::is_enum_v<SushiRuntime::Residency>);
     static_assert(std::is_enum_v<SushiRuntime::Determinism>);
     static_assert(std::is_same_v<decltype(SushiRuntime::runtime_version_string()), const char*>);
+    static_assert(std::is_same_v<decltype(SushiRuntime::sycl_toolchain()), std::string>);
 } // namespace

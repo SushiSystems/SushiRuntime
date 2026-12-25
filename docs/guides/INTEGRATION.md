@@ -167,6 +167,9 @@ Source: `tests/package/main.cpp`
 older shared library is earlier on the loader path. `version_matches()` compares the major and
 the minor number.
 
+`SushiRuntime::sycl_toolchain()` returns the name and the version of the SYCL implementation the
+library was compiled with, for a log line or a bug report.
+
 `Runtime::create()` makes the same comparison and stops the process on a mismatch, with a
 message that names both versions. A program that wants to report the mismatch itself calls
 `version_matches()` first, as above.

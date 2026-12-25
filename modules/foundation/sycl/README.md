@@ -25,8 +25,11 @@ spelling adds it here, not at its call site.
 the extension through the namespace.
 
 `peer_access_extension.hpp` defines `SR_HAS_PEER_ACCESS`, which code that asks a device for its peers
-checks. `toolchain_version.hpp` defines `Internal::SYCL::toolchain_version()`, the text the profile
-records.
+checks.
+
+`toolchain_version.hpp` defines `Internal::SYCL::toolchain_version()`, the only code that reads the
+version macros of a toolchain. `full_text()` makes the text `SushiRuntime::sycl_toolchain()` returns, and
+`recorded_text()` the one a profile records.
 
 `error_translation.hpp` defines `Internal::SYCL::translate_exceptions()`. Every catch ladder
 around SYCL code in the engine and the surface sources is a call of it.

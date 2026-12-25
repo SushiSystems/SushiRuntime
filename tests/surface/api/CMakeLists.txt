@@ -96,6 +96,7 @@ sushiruntime_add_module_tests(
         runtime/test_placement_scope.cpp
         runtime/test_runtime.cpp
         runtime/test_runtime_config.cpp
+        runtime/test_sycl_toolchain.cpp
         test_fluent.cpp
         vocabulary/test_captures.cpp
         vocabulary/test_coupled.cpp

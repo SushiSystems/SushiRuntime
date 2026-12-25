@@ -83,10 +83,8 @@ TEST(Small_SushiRuntimeCatalog, ARebuildSizeGivesEveryLayerBothVariantsAndTheRep
     EXPECT_EQ(rows[6].label.variant, "record");
 }
 
-#if defined(SYCL_IMPLEMENTATION_INTEL) || defined(SYCL_IMPLEMENTATION_SUSHISYCL)
-/** @brief Tests that a row names the SYCL it was measured on, where SYCL states a version. */
+/** @brief Tests that a row names the SYCL it was measured on. */
 TEST(Small_SushiRuntimeCatalog, TheSYCLRuntimeIsNamed)
 {
     EXPECT_NE(SushiRuntimeCatalog().sycl_runtime(), "unknown");
 }
-#endif

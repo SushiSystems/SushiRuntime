@@ -163,11 +163,11 @@ its headers and the loaded library agree.
 
 ## sushiruntime.hpp
 
-`SushiRuntime/sushiruntime.hpp` includes 48 headers: the 19 that `api/fluent.hpp` lists, 13 more
-of the `api` module and 16 of `core`. The 13 are `api/data/device_index.hpp` and `residency.hpp`; `api/graph/access.hpp`,
+`SushiRuntime/sushiruntime.hpp` includes 49 headers: the 19 that `api/fluent.hpp` lists, 14 more
+of the `api` module and 16 of `core`. The 14 are `api/data/device_index.hpp` and `residency.hpp`; `api/graph/access.hpp`,
 `bound_operands.hpp`, `device_sized.hpp`, `dispatch_device.hpp`, `dispatch_events.hpp`,
 `node_options.hpp` and `plan_view.hpp`; `api/interop/host_export.hpp` and `interop.hpp`; and
-`api/runtime/host_runtime_config.hpp` and `placement_scope.hpp`. The 16 are the eight headers of the
+`api/runtime/host_runtime_config.hpp`, `placement_scope.hpp` and `sycl_toolchain.hpp`. The 16 are the eight headers of the
 core vocabulary (`assert`, `error`, `operation_id`, `ref_counted`, `result`, `span`, `sushi_ptr`,
 `version`), the work a node states (`determinism`, `node_cost`, `operation_kind`, `placement_class`)
 and the ports a host runtime takes (`clock`, `executor`, `seeded_executor`, `thread_pool_executor`).

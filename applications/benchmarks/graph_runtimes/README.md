@@ -151,7 +151,7 @@ contender's append to the same file, so what differs between programs is a colum
 | Column | Holds |
 | --- | --- |
 | `runtime`, `runtime_version` | Who ran the row, and its version |
-| `build_type`, `sycl_runtime` | The CMake configuration the row's program was built in, and the DPC++ library and compiler it runs on, or `none` for a contender |
+| `build_type`, `sycl_runtime` | The CMake configuration the row's program was built in, and the SYCL implementation it runs on as `SushiRuntime::sycl_toolchain()` names it, or `none` for a contender |
 | `device` | The GPU and its driver, as the runtime names them |
 | `path`, `ran_path` | The path asked for, and the path that ran |
 | `variant` | `reuse`, `rebuild` or `record` for W4, `none` otherwise |
