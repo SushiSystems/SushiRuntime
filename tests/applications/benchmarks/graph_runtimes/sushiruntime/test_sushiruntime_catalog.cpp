@@ -30,6 +30,7 @@
 #include <vector>
 
 #include <gtest/gtest.h>
+#include <sycl/sycl.hpp>
 
 #include "sushiruntime_catalog.hpp"
 
@@ -81,3 +82,11 @@ TEST(Small_SushiRuntimeCatalog, ARebuildSizeGivesEveryLayerBothVariantsAndTheRep
     EXPECT_EQ(rows[6].label.path, "replay");
     EXPECT_EQ(rows[6].label.variant, "record");
 }
+
+#if defined(SYCL_IMPLEMENTATION_INTEL) || defined(SYCL_IMPLEMENTATION_SUSHISYCL)
+/** @brief Tests that a row names the SYCL it was measured on, where SYCL states a version. */
+TEST(Small_SushiRuntimeCatalog, TheSYCLRuntimeIsNamed)
+{
+    EXPECT_NE(SushiRuntimeCatalog().sycl_runtime(), "unknown");
+}
+#endif

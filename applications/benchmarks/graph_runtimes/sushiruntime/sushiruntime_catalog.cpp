@@ -170,6 +170,10 @@ namespace GraphRuntimes
                std::to_string(__LIBSYCL_MINOR_VERSION) + "." +
                std::to_string(__LIBSYCL_PATCH_VERSION) + " compiler " +
                std::to_string(__SYCL_COMPILER_VERSION);
+#elif defined(SYCL_IMPLEMENTATION_SUSHISYCL)
+        return "SushiSYCL " + std::to_string(SUSHISYCL_VERSION_MAJOR) + "." +
+               std::to_string(SUSHISYCL_VERSION_MINOR) + "." +
+               std::to_string(SUSHISYCL_VERSION_PATCH);
 #else
         return "unknown";
 #endif
