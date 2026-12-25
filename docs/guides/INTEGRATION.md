@@ -138,9 +138,10 @@ You supply:
 - **A SYCL compiler for the toolchain the library was built for.** The package sets
   `SushiRuntime_SYCL_TOOLCHAIN` and gives the target `IntelSYCL::SYCL_CXX` and the command
   `add_sycl_to_target()` of that toolchain: it calls `find_package(AdaptiveCpp)`,
-  `find_package(IntelSYCL)` or `find_package(SushiSYCL)` for those three, and defines an empty target
-  and command for `intel-llvm`. The compiler itself is yours to configure. On `sushisycl` your kernels
-  compile for the devices the library was built for, unless you set `SUSHISYCL_TARGETS`.
+  `find_package(IntelSYCL)` or `find_package(SushiSYCL)` for those three. For `intel-llvm` the target
+  holds the headers and the SYCL library beside your compiler, and the command does nothing. The
+  compiler itself is yours to configure. On `sushisycl` and `adaptivecpp` your kernels compile for the
+  devices the library was built for, unless you set `SUSHISYCL_TARGETS` or `ACPP_TARGETS`.
 - **C++17 or later.**
 - **SushiLog's package, and SushiProfiler's when the library was built with `SR_ENABLE_PROFILER`.**
   The package calls `find_dependency()` for each, so add their prefixes to `CMAKE_PREFIX_PATH`

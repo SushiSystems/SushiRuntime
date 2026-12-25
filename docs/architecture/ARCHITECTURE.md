@@ -236,7 +236,7 @@ flags to these options.
 
 | CMake option | Default | Effect |
 | --- | --- | --- |
-| `SUSHI_SYCL_TOOLCHAIN` | The one the compiler belongs to | The SYCL toolchain: `intel-llvm`, `adaptivecpp`, `oneapi` or `sushisycl`. sushicore declares it, and `sr` always passes it |
+| `SUSHI_SYCL_TOOLCHAIN` | That of a package found first, else the one the compiler belongs to, else `intel-llvm` | The SYCL toolchain: `intel-llvm`, `adaptivecpp`, `oneapi` or `sushisycl`. sushicore declares it, and `sr` always passes it |
 | `SR_GPU_BACKEND` | `auto` | The GPU backend: `auto`, `cuda`, `rocm`, `intel`, `cpu` or `none` |
 | `SR_CUDA_ARCH` | none | CUDA compute capabilities, one (`86`) or a list (`61;86`) |
 | `SR_AMD_ARCH` | none | AMD GPU ISAs, one (`gfx1030`) or a list (`gfx1030;gfx1100`) |
@@ -284,8 +284,8 @@ result.
 ### GPU backend
 
 `SR_GPU_BACKEND` resolves in `cmake/gpu/` to a set of vendors and their devices, and sushicore's file of
-the SYCL toolchain spells the devices for its compiler. Both happen before `find_package` runs, since
-AdaptiveCpp's package reads its devices when it is found.
+the SYCL toolchain spells the devices for its compiler. Both happen before the toolchain's own
+package is found, since AdaptiveCpp's package reads its devices when it is found.
 
 - `auto` takes every vendor whose toolkit is installed and otherwise builds the CPU path.
 - `cuda` and `rocm` build for the architectures in `SR_CUDA_ARCH` and `SR_AMD_ARCH`. Neither
