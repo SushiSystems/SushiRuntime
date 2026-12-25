@@ -50,7 +50,10 @@ macro(sushiruntime_sycl_toolchain_publish_devices)
 endmacro()
 
 function(sushiruntime_sycl_toolchain_apply target sources device_sources host_headers)
-    sushiruntime_dpcpp_device_options(compile link)
+    sushi_sycl_device_options(compile link)
+    # The package's add_sycl_to_target() gives -fsycl itself.
+    list(REMOVE_ITEM compile -fsycl)
+    list(REMOVE_ITEM link -fsycl)
     sushiruntime_sycl_apply_whole_target(${target} "${sources}" "${compile}" "${link}")
 endfunction()
 

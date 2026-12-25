@@ -469,7 +469,8 @@ would compile every kernel once more for an Intel GPU nobody asked for.
 
 The tests hold what each toolchain's file in `cmake/sycl/` gives the build. They configure a project of
 three programs that enables no language, with a compiler that is a path and packages that record how
-their commands were called, so the four toolchains run on every machine. CMake refuses to generate a
+their commands were called, so the four toolchains run on every machine. SushiCore's SYCL module is the
+installed one, so a function it renames or takes away fails here and not in the next build. CMake refuses to generate a
 program without a language after the configure, so the tests read what the project reported and not
 the exit code.
 

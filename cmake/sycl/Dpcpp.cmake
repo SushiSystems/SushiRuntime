@@ -4,8 +4,8 @@
 # Licensed under the Apache License 2.0. See LICENSE.
 
 # sycl/Dpcpp.cmake — what the two builds of DPC++, intel-llvm and oneapi, have in common: the
-# spelling of the devices, the options of a device unit and of a link, and the libraries of its
-# SYCL runtime.
+# spelling of the devices and the libraries of its SYCL runtime. The options of a device unit and of
+# a link are sushicore's sushi_sycl_device_options(), which reads the devices published here.
 
 # The SYCL runtime's major version is part of its file name (sycl8.dll, sycl9.dll), so it is matched
 # by pattern. The patterns leave out the debug variants (sycl9d.dll).
@@ -61,33 +61,6 @@ macro(sushiruntime_dpcpp_publish_devices)
         message(STATUS "GPU backend: CPU/OpenCL (spir64 JIT); no offload triple.")
     endif()
 endmacro()
-
-# sushiruntime_dpcpp_device_options(<out_compile> <out_link>)
-#   Returns the options a device unit compiles with and a binary links with: the devices of
-#   sushiruntime_gpu_offload and the optimisation of device code.
-function(sushiruntime_dpcpp_device_options out_compile out_link)
-    set(compile "")
-    set(link "")
-    get_target_property(offload_compile sushiruntime_gpu_offload INTERFACE_COMPILE_OPTIONS)
-    get_target_property(offload_link sushiruntime_gpu_offload INTERFACE_LINK_OPTIONS)
-    if(offload_compile)
-        list(APPEND compile ${offload_compile})
-    endif()
-    if(offload_link)
-        list(APPEND link ${offload_link})
-    endif()
-    # Device code compiles at -O3 in every build type; Debug takes only the host code to -O0.
-    # -Xarch_device reaches the frontend of every device target. The per-triple
-    # -Xsycl-target-frontend spelling reaches it too, but the driver reports it unused.
-    list(APPEND compile "SHELL:-Xarch_device -O3")
-    list(APPEND link -O3)
-    _sushi_sycl_device_link_jobs(link_jobs)
-    if(link_jobs GREATER 1)
-        list(APPEND link "-fsycl-max-parallel-link-jobs=${link_jobs}")
-    endif()
-    set(${out_compile} "${compile}" PARENT_SCOPE)
-    set(${out_link} "${link}" PARENT_SCOPE)
-endfunction()
 
 # sushiruntime_dpcpp_runtime_folder(<out>)
 #   Sets <out> to the folder of the SYCL runtime, which lies beside the compiler.

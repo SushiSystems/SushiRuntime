@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 2026-12-25 — cmake: Took the options of a device unit from sushicore's public `sushi_sycl_device_options()`, in place of a copy that called a private function of it (`cmake/sycl/Dpcpp.cmake`).
 - 2026-12-25 — tests: Ran the tests of errors that only SYCL's asynchronous handler sees on SushiSYCL too; they ran on DPC++ alone (`tests/surface/api/`, `tests/foundation/sycl/`).
 - 2026-12-25 — execution: Told file spaces from the host's and the devices' by their id, in place of a cast to the class (`runtime_memory_spaces.cpp`).
 - 2026-12-25 — topology: Gave the thread binding and the host memory probe one file for Windows and one for POSIX, in place of a branch in each (`modules/platform/`).

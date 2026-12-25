@@ -10,11 +10,13 @@ See cli/README.md.
 import re
 import shutil
 import subprocess
+import sys
 
 from pathlib import Path
 
 import pytest
 
+from sushicore.cmake_modules import K_CMAKE_MODULES
 from sushiruntime.config import TOOLCHAINS
 
 pytestmark = pytest.mark.medium
@@ -23,6 +25,9 @@ K_CMAKE = Path(__file__).resolve().parents[2] / "cmake"
 
 K_COMPILERS = {"intel-llvm": "clang++", "adaptivecpp": "acpp", "oneapi": "icpx",
                "sushisycl": "clang++"}
+
+#: The library of the SYCL runtime a host program links, as each system names it.
+K_HOST_LIBRARY = "sycl.lib" if sys.platform == "win32" else "libsycl.so"
 
 #: The packages find_package() finds. Each command keeps what it was called with.
 K_RECORD = ("function(add_sycl_to_target)\n"
@@ -37,17 +42,10 @@ K_PACKAGES = {
                   "add_executable(SushiSYCL::Compiler IMPORTED)\n"),
 }
 
-#: The functions of SushiCore's modules the policy calls, answering without a compiler.
-K_SUSHICORE = """
-function(_sushi_sycl_device_link_jobs out)
-    set(${out} 4 PARENT_SCOPE)
-endfunction()
-function(sushi_sycl_source_options out)
-    set(${out} ${ARGN} PARENT_SCOPE)
-endfunction()
-function(sushi_sycl_host_runtime_lib out)
-    set(${out} host_sycl PARENT_SCOPE)
-endfunction()
+#: SushiCore's own SYCL module, with stated link jobs in place of ones read off the machine.
+K_SUSHICORE = f"""
+set(SUSHI_SYCL_DEVICE_LINK_JOBS 4)
+include("{K_CMAKE_MODULES.as_posix()}/SushiSyclTarget.cmake")
 """
 
 K_REPORT = """
@@ -128,7 +126,7 @@ class Tree:
     """A project of a few targets configured with one toolchain, and what it reported."""
 
     def __init__(self, folder: Path) -> None:
-        """Binds the project to *folder* and gives it the packages and a compiler's headers."""
+        """Binds the project to *folder*, with the packages and a compiler's headers and library."""
         self._folder = folder
         for name, text in K_PACKAGES.items():
             package = folder / "prefix" / "lib" / "cmake" / name
@@ -139,6 +137,9 @@ class Tree:
         headers.mkdir(parents=True)
         (headers / "sycl.hpp").write_text("", encoding="utf-8")
         self._headers = headers
+        self.host_library = self.compiler_root / "lib" / K_HOST_LIBRARY
+        self.host_library.parent.mkdir()
+        self.host_library.write_text("", encoding="utf-8")
         for source in ("main.cpp", "kernel.cpp"):
             (folder / source).write_text("", encoding="utf-8")
 
@@ -207,6 +208,8 @@ K_BOTH_GPUS = {"SR_GPU_BACKEND": "cuda;rocm", "SR_CUDA_ARCH": "61;86", "SR_AMD_A
                "SR_NVCC": "/no/cuda/bin/nvcc"}
 K_TRIPLES = "-fsycl-targets=spir64,nvidia_gpu_sm_61,nvidia_gpu_sm_86,amd_gpu_gfx1036"
 K_LINK = f"{K_TRIPLES};-O3;-fsycl-max-parallel-link-jobs=4"
+#: The device link of an AMD GPU refuses the linker CMake names on Windows.
+K_LINK += ";-fuse-ld=lld" if sys.platform == "win32" else ""
 
 
 def test_the_build_declares_the_toolchains_of_the_command():
@@ -237,7 +240,7 @@ def test_intel_llvm_gives_the_device_pass_to_the_kernel_unit_alone(tree):
     values = tree.report(K_TREE, "intel-llvm", **K_BOTH_GPUS)
 
     assert values["per_source"] == "ON"
-    assert values["kernel.options"] == f"-fsycl;{K_TRIPLES};SHELL:-Xarch_device -O3"
+    assert values["kernel.options"] == f"-fsycl;{K_TRIPLES};-Xarch_device;-O3"
     assert values["device.COMPILE_OPTIONS"] == ""
     assert values["device.LINK_OPTIONS"] == f"-fsycl;{K_LINK}"
     assert values["shared.LINK_OPTIONS"] == f"-fsycl;{K_LINK}"
@@ -248,7 +251,7 @@ def test_intel_llvm_links_a_host_program_with_the_runtime_and_no_device_code(tre
     values = tree.report(K_TREE, "intel-llvm", **K_BOTH_GPUS)
 
     assert values["host.LINK_OPTIONS"] == ""
-    assert values["host.LINK_LIBRARIES"] == "host_sycl"
+    assert values["host.LINK_LIBRARIES"] == tree.host_library.as_posix()
 
 
 def test_intel_llvm_without_its_headers_gives_every_unit_the_device_pass(tree):
