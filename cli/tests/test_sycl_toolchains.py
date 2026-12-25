@@ -279,6 +279,22 @@ def test_adaptivecpp_lists_the_architectures_of_a_vendor_in_one_target(tree):
     assert values["device.COMPILE_OPTIONS"] + values["device.LINK_OPTIONS"] == ""
 
 
+def test_adaptivecpp_follows_the_gpus_of_the_next_configure(tree):
+    """The first answer stayed in the cache and outlived the architectures it came from."""
+    tree.report(K_TREE, "adaptivecpp", **K_BOTH_GPUS)
+    values = tree.report(K_TREE, "adaptivecpp", **{**K_BOTH_GPUS, "SR_GPU_BACKEND": "cpu"})
+
+    assert values["acpp"] == "generic"
+
+
+def test_adaptivecpp_keeps_the_targets_a_caller_states(tree):
+    """A preset's targets win over the detected GPUs, on the second configure too."""
+    stated = {**K_BOTH_GPUS, "ACPP_TARGETS": "omp"}
+    tree.report(K_TREE, "adaptivecpp", **stated)
+
+    assert tree.report(K_TREE, "adaptivecpp", **K_BOTH_GPUS)["acpp"] == "omp"
+
+
 def test_adaptivecpp_says_that_it_leaves_an_intel_device_unused(tree):
     """The build would look like an ahead-of-time one otherwise."""
     result = tree.configure(K_TREE, "adaptivecpp", SR_GPU_BACKEND="intel",

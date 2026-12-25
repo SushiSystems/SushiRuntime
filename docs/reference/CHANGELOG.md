@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 2026-12-25 — cmake: Fixed `ACPP_TARGETS` keeping the GPUs of the first configure; a value the caller states still wins (`cmake/sycl/AdaptiveCpp.cmake`).
 - 2026-12-25 — sycl: Gave the backend names and the host USM answer of a SYCL toolchain one header each, in place of copies in five modules and four tests (`modules/foundation/sycl/`).
 - 2026-12-25 — cmake: Gave each SYCL toolchain a file that answers what the build and the installed package ask, in place of comparisons of its name in nine files (`cmake/sycl/`).
 - 2026-12-25 — toolchains: Added SushiSYCL as the fourth SYCL toolchain, `sr toolchain sushisycl` (`sushi_sycl.py`, `cmake/sycl/SushiSycl.cmake`).

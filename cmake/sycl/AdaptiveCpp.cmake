@@ -56,15 +56,18 @@ macro(sushiruntime_sycl_toolchain_configure)
     message(STATUS "SYCL toolchain: AdaptiveCpp (${CMAKE_CXX_COMPILER})")
 endmacro()
 
-# acpp reads its devices from ACPP_TARGETS. One the caller or a preset stated is kept.
+# acpp reads its devices from ACPP_TARGETS. One the caller or a preset stated is kept; one an earlier
+# configure resolved, which SR_ACPP_RESOLVED_TARGETS remembers, follows the GPUs of this one.
 macro(sushiruntime_sycl_toolchain_publish_devices)
     if(SR_INTEL_GPU_DEVICE)
         message(WARNING
             "AdaptiveCpp compiles for an Intel GPU at run time and leaves "
             "SR_INTEL_GPU_DEVICE=${SR_INTEL_GPU_DEVICE} unused.")
     endif()
-    if(NOT DEFINED ACPP_TARGETS OR ACPP_TARGETS STREQUAL "")
+    if("${ACPP_TARGETS}" STREQUAL "" OR "${ACPP_TARGETS}" STREQUAL "${SR_ACPP_RESOLVED_TARGETS}")
         set(ACPP_TARGETS "${SR_GPU_ACPP_TARGETS}" CACHE STRING "AdaptiveCpp targets" FORCE)
+        set(SR_ACPP_RESOLVED_TARGETS "${ACPP_TARGETS}" CACHE INTERNAL
+            "The ACPP_TARGETS the last configure resolved")
     endif()
     set(SR_SYCL_DEVICES "${ACPP_TARGETS}")
     message(STATUS "GPU backend: AdaptiveCpp (ACPP_TARGETS=${ACPP_TARGETS})")
