@@ -88,7 +88,8 @@ def test(label: Label | None, distributed: bool = False, filter: str | None = No
         profile=PROFILE, project_root=lambda: root, console=lambda: console,
         build_tree=lambda: tree, run=ws.runner.run, run_ctest=run_ctest,
         run_program=ProgramRunner(tree, ws.runner.run, env) if named is None else None,
-        rebuilt=lambda directory: ws.driver.tree_is_current(cfg, directory, env))
+        rebuilt=lambda directory: ws.driver.tree_is_current(cfg, directory, env),
+        configured_jobs=lambda: cfg.build_jobs)
     # A sanitizer slows every test several times over, so its tree is not judged by the time limits.
     return run_tests(tests, selection, name_filter=filter, repeat=repeat, jobs=jobs,
                      every_size=every_size or label is Label.large,

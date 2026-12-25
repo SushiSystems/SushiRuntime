@@ -14,6 +14,7 @@ from pathlib import Path
 
 from sushicore import build_admission, build_report
 from sushicore.errors import SushiCoreError
+from sushicore.job_resolution import resolve_jobs
 from sushicore.ninja_log import NinjaLogMark, mark_ninja_log
 from sushicore.provision.sushi_packages import PackageSet, configure_arguments
 from sushicore.toolchain_tree import refuse_another_toolchain
@@ -39,7 +40,7 @@ def build(build_type: BuildType, distributed: bool = False, force: bool = False,
     """Configure and build the project.
 
     Args:
-        jobs: Parallel compile jobs; the hardware threads when None.
+        jobs: Parallel compile jobs; the build_jobs key when None, else the hardware threads.
         lean: Builds no tests, examples or benchmarks; what a library package is built as.
         build_dir: The tree to build in, below the project root; the tree of the type when None.
         report: Prints what each kind of build edge cost and writes `build_report.json`.
@@ -79,7 +80,7 @@ def build(build_type: BuildType, distributed: bool = False, force: bool = False,
         return 1
 
     return (_configure(ws, request, packages, env)
-            or _compile(ws, request, env, jobs or build_admission.hardware_threads(), report))
+            or _compile(ws, request, env, _jobs(ws, jobs), report))
 
 
 def _refuse_tree(ws: Surroundings, tree: Path, build_type: BuildType, distributed: bool,
@@ -172,6 +173,11 @@ def _configure(ws: Surroundings, request: ConfigureRequest, packages: PackageSet
     (tree / K_STAMP_NAME).write_text(stamp)
     library_packages.record_run_dirs(tree, packages.run_dirs(cfg.platform))
     return 0
+
+
+def _jobs(ws: Surroundings, explicit: int | None) -> int:
+    """Return the compile jobs: *explicit*, else the build_jobs key, else the hardware threads."""
+    return resolve_jobs(explicit, ws.cfg.build_jobs, build_admission.hardware_threads)
 
 
 def _compile(ws: Surroundings, request: ConfigureRequest, env: dict[str, str], jobs: int,

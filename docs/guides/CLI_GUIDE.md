@@ -140,7 +140,8 @@ different AMD GPUs states which one. `sr build --type asan` leaves it out, and
 on `PATH`.
 
 `--jobs N` (`-j N`) passes `--parallel N` to the compile step. Without it the job count is
-`CMAKE_BUILD_PARALLEL_LEVEL` when that is set, else the hardware threads. Every compile and link runs
+the `build_jobs` key of `[tool]` in the config, else `CMAKE_BUILD_PARALLEL_LEVEL` when that is set, else
+the hardware threads. Every compile and link runs
 behind a memory gate, which admits it when its measured peak fits in the free memory or when nothing
 else runs. Creating `build/build_gate/stop` makes the gate refuse every edge until the file is
 deleted.
@@ -211,7 +212,8 @@ with `--filter` runs the cases of each shard that many times.
 
 `--jobs` (`-j`) sets how many tests run at once: ctest gets it as `--parallel`, and a run with
 `--filter` starts that many shards at once, the shards that need an accelerator one after another.
-Left out, it is the hardware threads less four, lowered to fit the free memory.
+Left out, it is the `build_jobs` key, else the hardware threads less four, lowered to fit the free
+memory.
 
 For a GoogleTest option CTest does not expose, run the program with `sr run` and pass the
 option after `--`.

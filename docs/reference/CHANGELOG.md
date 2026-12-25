@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 2026-12-25 — cli: Fixed `sr build` and `sr test` ignoring the `build_jobs` config key, and raised sushicore to 0.29.0 (`cli/sushiruntime/services/`).
 - 2026-12-25 — distributed: Fixed a master that stopped without a word to its workers; it says GOODBYE, and a worker with `--no-reconnect` ends as `WorkerEnd::MasterLeft` with exit code 0, not 5 (`PeerDeparture::dismiss_all()`).
 
 ## v0.11.0 — 2026-12-25

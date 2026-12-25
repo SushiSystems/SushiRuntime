@@ -140,8 +140,8 @@ def build(
         help="Skip compiling the test suite (SR_BUILD_TESTS=OFF). Tests are built by default."),
     jobs: Optional[int] = typer.Option(
         None, "--jobs", "-j", min=1,
-        help="Parallel compile jobs. When omitted the hardware threads are used, and "
-             "CMAKE_BUILD_PARALLEL_LEVEL is honoured."),
+        help="Parallel compile jobs. When omitted, the build_jobs config key, else the hardware "
+             "threads (CMAKE_BUILD_PARALLEL_LEVEL when it is set)."),
     build_dir: Optional[str] = typer.Option(
         None, "--build-dir", metavar="PATH",
         help="Build in this tree, below the checkout, instead of the tree of the build type."),
@@ -189,8 +189,8 @@ def test(
              "(ctest --repeat until-fail). Handy for hunting flaky tests."),
     jobs: Optional[int] = typer.Option(
         None, "--jobs", "-j", min=1,
-        help="Tests run at once. When omitted, the hardware threads less four, lowered to fit the "
-             "free memory."),
+        help="Tests run at once. When omitted, the build_jobs config key, else the hardware "
+             "threads less four, lowered to fit the free memory."),
     build_dir: Optional[str] = typer.Option(
         None, "--build-dir", metavar="PATH",
         help="Run the tests of this tree, below the checkout, instead of the tree of the build "

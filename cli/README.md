@@ -205,7 +205,8 @@ Changed flags, options, packages and devices are configured in place.
 
 Every configure passes the compile and link launchers of the memory gate
 (`sushicore.build_admission.launcher_defines`), through ccache when `ccache_exe` or `PATH` has it.
-The compile gets `--parallel` with the hardware threads unless `--jobs` is given, and a stop
+The compile gets `--parallel` with the count of `--jobs`, else of the `build_jobs` key, else the
+hardware threads, and a stop
 file in `build/build_gate/` makes the build refuse to start. `sr build --report` prints the time
 and the peak memory of each kind of build edge, and writes `build_report.json` into the tree.
 

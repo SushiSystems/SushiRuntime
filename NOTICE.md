@@ -22,7 +22,7 @@ code. Every component below is fetched or installed at build time.
 | Taskflow | The graph runtime comparison's contenders only, header-only, not installed; `applications/benchmarks/graph_runtimes/contenders/` | https://github.com/taskflow/taskflow | Commit `4d760c4` (4.1.0) | MIT, Copyright 2018-2026 Dr. Tsung-Wei Huang; read from the checkout's `LICENSE` |
 | typer | `sr` command line; `cli/pyproject.toml` | https://pypi.org/project/typer/ | `>=0.12`; 0.26.7 was read | MIT; read from the installed package metadata |
 | rich | `sr` command line; `cli/pyproject.toml` | https://pypi.org/project/rich/ | `>=13.0`; 15.0.0 was read | MIT; read from the installed package metadata |
-| sushicore | `sr` command line; `cli/pyproject.toml` | https://github.com/SushiSystems/SushiCore | `>=0.28.1` | Apache-2.0; read from the installed package metadata |
+| sushicore | `sr` command line; `cli/pyproject.toml` | https://github.com/SushiSystems/SushiCore | `>=0.29.0` | Apache-2.0; read from the installed package metadata |
 
 The Python packages those three pull in were not read.
 

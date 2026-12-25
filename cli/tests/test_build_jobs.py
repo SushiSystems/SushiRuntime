@@ -11,10 +11,13 @@ from sushicore import build_admission
 from typer.testing import CliRunner
 
 from sushiruntime.cli import app
-from sushiruntime.services import build
+from sushiruntime.config import Config
+from sushiruntime.services import build, testing
 from sushiruntime.services.build_trees import BuildType
 
 pytestmark = pytest.mark.medium
+
+K_FIVE_JOBS = Config(platform="linux", generator="Ninja", cxx="clang++", build_jobs=5)
 
 
 def _parallel(argv: list[str]) -> str | None:
@@ -39,6 +42,21 @@ def test_build_uses_the_hardware_threads_when_no_jobs_are_given(rig):
     surroundings = rig()
     assert build.build(BuildType.release, surroundings=surroundings.surroundings) == 0
     assert _parallel(_compile_argv(surroundings)) == str(build_admission.hardware_threads())
+
+
+def test_build_takes_the_build_jobs_key_when_no_jobs_are_given(rig):
+    """The key the --jobs help names is the count of a compile given none."""
+    surroundings = rig(cfg=K_FIVE_JOBS)
+    assert build.build(BuildType.release, surroundings=surroundings.surroundings) == 0
+    assert _parallel(_compile_argv(surroundings)) == "5"
+
+
+def test_the_build_jobs_key_is_the_most_a_test_run_takes(rig):
+    """The key bounds a run given no --jobs; free memory may lower it further."""
+    built = rig(cfg=K_FIVE_JOBS)
+    (built.root / "build" / "default-debug").mkdir(parents=True)
+    assert testing.test(label=None, surroundings=built.surroundings) == 0
+    assert any("default 5" in text for text in built.console.texts("info"))
 
 
 @pytest.mark.parametrize("arguments, expected", [
