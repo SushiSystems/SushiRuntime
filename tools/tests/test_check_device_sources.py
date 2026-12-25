@@ -57,6 +57,8 @@ class DeviceSourcesTest(unittest.TestCase):
             self.root / "tests/support/api_runtime.hpp": K_API_INCLUDE,
             self.root / "tests/surface/api/test_supported.cpp":
                 '#include "support/api_runtime.hpp"\nvoid s(Graph& g) { g.add_untracked([](sycl::handler&) {}); }',
+            self.root / "tests/surface/api/test_batch.cpp":
+                K_API_INCLUDE + "\nvoid b(Graph& g) { RunBatch().add(g)\n    .add(g, 2).run_async(); }",
         }
 
     def _declare(self, sources: list[str], device: list[str]) -> UnitTree:
@@ -69,7 +71,8 @@ class DeviceSourcesTest(unittest.TestCase):
         return [issue.message for issue in rule(tree)]
 
 
-K_ALL = ["test_recorded.cpp", "test_launched.cpp", "test_hooks.cpp", "test_plain.cpp", "test_supported.cpp"]
+K_ALL = ["test_recorded.cpp", "test_launched.cpp", "test_hooks.cpp", "test_plain.cpp", "test_supported.cpp",
+         "test_batch.cpp"]
 K_DEVICE = ["test_recorded.cpp", "test_launched.cpp", "test_supported.cpp"]
 
 
@@ -104,12 +107,33 @@ class RuleDeviceSourceUnneededTest(DeviceSourcesTest):
     """Covers the rule that a listed unit instantiates a kernel."""
 
     def test_reports_each_listed_unit_that_instantiates_no_kernel(self) -> None:
-        """Names the listed unit that only adds to a container and the listed unit that reaches no API."""
-        tree = self._declare(K_ALL, [*K_DEVICE, "test_hooks.cpp", "test_plain.cpp"])
+        """Names the listed unit that only adds to a container, the one that reaches no API and the one that
+        adds whole graphs to a batch."""
+        tree = self._declare(K_ALL, [*K_DEVICE, "test_hooks.cpp", "test_plain.cpp", "test_batch.cpp"])
         self.assertEqual(self._messages(rule_device_source_unneeded, tree), [
             "test_hooks.cpp is in DEVICE_SOURCES and instantiates no kernel; list it in SOURCES only",
             "test_plain.cpp is in DEVICE_SOURCES and instantiates no kernel; list it in SOURCES only",
+            "test_batch.cpp is in DEVICE_SOURCES and instantiates no kernel; list it in SOURCES only",
         ])
+
+
+class IncludeFolderTest(DeviceSourcesTest):
+    """Covers a target whose build file gives it an include folder of its own."""
+
+    K_BUILD_FILE = """set(program "${PROJECT_SOURCE_DIR}/applications/program")
+set(device_sources test_foreign.cpp)
+sushiruntime_add_test_program(NAME tests SOURCES ${device_sources} DEVICE_SOURCES ${device_sources})
+target_include_directories(tests PRIVATE "${program}")
+"""
+
+    def test_finds_the_kernel_of_a_header_in_that_folder(self) -> None:
+        """Reports nothing for a listed unit whose quoted header lies in the folder of the program it tests."""
+        self.texts[self.root / "tests/surface/api/CMakeLists.txt"] = self.K_BUILD_FILE
+        self.texts[self.root / "tests/surface/api/test_foreign.cpp"] = '#include "step_kernel.hpp"'
+        self.texts[self.root / "applications/program/step_kernel.hpp"] = (
+            "inline void s(sycl::queue& q) { q.parallel_for(8, [](sycl::id<1>) {}); }")
+        tree = UnitTree(self.root, TextFiles(self.texts))
+        self.assertEqual(self._messages(rule_device_source_unneeded, tree), [])
 
 
 if __name__ == "__main__":

@@ -12,16 +12,16 @@ include(harness/harness_sources.cmake)
 
 set(device_sources
     sushiruntime/chain_recording.cpp
-    sushiruntime/chain_runner.cpp
     sushiruntime/fan_out_runner.cpp
     sushiruntime/pipeline_runner.cpp
-    sushiruntime/rebuild_runner.cpp
-    sushiruntime/record_runner.cpp
     sushiruntime/wavefront_runner.cpp)
 
 set(sycl_host_sources
+    sushiruntime/chain_runner.cpp
     sushiruntime/graph_session.cpp
     sushiruntime/main.cpp
+    sushiruntime/rebuild_runner.cpp
+    sushiruntime/record_runner.cpp
     sushiruntime/sushiruntime_catalog.cpp)
 
 add_executable(sr_graph_runtimes ${GRAPH_RUNTIMES_HARNESS_SOURCES} ${sycl_host_sources}

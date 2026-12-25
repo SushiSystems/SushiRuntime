@@ -10,11 +10,8 @@ set(comparison_root "${PROJECT_SOURCE_DIR}/applications/benchmarks/graph_runtime
 include("${comparison_root}/harness/harness_sources.cmake")
 set(comparison_device_sources
     "${comparison_root}/sushiruntime/chain_recording.cpp"
-    "${comparison_root}/sushiruntime/chain_runner.cpp"
     "${comparison_root}/sushiruntime/fan_out_runner.cpp"
     "${comparison_root}/sushiruntime/pipeline_runner.cpp"
-    "${comparison_root}/sushiruntime/rebuild_runner.cpp"
-    "${comparison_root}/sushiruntime/record_runner.cpp"
     "${comparison_root}/sushiruntime/wavefront_runner.cpp")
 sushiruntime_add_test_program(NAME sr_graph_runtimes_tests MODULE graph_runtimes
     SOURCES
@@ -42,7 +39,10 @@ sushiruntime_add_test_program(NAME sr_graph_runtimes_tests MODULE graph_runtimes
         "${CMAKE_CURRENT_SOURCE_DIR}/contenders/common/test_contender_catalog.cpp"
         ${GRAPH_RUNTIMES_HARNESS_SOURCES}
         "${comparison_root}/contenders/common/contender_catalog.cpp"
+        "${comparison_root}/sushiruntime/chain_runner.cpp"
         "${comparison_root}/sushiruntime/graph_session.cpp"
+        "${comparison_root}/sushiruntime/rebuild_runner.cpp"
+        "${comparison_root}/sushiruntime/record_runner.cpp"
         "${comparison_root}/sushiruntime/sushiruntime_catalog.cpp"
         ${comparison_device_sources}
     DEVICE_SOURCES ${comparison_device_sources})

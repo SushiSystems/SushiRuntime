@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 2026-12-25 — tools: Taught the device-source check the lists kept in CMake variables, and took the device pass from the four units it found without a kernel (`tools/layering/`).
 - 2026-12-25 — cli: Moved the sanitizer flags, the substitutes for icpx and the sourced script into the toolchain classes; an ASan build with none of these compilers names icpx (`cli/sushiruntime/toolchains/`).
 - 2026-12-25 — cmake: Fixed `ACPP_TARGETS` keeping the GPUs of the first configure; a value the caller states still wins (`cmake/sycl/AdaptiveCpp.cmake`).
 - 2026-12-25 — sycl: Gave the backend names and the host USM answer of a SYCL toolchain one header each, in place of copies in five modules and four tests (`modules/foundation/sycl/`).

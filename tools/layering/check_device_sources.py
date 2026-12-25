@@ -15,7 +15,7 @@ from __future__ import annotations
 import os
 import re
 import sys
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from functools import cached_property
 from pathlib import Path
@@ -23,18 +23,9 @@ from typing import Protocol
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from layering.declared_sources import Declaration, parse_declarations  # noqa: E402
 from sushicore.tools.checking.checker import Checker, Issue, run  # noqa: E402
-from sushicore.tools.repo_settings import K_MODULE_FUNCTION  # noqa: E402
 
-# Declaring functions, each with the folder its source paths are relative to, below its build file.
-K_DECLARING_CALLS = {
-    K_MODULE_FUNCTION: "source",
-    "sushiruntime_add_module_tests": "",
-    "sushiruntime_add_test_program": "",
-    "sushiruntime_add_example": "",
-}
-K_SOURCE_LISTS = ("SOURCES", "BENCHMARK_SOURCES")
-K_DEVICE_LIST = "DEVICE_SOURCES"
 K_BUILD_FOLDERS = ("modules", "tests", "applications")
 # A consumer project built by the packaging test with its own -fsycl; no list of this tree names it.
 K_SKIPPED_FOLDERS = ("tests/package",)
@@ -45,8 +36,6 @@ K_RECORDING_FOLDERS = ("tests", "applications")
 K_INCLUDE_ROOTS_GLOB = "modules/*/*/include"
 K_INCLUDE_ROOT_DEPTH = 4
 K_BUILD_FILE_NAME = "CMakeLists.txt"
-K_SOURCE_DIR_PREFIX = "${CMAKE_CURRENT_SOURCE_DIR}/"
-K_PROJECT_PREFIX = "SushiRuntime/"
 K_API_INCLUDE = re.compile(r"^SushiRuntime/(?:api/|sushiruntime\.hpp$)")
 K_TEMPLATE_ARGUMENTS = r"\s*(?:<[^;(){}]*>)?\s*\("
 # A launch the unit writes itself.
@@ -60,12 +49,11 @@ K_KERNEL_RECORD = re.compile(
     r"|untracked_range_node|state_launch_node|dynamic_state_node|coupled_launch_node"
     r"|late_count_resolver_node|submit_launch|submit_late_window|submit_live_range)" + K_TEMPLATE_ARGUMENTS
 )
+# A batch adds whole graphs to a run, so the add of its chain instantiates nothing.
+K_BATCH_CHAIN = re.compile(r"\bRunBatch\s*\(\s*\)[^;]*")
 K_INCLUDE = re.compile(r'^\s*#\s*include\s*(?:<([^>]+)>|"([^"]+)")')
 K_BLOCK_COMMENT = re.compile(r"/\*.*?\*/", re.DOTALL)
 K_LINE_COMMENT = re.compile(r"//[^\n]*")
-K_CMAKE_COMMENT = re.compile(r"#[^\n]*")
-K_CMAKE_KEYWORD = re.compile(r"[A-Z][A-Z_]*")
-K_CMAKE_TOKEN = re.compile(r"[^\s()]+")
 
 
 @dataclass(frozen=True, slots=True)
@@ -76,23 +64,6 @@ class Reach:
     via: str
 
 
-@dataclass(frozen=True, slots=True)
-class Entry:
-    """Holds one source a declaring call names, with its line in the build file."""
-
-    path: Path
-    build_file: Path
-    line: int
-
-
-@dataclass(frozen=True, slots=True)
-class Declaration:
-    """Holds the sources and the device sources of one declaring call."""
-
-    sources: tuple[Entry, ...]
-    device_sources: tuple[Entry, ...]
-
-
 def _blank(text: str, pattern: re.Pattern[str]) -> str:
     """Returns text with each match of a comment pattern replaced by blanks, keeping its newlines."""
     return pattern.sub(lambda match: re.sub(r"[^\n]", " ", match.group(0)), text)
@@ -101,50 +72,6 @@ def _blank(text: str, pattern: re.Pattern[str]) -> str:
 def _lexical(path: Path) -> Path:
     """Returns the path with its . and .. parts folded, without asking the disk."""
     return Path(os.path.normpath(path))
-
-
-def _source_path(word: str, base: Path) -> Path | None:
-    """Returns the source a list token names below base, None for a variable or a non-source token."""
-    word = word.strip('"')
-    if word.startswith(K_SOURCE_DIR_PREFIX):
-        word = word[len(K_SOURCE_DIR_PREFIX):]
-    if "$" in word or not word.endswith(".cpp"):
-        return None
-    return base / word
-
-
-def parse_declarations_text(
-    build_file: Path, text: str, canonical: Callable[[Path], Path]
-) -> list[Declaration]:
-    """Returns every declaring call of a build file's text, with the sources and device sources it lists.
-
-    The canonical function gives each listed source the form the unit tree compares it by.
-    """
-    code = _blank(text, K_CMAKE_COMMENT)
-    declarations: list[Declaration] = []
-    for function, folder in K_DECLARING_CALLS.items():
-        base = build_file.parent / folder if folder else build_file.parent
-        for call in re.finditer(rf"\b{re.escape(function)}\s*\(([^)]*)\)", code):
-            lists: dict[str, list[Entry]] = {name: [] for name in (*K_SOURCE_LISTS, K_DEVICE_LIST)}
-            keyword = ""
-            for token in K_CMAKE_TOKEN.finditer(call.group(1)):
-                word = token.group(0)
-                if K_CMAKE_KEYWORD.fullmatch(word):
-                    keyword = word
-                    continue
-                path = _source_path(word, base) if keyword in lists else None
-                if path is not None:
-                    line = code.count("\n", 0, call.start(1) + token.start()) + 1
-                    lists[keyword].append(Entry(canonical(path), build_file, line))
-            sources = tuple(entry for name in K_SOURCE_LISTS for entry in lists[name])
-            declarations.append(Declaration(sources, tuple(lists[K_DEVICE_LIST])))
-    return declarations
-
-
-def parse_declarations(build_file: Path) -> list[Declaration]:
-    """Returns every declaring call of a build file read from disk, with the sources it lists."""
-    text = build_file.read_text(encoding="utf-8")
-    return parse_declarations_text(build_file, text, DiskFiles().canonical)
 
 
 class TreeFiles(Protocol):
@@ -248,7 +175,7 @@ class UnitTree:
                 continue
             text = self._text(build_file)
             if text is not None:
-                found += parse_declarations_text(build_file, text, self._files.canonical)
+                found += parse_declarations(build_file, self.root, text, self._files.canonical)
         return found
 
     @cached_property
@@ -261,10 +188,11 @@ class UnitTree:
         return self._text(path) is not None
 
     def lines_of(self, path: Path) -> list[str]:
-        """Returns the lines of a C++ file with its comments blanked, empty when it is unreadable."""
+        """Returns the lines of a C++ file, its comments and batch chains blanked; empty when unreadable."""
         if path not in self._lines:
             text = self._text(path) or ""
-            self._lines[path] = _blank(_blank(text, K_BLOCK_COMMENT), K_LINE_COMMENT).splitlines()
+            code = _blank(_blank(text, K_BLOCK_COMMENT), K_LINE_COMMENT)
+            self._lines[path] = _blank(code, K_BATCH_CHAIN).splitlines()
         return self._lines[path]
 
     def _text(self, path: Path) -> str | None:
@@ -273,11 +201,14 @@ class UnitTree:
             self._texts[path] = self._files.text(path)
         return self._texts[path]
 
-    def _quoted(self, target: str, includer: Path, unit: Path) -> Path | None:
-        """Returns the file a quoted include names beside the includer, the unit, the examples or the test tree."""
+    def _quoted(self, target: str, includer: Path, unit: Path,
+                folders: Sequence[Path] = ()) -> Path | None:
+        """Returns the file a quoted include names beside the includer or the unit, in the folders its target
+        includes, in the examples or in the test tree."""
         candidates = (
             includer.parent / target,
             unit.parent / target,
+            *(folder / target for folder in folders),
             self.root / K_EXAMPLES / target,
             self.root / K_TEST_INCLUDE_ROOT / target,
         )
@@ -312,13 +243,17 @@ class UnitTree:
         self._api[path] = found
         return found
 
-    def reach(self, unit: Path) -> Reach | None:
-        """Returns where a unit first instantiates a kernel, in itself or in a quoted header."""
+    def reach(self, unit: Path, folders: Sequence[Path] = ()) -> Reach | None:
+        """Returns where a unit first instantiates a kernel, in itself or in a quoted header.
+
+        The folders are those its target includes.
+        """
         root = self._files.canonical(self.root)
         recording = any(unit.is_relative_to(root / folder) for folder in K_RECORDING_FOLDERS)
-        return self._walk(unit, unit, recording and self.reaches_api(unit), {unit})
+        return self._walk(unit, unit, folders, recording and self.reaches_api(unit), {unit})
 
-    def _walk(self, path: Path, unit: Path, api: bool, seen: set[Path]) -> Reach | None:
+    def _walk(self, path: Path, unit: Path, folders: Sequence[Path], api: bool,
+              seen: set[Path]) -> Reach | None:
         """Searches one file and the quoted headers below it; `seen` keeps a cycle from looping."""
         for number, line in enumerate(self.lines_of(path), start=1):
             if K_KERNEL_LAUNCH.search(line):
@@ -328,11 +263,11 @@ class UnitTree:
             match = K_INCLUDE.match(line)
             if match is None or match.group(2) is None:
                 continue
-            header = self._quoted(match.group(2), path, unit)
+            header = self._quoted(match.group(2), path, unit, folders)
             if header is None or header in seen:
                 continue
             seen.add(header)
-            inner = self._walk(header, unit, api, seen)
+            inner = self._walk(header, unit, folders, api, seen)
             if inner is not None:
                 return Reach(number, f"{match.group(2)} -> {inner.via}")
         return None
@@ -350,7 +285,7 @@ def rule_device_source_missing(tree: UnitTree) -> Iterator[Issue]:
         for entry in declaration.sources:
             if entry.path in listed or not tree.has_file(entry.path):
                 continue
-            reach = tree.reach(entry.path)
+            reach = tree.reach(entry.path, declaration.include_folders)
             if reach is not None:
                 yield Issue(entry.path, reach.line, f"{entry.path.name} instantiates {reach.via} and is "
                                                     f"not in DEVICE_SOURCES of {entry.build_file.parent.name}")
@@ -360,7 +295,7 @@ def rule_device_source_unneeded(tree: UnitTree) -> Iterator[Issue]:
     """Yields an issue for each DEVICE_SOURCES entry that instantiates no kernel."""
     for declaration in tree.declarations:
         for entry in declaration.device_sources:
-            if tree.has_file(entry.path) and tree.reach(entry.path) is None:
+            if tree.has_file(entry.path) and tree.reach(entry.path, declaration.include_folders) is None:
                 yield Issue(entry.build_file, entry.line, f"{entry.path.name} is in DEVICE_SOURCES and "
                                                           "instantiates no kernel; list it in SOURCES only")
 
