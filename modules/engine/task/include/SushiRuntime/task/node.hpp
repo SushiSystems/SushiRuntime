@@ -57,6 +57,7 @@
 #include <SushiRuntime/task/placed_split.hpp>
 #include <SushiRuntime/task/ready_sink.hpp>
 #include <SushiRuntime/task/region_link.hpp>
+#include <SushiRuntime/task/run_work_scope.hpp>
 #include <SushiRuntime/task/small_event_vector.hpp>
 #include <SushiRuntime/task/split_progress.hpp>
 #include <SushiRuntime/task/submit_form.hpp>
@@ -522,7 +523,12 @@ namespace SushiRuntime
             bool submits_device_work() const noexcept override  { return submits_device_work_; }
 
             /** @brief Runs the node's pure-CPU work directly on the worker thread. */
-            void execute_native() override                      { if(native_work) native_work(); }
+            void execute_native() override
+            {
+                const RunWorkScope running;
+                if (native_work)
+                    native_work();
+            }
 
             /**
              * @brief Runs the node on the calling thread, with no device: a native host node runs
@@ -572,6 +578,7 @@ namespace SushiRuntime
             {
                 if (!work)
                     return;
+                const RunWorkScope running;
                 if (!kernel_pointers_)
                 {
                     work(h);
@@ -591,6 +598,7 @@ namespace SushiRuntime
             {
                 if (!host_work)
                     return {};
+                const RunWorkScope running;
                 if (!kernel_pointers_)
                     return host_work(queue, dependencies);
                 const KernelPointerScope scope(bound_pointers());
@@ -608,6 +616,7 @@ namespace SushiRuntime
             {
                 if (!checked_host_work)
                     return execute_host(queue, dependencies);
+                const RunWorkScope running;
                 if (!kernel_pointers_)
                     return checked_host_work(queue, dependencies);
                 const KernelPointerScope scope(bound_pointers());

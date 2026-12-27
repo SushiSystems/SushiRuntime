@@ -46,6 +46,7 @@ type of the engine is compiled into the library, from `source/`.
 | `layer_choice.cpp` | `choose_run_layer()`: the graph's run placement policy, then the scheduler, chain and replay rules |
 | `layer_steps.cpp` | `run_layer_steps()`: the step loop of each layer, the scheduler's, the in-order one and the replay's launches |
 | `batch_steps.cpp` | `prepare_batch_step()`, which readies each step of a batch entry, and `clear_batch_counts()` |
+| `host_access_guard.cpp` | `report_access_during_run()`, which a debug build calls on every host access of a `Buffer` or a `State` |
 | `graph_id.cpp` | The process-wide counter `GraphId` draws from |
 | `dispatch_device.cpp` | `dispatch_device()`, which a raw command group calls to plan its launch for its device |
 | `dispatch_events.cpp` | `note_dispatch_event()`, which a task body calls for each event it submitted |

@@ -18,6 +18,7 @@ sushiruntime_add_module(
         emit_dynamic.cpp
         graph_id.cpp
         graph_partition.cpp
+        host_access_guard.cpp
         host_write_watch.cpp
         interop.cpp
         late_window.cpp

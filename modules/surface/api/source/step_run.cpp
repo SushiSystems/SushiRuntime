@@ -46,6 +46,7 @@
 #include <SushiRuntime/core/error_translation.hpp>
 #include <SushiRuntime/core/result.hpp>
 #include <SushiRuntime/execution/execution_engine.hpp>
+#include <SushiRuntime/execution/runs_in_flight.hpp>
 #include <SushiRuntime/execution/runtime_context.hpp>
 #include <SushiRuntime/execution/runtime_settings.hpp>
 #include <SushiRuntime/graph/compiled_graph.hpp>
@@ -71,6 +72,9 @@ namespace SushiRuntime
         {
             using Internal::Execution::ExecutionEngine;
             using Internal::Execution::ExecutionMetrics;
+            using Internal::Execution::K_LISTS_RUNS_IN_FLIGHT;
+            using Internal::Execution::PlanInFlight;
+            using Internal::Execution::RunsInFlight;
             using Internal::Execution::RuntimeContext;
             using Internal::Graph::CompiledGraph;
 
@@ -153,6 +157,81 @@ namespace SushiRuntime
 
                 }
             }
+
+            /** @brief Returns whether the StepMachinery at @p steps advances the State of @p view. */
+            bool advances_state(const void* steps, const void* view)
+            {
+                return static_cast<const StepMachinery*>(steps)->advances(view);
+            }
+
+            /**
+             * @brief Names the plan of a run for the check of the host accesses made during it.
+             * @param repeats Whether the run may take a second step of the plan.
+             */
+            PlanInFlight plan_in_flight(const StepTarget& target, bool repeats) noexcept
+            {
+                return PlanInFlight{engine_plan(target.plan),
+                                    Internal::Execution::StateAdvances{target.steps, &advances_state},
+                                    repeats};
+            }
+
+            /** @brief Lists a blocking run in flight while it lives, in a build that lists runs. */
+            class DrivenRun final
+            {
+                public:
+                    /** @brief Lists @p plan as a run the calling thread drives. */
+                    DrivenRun(RunsInFlight& runs, const PlanInFlight& plan) : runs_(runs)
+                    {
+                        if constexpr (K_LISTS_RUNS_IN_FLIGHT)
+                            runs_.add_driven(plan);
+                    }
+
+                    /** @brief Drops the run. */
+                    ~DrivenRun()
+                    {
+                        if constexpr (K_LISTS_RUNS_IN_FLIGHT)
+                            runs_.remove_driven();
+                    }
+
+                    DrivenRun(const DrivenRun&) = delete;
+                    DrivenRun& operator=(const DrivenRun&) = delete;
+
+                private:
+                    /** @brief The list the run is on. */
+                    RunsInFlight& runs_;
+            };
+
+            /** @brief Drops the submitted run from the list when the wait for it ends. */
+            class SubmittedRunEnd final
+            {
+                public:
+                    /** @brief Binds the list the run is on. */
+                    explicit SubmittedRunEnd(RunsInFlight& runs) noexcept : runs_(runs)
+                    {
+
+                    }
+
+                    /** @brief Drops the run, whatever the wait returned or threw. */
+                    ~SubmittedRunEnd()
+                    {
+                        if constexpr (K_LISTS_RUNS_IN_FLIGHT)
+                            runs_.remove_submitted();
+                    }
+
+                    SubmittedRunEnd(const SubmittedRunEnd&) = delete;
+                    SubmittedRunEnd& operator=(const SubmittedRunEnd&) = delete;
+
+                private:
+                    /** @brief The list the run is on. */
+                    RunsInFlight& runs_;
+            };
+
+            /** @brief Waits for the submitted run and drops it from the list. */
+            Result<void> complete_submitted(RuntimeContext& context)
+            {
+                const SubmittedRunEnd ended(context.runs_in_flight());
+                return context.execution_engine().complete();
+            }
         } // namespace
 
         Result<void> run_steps(const StepTarget& target, StepPredicate keep_going,
@@ -187,6 +266,8 @@ namespace SushiRuntime
             // A hook may write what a kernel reads, so each step ends before the next hook.
             const StepSync hooked_sync = target.hooks->empty() ? sync : StepSync::EveryStep;
             const ExecutionLayer layer = choose_run_layer(target, context, plan, expected_invocations);
+            const bool repeats = sync != StepSync::AtEnd || expected_invocations != 1;
+            const DrivenRun driven(context.runs_in_flight(), plan_in_flight(target, repeats));
             const std::uint64_t started_ns = engine.clock().now_ns();
             const Result<std::size_t> stepped =
                 run_layer_steps(layer, target, keep_going, context, engine, hooked_sync,
@@ -246,10 +327,17 @@ namespace SushiRuntime
             steps.before_step();
             target.rearm(target.owner);
 
+            if constexpr (K_LISTS_RUNS_IN_FLIGHT)
+                context.runs_in_flight().reserve(1);
+
             // The engine hands the observation over when the step's device work completes, not when it is waited for.
             state.layer = ExecutionLayer::Scheduler;
             state.submitted_ns = engine.clock().now_ns();
-            return engine.submit_observed(plan);
+            Result<void> submitted = engine.submit_observed(plan);
+            if constexpr (K_LISTS_RUNS_IN_FLIGHT)
+                if (submitted)
+                    context.runs_in_flight().add_submitted(plan_in_flight(target, false));
+            return submitted;
         }
 
         Result<void> finish_step(const StepTarget& target, const AsyncRunState& state,
@@ -337,9 +425,15 @@ namespace SushiRuntime
             const Internal::Observability::TransferCounters& transfers = context.transfers();
             state.device_to_host_before = transfers.device_to_host();
             state.host_to_device_before = transfers.host_to_device();
+            if constexpr (K_LISTS_RUNS_IN_FLIGHT)
+                context.runs_in_flight().reserve(batch.size());
             Result<void> submitted = engine.submit_sequence(sequence);
             if (!submitted)
                 clear_batch_counts(batch);
+            else if constexpr (K_LISTS_RUNS_IN_FLIGHT)
+                for (const BatchStep& entry : batch)
+                    context.runs_in_flight().add_submitted(
+                        plan_in_flight(entry.target, entry.steps > 1 || entry.follows_itself));
             return submitted;
         }
 
@@ -349,7 +443,7 @@ namespace SushiRuntime
             RuntimeContext& context = Internal::ContextAccess::context(*batch.front().target.context);
             SR_ZONE(context.profile_collector(), "run.finish_batch");
             ExecutionEngine& engine = context.execution_engine();
-            const Result<void> completed = engine.complete();
+            const Result<void> completed = complete_submitted(context);
             const std::uint64_t ended_ns = engine.clock().now_ns();
             clear_batch_counts(batch);
             if (!completed)
@@ -420,7 +514,7 @@ namespace SushiRuntime
 
         Result<void> complete_step(const ContextHandle& context)
         {
-            return Internal::ContextAccess::context(context).execution_engine().complete();
+            return complete_submitted(Internal::ContextAccess::context(context));
         }
 
         bool step_finished(const ContextHandle& context)

@@ -35,6 +35,7 @@
 #include <SushiRuntime/core/error.hpp>
 #include <SushiRuntime/core/error_translation.hpp>
 #include <SushiRuntime/core/result.hpp>
+#include <SushiRuntime/task/run_work_scope.hpp>
 
 namespace SushiRuntime
 {
@@ -54,6 +55,7 @@ namespace SushiRuntime
 
         Result<void> Node::run_on_host()
         {
+            const RunWorkScope running;
             // A host run has no device, so a body reads its operands at their homes.
             std::optional<KernelPointerScope> operands;
             if (kernel_pointers_)

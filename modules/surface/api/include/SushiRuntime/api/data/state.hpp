@@ -37,6 +37,7 @@
 #include <vector>
 
 #include <SushiRuntime/api/data/buffer.hpp>
+#include <SushiRuntime/api/data/host_access_guard.hpp>
 #include <SushiRuntime/api/detail/handle_access.hpp>
 #include <SushiRuntime/context/context_handle.hpp>
 #include <SushiRuntime/core/assert.hpp>
@@ -191,11 +192,13 @@ namespace SushiRuntime
              * @brief Returns element i of the current field for host code.
              * @pre i < size(), and the State is shared or host USM.
              */
-            T& operator[](std::size_t i) const
+            T& operator[](Detail::HostIndex i) const
             {
                 SR_ASSERT(current_.is_host_accessible(),
                           "State::operator[]: a device-resident state is not host-addressable; "
                           "use read_range() and write_range()");
+                SR_GUARD_HOST_ACCESS(current_.guard_host_access(
+                    "State::operator[]", ElementRange{i, 1}, i.site, view_.get()));
                 return current_.data()[i];
             }
 
@@ -204,9 +207,11 @@ namespace SushiRuntime
              *        check.
              * @pre The State is shared or host USM.
              */
-            [[nodiscard]] span<T> host() const
+            [[nodiscard]] span<T> host(SR_CALL_SITE_PARAMETER) const
             {
                 current_.require_host_accessible("State::host");
+                SR_GUARD_HOST_ACCESS(current_.guard_host_access(
+                    "State::host", ElementRange{0, size()}, site, view_.get()));
                 return span<T>(current_.data(), current_.size());
             }
 
@@ -218,8 +223,11 @@ namespace SushiRuntime
              * @pre range fits size().
              * @see modules/surface/api/include/SushiRuntime/api/data/README.md
              */
-            [[nodiscard]] Result<std::vector<T>> read_range(ElementRange range) const
+            [[nodiscard]] Result<std::vector<T>> read_range(
+                ElementRange range SR_LAST_CALL_SITE_PARAMETER) const
             {
+                SR_GUARD_HOST_ACCESS(
+                    current_.guard_host_access("State::read_range", range, site, view_.get()));
                 return current_.read_window("State::read_range", range);
             }
 
@@ -231,8 +239,11 @@ namespace SushiRuntime
              * @return Nothing, or a KernelFailed error when the device fails the copy.
              * @pre range fits size(), and source holds at least range.count elements.
              */
-            [[nodiscard]] Result<void> write_range(ElementRange range, span<const T> source) const
+            [[nodiscard]] Result<void> write_range(
+                ElementRange range, span<const T> source SR_LAST_CALL_SITE_PARAMETER) const
             {
+                SR_GUARD_HOST_ACCESS(
+                    current_.guard_host_access("State::write_range", range, site, view_.get()));
                 return current_.write_window("State::write_range", range, source);
             }
 

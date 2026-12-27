@@ -21,6 +21,14 @@ DispatchDeviceScope, which names the device the command group being built runs o
 | --- | --- |
 | `Medium_DispatchDeviceScope.NamesTheDeviceOfTheInnermostOpenScope` | The device is named only while a scope is open, and an inner scope restores the outer one. It makes a `sycl::device`, so it runs medium. |
 
+## test_run_work_scope.cpp
+
+RunWorkScope, which marks a thread while it executes work of a run.
+
+| Test | What it proves |
+| --- | --- |
+| `Small_RunWorkScope.MarksTheThreadUntilTheOutermostScopeEnds` | The mark holds from the first scope to the end of the outermost one where `SR_ENABLE_ASSERTIONS` is 1, and is never set elsewhere. |
+
 ## test_dispatch_events.cpp
 
 DispatchEventScope, which collects the events a task body hands over.

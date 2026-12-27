@@ -29,6 +29,27 @@ death tests of `test_buffer.cpp` keep the wiring: that each predicate, when it f
 | `HoldsTheIntegerItWasGiven` | `value()` returns the argument, a default one holds zero, and `==` and `!=` compare the integers. |
 | `ABareIntegerDoesNotConvertToIt` | `int` is not implicitly convertible to it; `std::size_t` constructs it explicitly. |
 
+## test_host_access_guard.cpp
+
+The report of a host access to memory a run in flight writes. The host runtime of the small tests
+runs no node before the test waits, so a started step is in flight for as long as the test needs; the
+medium test holds a node's body on a promise. The oracle is the file and `__LINE__` of the access in the
+test. The tests that expect a record are compiled where `SR_ENABLE_ASSERTIONS` is 1.
+
+| Test | What it proves |
+| --- | --- |
+| `AnIndexOfAClassTypeKeepsItsValue` | An index that converts to `std::size_t` still indexes a buffer. |
+| `Small_HostAccessor.IsReportedAtTheCallersLineWhileARunWritesTheBuffer` | `operator[]`, `host()`, `read_range()` and `write_range()` each log one `ERROR` that opens with the caller's file and line. |
+| `TheRecordNamesTheBufferTheGraphAndTheNode` | The record holds the handle's slot and generation, the graph's label and the node's name. |
+| `ALoopOverTheElementsIsReportedOnce` | One line that reads every element logs one record per run. |
+| `AReadAfterWaitIsSilent`, `AReadOfAFinishedStepIsSilent` | Nothing is logged once the step was waited for, or once it finished unwaited. |
+| `AReadOfABufferTheRunOnlyReadsIsSilent`, `AReadOfHostMemoryTheRunWritesIsSilent` | A buffer the run reads and `Residency::Host` memory it writes are read freely. |
+| `ANodesOwnBodyIsSilent`, `TheStopTestOfABlockingRunIsSilent` | A node's body and the callbacks of a blocking run touch what the run orders for them. |
+| `AReadBesideADisabledWriterIsSilent` | A node its `when()` switched off writes nothing in that step. |
+| `TheCurrentFieldIsSilentInEachSingleStep`, `ARunOfTwoStepsReportsTheCurrentField` | One step of a rule never writes the current field, whichever way the fields are swapped; a run of two steps does. |
+| `AReadBesideABlockingRunOfAnotherThreadIsReported` | A blocking run is seen from a second thread. |
+| `AReleaseBuildChangesNoSignature` | With `NDEBUG` the index is `std::size_t` and `host()` takes no parameter. |
+
 ## test_residency.cpp
 
 The rule `operator[]` of a Buffer and a State checks, run small and without a stop:

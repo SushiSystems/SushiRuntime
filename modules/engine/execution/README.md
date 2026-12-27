@@ -341,6 +341,20 @@ gate rules run in a test with no device. `TimingGate` lives here and `runtime_co
 callers keep the same name. The list is copied whole on every add and remove, as the section on
 `add_run_observer()` below describes.
 
+## runs_in_flight.hpp
+
+### RunsInFlight
+
+RunsInFlight lists the plans whose runs are in flight on one context, and `first_conflict()` answers which
+listed plan writes a buffer. It keeps no record of writes of its own: it reads the write regions of the plan's
+nodes and skips the copies the coherence planner added and the nodes disabled for the step. The step drivers of
+the api module fill it where `K_LISTS_RUNS_IN_FLIGHT` is true, which is a build without `NDEBUG`.
+
+A blocking run is listed with its driving thread, whose own accesses are never a conflict. A submitted run has
+no driving thread and counts until the engine's `run_finished()` is true. With no run listed the answer
+costs one atomic load. Otherwise it takes a mutex and searches a sorted list of the plan's writes, built at the
+first access of a run.
+
 ## runtime_context.hpp
 
 ### RuntimeContext(config, provider, distance_model, settings)

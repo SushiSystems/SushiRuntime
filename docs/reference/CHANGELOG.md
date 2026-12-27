@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 2026-12-27 — api: Added a debug-build `ERROR` naming the caller's line when the host touches a buffer a run in flight writes (`modules/surface/api/include/SushiRuntime/api/data/host_access_guard.hpp`).
 - 2026-12-27 — deps: Raised `sushicore` to 0.31.0, which reads both versions of a benchmark's results and leaves slowed rows out of a report (`cli/pyproject.toml`).
 - 2026-12-27 — deps: Raised `sushicore` to 0.30.0, whose commands know what a build is for (`cli/pyproject.toml`).
 - 2026-12-26 — cli: Added `sr setup --runs-on any-machine`, which installs the CUDA and ROCm toolkits such a build needs, also without a card of theirs (`cli.py`).

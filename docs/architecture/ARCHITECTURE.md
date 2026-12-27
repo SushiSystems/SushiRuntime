@@ -202,10 +202,15 @@ records each instance, its device and its kind. A node runs on the queue of the 
 
 | Residency | Memory | Host access |
 | --- | --- | --- |
-| `Residency::Shared` (default) | Shared USM | Direct |
+| `Residency::Shared` (default) | Shared USM | Direct, while no run writes it |
 | `Residency::Device` | Device USM | Through `read_range()` and `write_range()` |
 | `Residency::Host` | Pinned host USM in the device's context | Direct, also while kernels run; the residency a device-written count or start requires |
 | `Residency::Planned` | Placed by the runtime; no address | Only through `read_range()` and `write_range()` |
+
+A value the host reads while a graph runs lives in `Residency::Host`. A buffer of any other residency that a run
+writes is read after `wait()`. A debug build logs an `ERROR` with the caller's file and line when `operator[]`,
+`host()`, `read_range()` or `write_range()` breaks the rule. It cannot see a raw pointer the caller kept or a
+read by another library; the data README lists every case it misses.
 
 [The data README](../../modules/surface/api/include/SushiRuntime/api/data/README.md) and
 [the memory README](../../modules/platform/memory/README.md) hold the detail.

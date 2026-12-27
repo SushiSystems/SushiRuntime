@@ -34,6 +34,7 @@ sushiruntime_add_module_tests(
         test_run_failures.cpp
         test_run_marker.cpp
         test_run_observer_registry.cpp
+        test_runs_in_flight.cpp
         test_runtime_context.cpp
         test_runtime_settings.cpp
         test_scheduler_execution_engine.cpp

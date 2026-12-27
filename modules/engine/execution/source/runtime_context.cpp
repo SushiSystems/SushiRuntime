@@ -73,6 +73,7 @@
 #include <SushiRuntime/partitioning/split_objective.hpp>
 #include <SushiRuntime/placement/placement_rules.hpp>
 #include <SushiRuntime/sycl/error_translation.hpp>
+#include <SushiRuntime/task/run_work_scope.hpp>
 #include <SushiRuntime/task/offload_coordinator.hpp>
 #include <SushiRuntime/machine/part_kernels.hpp>
 #include <SushiRuntime/task/refusing_offload_sink.hpp>
@@ -413,6 +414,9 @@ namespace SushiRuntime
             /** @brief The observers added to this runtime. */
             RunObserverRegistry observers;
 
+            /** @brief The plans of the runs in flight; the step drivers fill it in a debug build. */
+            RunsInFlight runs_in_flight;
+
             /** @brief Facts of this machine, set once by set_machine_facts(); null before. */
             std::shared_ptr<const NodeFacts> machine;
 
@@ -659,6 +663,11 @@ namespace SushiRuntime
             return impl_->handle_parts.horizon();
         }
 
+        RunsInFlight& RuntimeContext::runs_in_flight() noexcept
+        {
+            return impl_->runs_in_flight;
+        }
+
         Internal::Memory::BorrowedIndex& RuntimeContext::borrowed_handles() noexcept
         {
             return impl_->handle_parts.borrowed();
@@ -723,6 +732,7 @@ namespace SushiRuntime
 
         void RuntimeContext::notify_run(const RunObservation& observation) const noexcept
         {
+            const Internal::Graph::RunWorkScope running;
             impl_->observers.notify(observation);
         }
 

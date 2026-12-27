@@ -54,6 +54,8 @@ K_UMBRELLA_EXCLUDED: tuple[str, ...] = (
     "modules/surface/api/include/SushiRuntime/api/detail/**",
     # The storage classes a Buffer keeps its memory behind; a consumer holds a Buffer, never a storage.
     "modules/surface/api/include/SushiRuntime/api/data/*_storage.hpp",
+    # The check a debug build makes on a host access, called by Buffer and State alone.
+    "modules/surface/api/include/SushiRuntime/api/data/host_access_guard.hpp",
     # The predicates that check a buffer or State request before it is made.
     "modules/surface/api/include/SushiRuntime/api/data/request_checks.hpp",
     # The classes a graph and a region are built from; a consumer calls them through Graph and Region.

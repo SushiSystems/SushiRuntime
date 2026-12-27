@@ -129,6 +129,11 @@ register_advance() registers the once-per-step advance for a written State. The 
 view and calls HandleAccess::advance() on it. It deduplicates by view, which a move does not change,
 so a State advances exactly once per step (one update rule per field).
 
+### advances
+
+advances() returns whether a step of this machinery, or of one it aggregated, advances the State that owns a
+view. The check of host accesses in a debug build asks it (`../data/README.md`).
+
 ### register_binding_updater
 
 register_binding_updater() wires a Dynamic's providers to a node's bindings: it pushes a per-step

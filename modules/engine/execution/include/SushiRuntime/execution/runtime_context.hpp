@@ -47,6 +47,7 @@
 #include <SushiRuntime/device/device_queue_set.hpp>
 #include <SushiRuntime/execution/execution_engine.hpp>
 #include <SushiRuntime/execution/run_observer_registry.hpp>
+#include <SushiRuntime/execution/runs_in_flight.hpp>
 #include <SushiRuntime/execution/runtime_settings.hpp>
 #include <SushiRuntime/machine/device_kind.hpp>
 #include <SushiRuntime/memory/borrowed_index.hpp>
@@ -253,6 +254,13 @@ namespace SushiRuntime
 
                 /** @brief Returns the horizon the step drivers retire the coherence history at. */
                 [[nodiscard]] Internal::Memory::CoherenceHorizon& coherence_horizon() noexcept;
+
+                /**
+                 * @brief Returns the runs in flight a debug build checks its host accesses
+                 *        against; empty where K_LISTS_RUNS_IN_FLIGHT is false.
+                 * @see modules/engine/execution/README.md
+                 */
+                [[nodiscard]] RunsInFlight& runs_in_flight() noexcept;
 
                 /** @brief Returns the index that gives one Borrowed handle per range of caller-owned memory. */
                 [[nodiscard]] Internal::Memory::BorrowedIndex& borrowed_handles() noexcept;

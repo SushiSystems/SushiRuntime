@@ -111,7 +111,8 @@ struct of plain members, such as two floats, satisfies it; `std::string` and `st
 
 ### Residency
 
-Shared USM is host-addressable, so the host may seed and read it directly, but at large element
+Shared USM is host-addressable, so the host may seed and read it directly while no run writes it
+(see [host_access_guard.hpp](#host_access_guardhpp)), but at large element
 counts the driver may migrate it between host and device. Device USM stays resident on its device,
 which is the right choice for a world kept on the GPU across frames. It is not host-addressable, so
 the host touches it only through read_range() and write_range(). A CPU device's Device USM is host
@@ -222,7 +223,8 @@ checks the residency with `SR_ASSERT`, because it runs once per element: where
 check is compiled out. For device residency use read_range() and write_range(), or host() for a
 bulk host view. Kernels capture data() directly and never go through this operator, so the check
 costs nothing on the device path. State::operator[] runs the same check under its own name, so the
-message names the State the caller holds.
+message names the State the caller holds. Where `SR_ENABLE_ASSERTIONS` is 1 the parameter is a
+`Detail::HostIndex` that also holds the caller's line; elsewhere it is `std::size_t`.
 
 ### host
 
@@ -292,6 +294,43 @@ instance address on the buffer's device in the context's residency directory. De
 buffer retires the handle. Memory `Interop::borrow()` wraps gets a `Borrowed` handle: one per byte
 range while a borrow of it lives. data() stays the address of the instance on the home device, the
 pointer a kernel captures. An empty buffer has the null handle.
+
+## host_access_guard.hpp
+
+A graph's run writes Shared, Device and Planned memory while the calling thread goes on, so a host access
+during the run may meet a half-written value. A value read while a graph runs lives in
+`Residency::Host`; every other buffer is read after `wait()`.
+
+A build where `SR_ENABLE_ASSERTIONS` is 1 (one without `NDEBUG`) reports a breach. `operator[]`, `host()`,
+`read_range()` and `write_range()` of `Buffer` and `State` call `Detail::report_access_during_run()`, which asks
+the context's `RunsInFlight` for a node of a run in flight that writes the buffer. If there is one, it logs one
+`ERROR` for each call site and run, and the access goes on:
+
+```text
+solver.cpp:41: Buffer::operator[] touches 1 elements from 0 of buffer 12 generation 1 at 0x1f0 while
+graph 3 'extraction' (node 'count') writes it; ...
+```
+
+The file and line come from a defaulted `Detail::CallSite` parameter, and for `operator[]` from
+`Detail::LocatedIndex`. A build with `NDEBUG` has neither parameter, makes no call, and lists no run. No
+class changes its layout in either build. A program and a library of different builds link and run, and
+report nothing.
+
+The report compares whole buffers, so an access to a window the run does not touch is reported too. One step
+of a State's rule writes the next field, so the State is reported only when the run may take a second step.
+
+It does not see:
+
+- a pointer from `data()`, `current()`, `next()` or `HostExport::address()`, or a `host()` span kept from
+  before the run. A recording captures those addresses, so handing one out is not an access;
+- a read by another library or by SYCL calls of the program's own;
+- an access on the thread that drives a blocking run (a stop test, a hook, a provider), or inside a node's
+  body or a run observer;
+- a task that writes a State's current field in the same one-step run as a rule that steps that State;
+- a compiled plan run without a graph.
+
+A thread that a node's body starts is outside that body, so its accesses are reported although the body may
+wait for them.
 
 ## source/context_memory.hpp
 

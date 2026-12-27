@@ -36,6 +36,7 @@ sushiruntime_add_module_tests(
         test_refusing_offload_sink.cpp
         test_region_link.cpp
         test_routed_part_runner.cpp
+        test_run_work_scope.cpp
         test_small_event_vector.cpp
         test_submit_form.cpp
         test_placed_split.cpp

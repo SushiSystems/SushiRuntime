@@ -41,9 +41,13 @@ holds `width`, `name`, `operation` and up to 8 `parameters`
 (`api/graph/node_options.hpp`). It has no placement field. `TaskMetadata` has an internal
 `priority` and a `numa_affinity` that graph placement does not read.
 
-### Several machines
+device never appears during a run.
 
-A node leaves the machine when it names an operation an alive worker
+A value the host reads while a graph runs lives in `Residency::Host`. A debug build checks the
+element and range accessors of `Buffer` and `State` against the regions the plans in flight write
+and logs an `ERROR` with the caller's line. An accessor that returns an address is not checked,
+because a recording captures those.
+ node leaves the machine when it names an operation an alive worker
 registered and every buffer it touches is shared. `ClusterOptions::policy` takes an
 `OffloadPolicy` whose `pick_worker(const NodeOptions&, span<const WorkerLoad>, est_bytes)` returns
 a worker id or nothing; `WorkerLoad` holds `worker_id`, `alive`, `inflight`, `free_mem` and

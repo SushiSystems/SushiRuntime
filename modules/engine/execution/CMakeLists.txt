@@ -27,6 +27,7 @@ sushiruntime_add_module(
         raced_steps.cpp
         recorded_captures.cpp
         replay_executable.cpp
+        runs_in_flight.cpp
         scheduler_execution_engine.cpp
         single_lane_planner.cpp
         runtime_coherence_parts.cpp

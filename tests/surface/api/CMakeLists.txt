@@ -12,6 +12,7 @@ sushiruntime_add_module_tests(
         data/test_buffer.cpp
         data/test_buffer_storage.cpp
         data/test_device_index.cpp
+        data/test_host_access_guard.cpp
         data/test_planned_storage.cpp
         data/test_request_checks.cpp
         data/test_residency.cpp
@@ -110,6 +111,7 @@ sushiruntime_add_module_tests(
         graph/benchmark_plan_cycle.cpp
     DEVICE_SOURCES
         data/test_buffer.cpp
+        data/test_host_access_guard.cpp
         data/test_state.cpp
         detail/test_bound_pointers.cpp
         detail/test_emit_captured.cpp

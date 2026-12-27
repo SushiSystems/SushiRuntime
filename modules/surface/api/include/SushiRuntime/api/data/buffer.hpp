@@ -42,6 +42,7 @@
 
 #include <SushiRuntime/api/data/alias_storage.hpp>
 #include <SushiRuntime/api/data/buffer_storage.hpp>
+#include <SushiRuntime/api/data/host_access_guard.hpp>
 #include <SushiRuntime/api/data/planned_storage.hpp>
 #include <SushiRuntime/api/data/request_checks.hpp>
 #include <SushiRuntime/api/data/residency.hpp>
@@ -429,11 +430,13 @@ namespace SushiRuntime
              * @pre i < size(), and the buffer is shared or host USM.
              * @see modules/surface/api/include/SushiRuntime/api/data/README.md
              */
-            T& operator[](std::size_t i) const
+            T& operator[](Detail::HostIndex i) const
             {
                 SR_ASSERT(is_host_accessible(),
                           "Buffer::operator[]: a device-resident buffer is not host-addressable; "
                           "use read_range() and write_range()");
+                SR_GUARD_HOST_ACCESS(
+                    guard_host_access("Buffer::operator[]", ElementRange{i, 1}, i.site));
                 return data()[i];
             }
 
@@ -444,9 +447,10 @@ namespace SushiRuntime
              * @pre The buffer is shared or host USM.
              * @see modules/surface/api/include/SushiRuntime/api/data/README.md
              */
-            [[nodiscard]] span<T> host() const
+            [[nodiscard]] span<T> host(SR_CALL_SITE_PARAMETER) const
             {
                 require_host_accessible("Buffer::host");
+                SR_GUARD_HOST_ACCESS(guard_host_access("Buffer::host", ElementRange{0, size_}, site));
                 return span<T>(data(), size_);
             }
 
@@ -458,8 +462,10 @@ namespace SushiRuntime
              * @pre range fits size().
              * @see modules/surface/api/include/SushiRuntime/api/data/README.md
              */
-            [[nodiscard]] Result<std::vector<T>> read_range(ElementRange range) const
+            [[nodiscard]] Result<std::vector<T>> read_range(
+                ElementRange range SR_LAST_CALL_SITE_PARAMETER) const
             {
+                SR_GUARD_HOST_ACCESS(guard_host_access("Buffer::read_range", range, site));
                 return read_window("Buffer::read_range", range);
             }
 
@@ -471,8 +477,10 @@ namespace SushiRuntime
              * @return Nothing, or a KernelFailed error when the device fails the copy.
              * @pre range fits size(), and source holds at least range.count elements.
              */
-            [[nodiscard]] Result<void> write_range(ElementRange range, span<const T> source) const
+            [[nodiscard]] Result<void> write_range(
+                ElementRange range, span<const T> source SR_LAST_CALL_SITE_PARAMETER) const
             {
+                SR_GUARD_HOST_ACCESS(guard_host_access("Buffer::write_range", range, site));
                 return write_window("Buffer::write_range", range, source);
             }
 
@@ -808,6 +816,24 @@ namespace SushiRuntime
             {
                 Detail::require_window(call, range, size_);
                 return BufferRegion{handle_, range.offset * sizeof(T), range.count * sizeof(T)};
+            }
+
+            /**
+             * @brief Reports a host access to memory a run in flight writes; Residency::Host is
+             *        read at any moment and never reported.
+             * @param call Names the public call in the message.
+             * @param state_view View of the State this buffer is the current field of, or null.
+             * @see modules/surface/api/include/SushiRuntime/api/data/README.md
+             */
+            void guard_host_access(const char* call, ElementRange range, Detail::CallSite site,
+                                   const void* state_view = nullptr) const noexcept
+            {
+                if (storage_ && storage_->residency() != Residency::Host)
+                    Detail::report_access_during_run(
+                        context_,
+                        Detail::HostAccess{call, handle_, data(), range.offset, range.count,
+                                           state_view},
+                        site);
             }
 
             /**

@@ -35,6 +35,7 @@
 #include <SushiRuntime/core/error.hpp>
 #include <SushiRuntime/core/error_translation.hpp>
 #include <SushiRuntime/core/result.hpp>
+#include <SushiRuntime/task/run_work_scope.hpp>
 
 namespace SushiRuntime
 {
@@ -42,6 +43,8 @@ namespace SushiRuntime
     {
         void prepare_batch_step(void* owner, std::size_t step)
         {
+            // The hooks and providers run between two steps, on the thread that ended the last.
+            const Internal::Graph::RunWorkScope running;
             BatchStep& entry = *static_cast<BatchStep*>(owner);
             const StepTarget& target = entry.target;
             // The plan is rearmed first, so a step whose hooks threw still ends.

@@ -97,6 +97,20 @@ namespace SushiRuntime
                 }
 
                 /**
+                 * @brief Returns whether a step advances the State that owns a view.
+                 * @param view Address of the State's StateView.
+                 */
+                [[nodiscard]] bool advances(const void* view) const noexcept
+                {
+                    if (advanced_views_.count(view) != 0)
+                        return true;
+                    for (const StepMachinery* s : aggregated_)
+                        if (s->advances(view))
+                            return true;
+                    return false;
+                }
+
+                /**
                  * @brief Wires a Dynamic's providers to a node's bindings through a per-step
                  *        updater.
                  * @see modules/surface/api/include/SushiRuntime/api/detail/README.md
