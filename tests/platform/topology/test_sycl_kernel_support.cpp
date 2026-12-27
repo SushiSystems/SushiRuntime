@@ -72,7 +72,8 @@ namespace
         SYCLDeviceEnumerator enumerator;
         SYCLKernelSupport kernels;
         const std::vector<sycl::device> devices = sycl_devices();
-        for (const DeviceDescriptor& device : enumerator.enumerate().value())
+        const std::vector<DeviceDescriptor> listed = enumerator.enumerate().value();
+        for (const DeviceDescriptor& device : listed)
         {
             if (kernels.runs_kernels(device) != writes_a_word(devices[device.id]))
                 return device.name;
