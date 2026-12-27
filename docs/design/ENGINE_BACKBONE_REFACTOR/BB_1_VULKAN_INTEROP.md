@@ -1,8 +1,9 @@
 # Phase 2: Vulkan interop, the missing half
 
 Phase 2a is the `interop` module, paired with SushiEngine's
-`docs/design/EXECUTION/INTEROP_AND_HANDOFF.md` (which governs engine-side bridge rules). Phase 2b
-is unbuilt.
+`docs/design/EXECUTION/INTEROP_AND_HANDOFF.md` (which governs engine-side bridge rules) and
+`docs/design/CONTINUUM/README.md` (the one simulation consumer these rules are designed for; the
+engine's legacy matter ring uses the interop until it is removed). Phase 2b is unbuilt.
 
 ## Problem
 
@@ -34,14 +35,16 @@ two bottlenecks remain at the Vulkan–SYCL boundary:
   `sycl::aspect::ext_oneapi_external_memory_import` and `supports_importing_handle_type`).
   `ExternalHandleKind::Unspecified` is rejected at translation; handle ownership follows one rule
   (Win32: exporter closes; POSIX: driver owns FD on successful import).
-- **Single-slab ring support (additive, zero API break):** A ring consumer allocates **one**
-  exportable `VkDeviceMemory` + `VkBuffer` sized `K_SLOTS * aligned_slot_stride` and imports it
-  once via `import_device<T>()`, yielding one stable `Buffer<T>` base pointer. Simulation kernels
-  address slot `s` as `base + s * stride` (reading `s` from the device parameter slab in
+- **Single-slab ring support (additive, zero API break):** A ring consumer (such as SushiEngine's
+  `CONTINUUM` deformed-mesh/crack/field `SharedField` ring) allocates **one** exportable
+  `VkDeviceMemory` + `VkBuffer` sized `K_SLOTS * aligned_slot_stride` and imports it once via
+  `import_device<T>()`, yielding one stable `Buffer<T>` base pointer. Simulation kernels address
+  slot `s` as `base + s * stride` (reading `s` from the device parameter slab in
   [GRAPH_REPLAY/DAG_REPLAY_AND_BATCHING.md](../GRAPH_REPLAY/DAG_REPLAY_AND_BATCHING.md)), while
   dependency tracking continues to track byte sub-intervals (`BufferRegion`) over the single
-  allocation. One OS handle, one WDDM allocation, and zero graph pointer invalidations on ring
-  rotation.
+  allocation and Vulkan tracks per-slot `(VkBuffer, offset, size)` sub-range barriers rather than
+  whole-buffer barriers. One OS handle, one WDDM allocation, and zero graph pointer invalidations
+  on ring rotation.
 
 ## Phase 2b: External timeline semaphore sync (the overlap half)
 
@@ -80,6 +83,15 @@ synchronization over an exported Vulkan timeline semaphore (`VK_SEMAPHORE_TYPE_T
   returns `ErrorCode::Unsupported` at setup time so the consumer falls back cleanly to the Phase 2a
   host-fence path with no silent mid-run failure.
 
+### Eliminating end-of-tick host readback stalls (paired with Phase 7 `add_download`)
+
+GPU-timeline semaphore handoff only achieves sim/render overlap if the host does not block on a
+synchronous `Buffer::read_range()` at the end of the tick for telemetry or invariant summaries.
+Consumers pair Phase 2b with Phase 7's graph-resident `add_download` ([BB_6_DATA_PLANE.md](BB_6_DATA_PLANE.md)):
+the final node of tick `T` copies compact diagnostic summaries (energy/mass/momentum invariants,
+peak stress/Mach, active tile counts) into a ring-buffered pinned host staging slot, and the host
+reads slot `(T - 1) % D` on the next tick without stalling before Vulkan `vkQueueSubmit2`.
+
 ### Non-goals
 
 - Importing Vulkan images: the boundary transfers buffers only (P4).
@@ -89,7 +101,7 @@ synchronization over an exported Vulkan timeline semaphore (`VK_SEMAPHORE_TYPE_T
 
 ## Proof obligations
 
-1. **Windows & Linux timeline spike (`EXECUTION` phase 42):** Vulkan exports a timeline semaphore,
+1. **Windows & Linux timeline spike (`EXECUTION` phase 38):** Vulkan exports a timeline semaphore,
    SushiRuntime imports it via `sycl_ext_oneapi_bindless_images`, SYCL signals value `N`, Vulkan
    waits on `N` and signals `N + 1`, and SYCL waits on `N + 1` before overwriting the slot: zero
    host waits between them and clean under Vulkan synchronization validation.

@@ -18,7 +18,7 @@ Each repository of the stack holds its own share of this work in a document of t
 | SushiRuntime | This document: placement, topology, rules, the distributed layer's needs |
 | SushiBLAS | `docs/design/LAYERED_EXECUTION/README.md`: an engine without its own graph, the per-index seam, two general operations, the cluster module |
 | SushiAI | `docs/design/LAYERED_EXECUTION/README.md`: data-parallel training over five machines; it also holds the programme's backlog entry |
-| SushiEngine | `docs/design/LAYERED_EXECUTION/README.md`: two lanes behind one contract (SushiRuntime with SushiBLAS, or the engine's own native runtime and BLAS), placement scopes, physics islands on several machines in the runtime lane |
+| SushiEngine | `docs/design/EXECUTION/README.md`: two lanes behind one contract (SushiRuntime with SushiBLAS, or the engine's own native runtime and BLAS), placement scopes, continuum domains on several machines in the runtime lane |
 
 The runtime as the source stood on 2026-10-19 and 2026-10-20:
 
@@ -123,14 +123,14 @@ None.
 ### Placement class and key
 
 A node carries two more facts in `NodeOptions`: a placement class, built from a dotted name
-such as `sushiai.replica` or `sushiengine.physics`; and a placement key, a
-`std::optional<std::uint64_t>` such as a replica or an island index, where 0 is a key like any
+such as `sushiai.replica` or `sushiengine.continuum`; and a placement key, a
+`std::optional<std::uint64_t>` such as a replica or a domain-tile index, where 0 is a key like any
 other. Both default to none.
 
 `PlacementClass` is a value type built from the name at compile time, as an `OperationID` is.
 It holds the 32-bit FNV-1a hash of the whole name and the hash of each prefix that ends before a
-dot, at most `K_MAX_PREFIX_DEPTH` (4) of them: `sushiengine.matter.water` holds the hashes of
-`sushiengine.matter.water`, `sushiengine` and `sushiengine.matter`. A rule for a class compares
+dot, at most `K_MAX_PREFIX_DEPTH` (4) of them: `sushiengine.continuum.fluid` holds the hashes of
+`sushiengine.continuum.fluid`, `sushiengine` and `sushiengine.continuum`. A rule for a class compares
 the whole-name hash. A rule for the prefix `sushiengine.*` looks for the hash of `sushiengine`
 among the prefixes, so it matches every class below `sushiengine` and not `sushiengine` itself.
 The class stores no name, so it is trivially copyable and has no owner whose life a plan
@@ -143,17 +143,17 @@ a match the compile makes once per node.
 
 The operation says what a node computes and comes from the library that records it. The class
 and the key say which group it belongs to and come from the caller that owns the graph. The same
-`gemm` is `sushiai.replica` inside a training step and `sushiengine.physics` inside a physics
+`gemm` is `sushiai.replica` inside a training step and `sushiengine.continuum` inside a simulation
 tick.
 
 ### Scopes
 
 ```cpp
-SushiRuntime::PlacementScope scope = runtime.placement_scope("sushiengine.physics", island);
+SushiRuntime::PlacementScope scope = runtime.placement_scope("sushiengine.continuum", domain_tile);
 auto positions = scope.buffer<float>(count);            // the device the rules give the scope
 recorder.within(scope, [&](SushiRuntime::Recorder& r)   // every node recorded here carries it
 {
-    // physics recipes and SushiBLAS operations alike
+    // continuum recipes and SushiBLAS operations alike
 });
 ```
 
@@ -348,7 +348,7 @@ the task's own commit.
 | 10 | `RulePlacement`: the decision a policy returns becomes worker and device, local, wait or fail; a rule's `deadline`. Done when: on `InProcessFabric` a rule pins a class and key to a named worker, its `wait` holds a node until the worker returns, its `fail` ends the run with a `Status` naming the rule. Waits on phases 5, 8 and 9. | verified |
 | 11 | Probe: a registered kernel runs a compiled graph on the worker's runtime, and its local fallback runs one inside a master run. Done when: the test answers yes or no for each of the two, and the answer is written in "What a training run over several machines needs". | verified |
 | 12 | Probe and, if needed, fix: a local task's write to a shared buffer moves its version. Done when: a test writes a shared buffer from a local task and sees a worker pull the new version. | verified |
-| 13 | Measure the TCP transport between two of the owner's machines with `sr bench cluster_transfer`: 4 MiB, 64 MiB and 256 MiB, throughput and latency, with sealed frames and without. Done when: `BENCHMARKS.md` holds the measured numbers with the two machines named. Waits on phase 10. | built |
+| 13 | Measure the TCP transport between two of the owner's machines with `sr bench cluster_transfer`: 4 MiB, 64 MiB and 256 MiB, throughput and latency, with sealed frames and without. Done when: `BENCHMARKS.md` holds the measured numbers with the two machines named. Missing: the run between two machines; the benchmark exists. Waits on phase 10. | building |
 | 14 | Worker-to-worker links and a ring all-reduce. Done when: designed only if SushiAI's five-machine measurement shows the master's link bounds the step (RW-14). Waits on SushiAI's LAYERED_EXECUTION phase 8. | planned |
 | 15 | A node's determinism class: `NodeOptions::determinism` (`Unstated`, `Bitwise`, `Tolerant`, `Cosmetic`), kept in the node and reported by `PlanNode`; the runtime carries it and decides nothing by it. Ruled by the owner on 2026-10-24, for SushiBLAS's `IndexOps` and SushiEngine's nodes. Done when: a test records a node with `Bitwise` and one without and reads `Bitwise` and `Unstated` back from the plan. | verified |
 | 16 | Device-driven iteration count | verified |

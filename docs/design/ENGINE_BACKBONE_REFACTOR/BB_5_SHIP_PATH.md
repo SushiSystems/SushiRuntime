@@ -1,13 +1,18 @@
 # Phase 6: The ship path, multi-vendor, AOT, cache, zero-device
 
-The deployment reality check was blunt: today, no player machine runs a game built on this
-runtime; NVIDIA needs a CUDA-toolkit build machine and eats a PTX JIT stall; AMD needs a
-separate exact-ISA build; no-GPU machines **throw in `Runtime::create()`** unless an OpenCL CPU
-runtime happens to be installed; and Windows builds are hardwired to `SR_GPU_BACKEND=cpu` by the
-CLI. The saving grace, also from the survey: the *runtime* half is already vendor-agnostic
-(discovery enumerates everything, queues route by data) and the CMake accumulator
-(`sushiruntime_gpu_add_clang_triple` → one joined `-fsycl-targets=a,b,c`) already supports lists. The
-single-vendor constraint lives in ~20 lines of exclusive dispatch in `DetectGpu.cmake`.
+The deployment reality check that opened this phase was blunt: no player machine ran a game built on
+this runtime. NVIDIA needed a CUDA-toolkit build machine and paid a PTX JIT stall, AMD needed a
+separate exact-ISA build, a machine without a GPU threw in `Runtime::create()` unless an OpenCL CPU
+runtime happened to be installed, and Windows builds were fixed to the CPU by the CLI. The runtime
+half was vendor-agnostic already: discovery enumerates everything and queues route by data.
+
+| Part | State |
+| --- | --- |
+| 6a | Built: `SR_GPU_BACKEND`, `SR_CUDA_ARCH` and `SR_AMD_ARCH` take lists, and a build carries the kernels of the CPU and of every vendor named. There is no `SR_SHIP` switch. |
+| 6b | Built in another shape: `Runtime::create()` returns `Result<Runtime>`, so a machine without a device gives an error the caller reads, and `Runtime::create_host()` runs without any. |
+| 6c | Not built: no persistent kernel cache is set up and no benchmark measures a cold start. |
+| 6d | Built: `cmake/SushiRuntimeRedistributables.cmake` gathers the runtime files and `sr package` installs them. |
+| 6e | Built: a Windows build compiles for CUDA and for HIP. |
 
 **Phase 6a: Fat binary.** `SR_GPU_BACKEND` accepts a semicolon list (`cuda;rocm;cpu`); `DetectGpu`
 dispatch becomes additive over the list; each vendor module keeps owning its triple + arch flags.

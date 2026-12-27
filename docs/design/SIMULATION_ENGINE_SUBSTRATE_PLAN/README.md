@@ -1,6 +1,6 @@
 # SushiRuntime as a simulation and game-engine substrate
 
-**Status:** Open — phase 5 is built, phases 6 and 8 are not; the other phases were not re-checked against the tree
+**Status:** Open — phases 1, 4-7, 9 to be verified
 **About:** SushiRuntime as a simulation and game-engine substrate.
 **Modules:** none
 
@@ -17,22 +17,16 @@ prioritised target shape is:
 2. **field / grid / node** operations (stencils, PDE-like updates, cellular work),
 3. ultimately scaling to a **single, very large multi-machine world**.
 
-This document answers three questions precisely:
+This document answers three questions:
 
-- What does SushiRuntime actually do today, at the level that matters for that goal?
-- Where does the current design hold, and where does it break, for each of the
-  three target shapes?
-- What is the exact engineering required to close the gap: broken into ordered
-  work packages with designs, touch-points, risks, and acceptance criteria?
+- What did SushiRuntime do, at the level that matters for that goal, when the plan was written?
+- Where did that design hold, and where did it break, for each of the three target shapes?
+- What engineering closes the gap: ordered work packages with designs, touch-points, risks and
+  acceptance criteria?
 
-Every claim in the pages anchors to a location (`file:line`) in the tree as it stood when the
-claim was written; the anchors have not been refreshed since. The anchors are indexed in
-the evidence.
-
-The findings are in [FINDINGS.md](FINDINGS.md): what the runtime does mechanically, what it does
-well, and where it breaks. Three labels grade each:
-
-Throughout, three labels are used:
+The findings are in [FINDINGS.md](FINDINGS.md): what the runtime did mechanically, what it did well,
+and where it broke. They describe the tree before phase 1, and their locations (`file:line`) are
+those of that tree. Three labels grade each:
 
 - **BLOCKER**: will cause incorrect results, deadlock, or a dead runtime at the
   scale the goal implies. Must be fixed before building anything on top.
@@ -43,13 +37,13 @@ Throughout, three labels are used:
 
 ### Target by target
 
-| Capability the target needs | Runtime today | Verdict |
+| Capability the target needs | Runtime before phase 1 | Answered by |
 |---|---|---|
-| **Field/grid stepped update** (stencil, PDE, CA) | `State` + `Extent`/halo + `run_until`, compile-once-replay | **~80%: usable now**, after findings 3 hardening. Halo identity (findings 4.4) needed for correctness when chunking. |
-| **ECS system scheduling** (parallel systems by component access) | `DependencyTracker` is exactly this engine | **~65%**: the scheduler exists; missing the ECS layer, dynamic sizing (findings 4.1), and handle identity (findings 4.4). |
-| **ECS with fast spawn/destroy** | recompile per frame + tracker heap churn | **~40%**: needs persistent graph + late-bound size/enable (findings 4.1 and 4.3) and a deferred command buffer. |
-| **Deterministic stepping** (replay/multiplayer) | scheduler is nondeterministic by design (work stealing + adaptive polling); rebalancer always on | **~20%**: needs a replay engine on the existing `IExecutionEngine` seam + deterministic reductions. |
-| **Single very large multi-machine world** | task-offload distributed layer (ship individual tasks) | **~15%**: wrong model; offload ≠ spatial domain decomposition with halo exchange (the domain decomposition page). |
+| **Field/grid stepped update** (stencil, PDE, CA) | `State` + `Extent`/halo + `run_until`, compile once and replay; usable after hardening, with halo identity needed when chunking | phases 1 and 3 |
+| **ECS system scheduling** (parallel systems by component access) | `DependencyTracker` orders systems already; the ECS layer, dynamic sizing and handle identity are missing | phases 2, 3 and 4 |
+| **ECS with fast spawn/destroy** | A recompile per frame and tracker heap churn | phases 2 and 4 |
+| **Deterministic stepping** (replay/multiplayer) | Work stealing and adaptive polling order the work; the rebalancer is always on | phase 5 |
+| **Single very large multi-machine world** | A task-offload layer that ships individual tasks, which is another model than domain decomposition with halo exchange | phase 6, which is not built |
 
 ## Solution
 
@@ -77,14 +71,14 @@ project owner. They are not assumptions; they reshape the priorities in the phas
 | L4 | **Node hardware is a heterogeneous mix** (single-GPU, multi-GPU, CPU-only nodes coexist). | Cross-context queue routing (findings 5.4) and per-allocator magazines (findings 3.6) become load-bearing, not edge cases. |
 | L5 | **Cluster size unspecified → design for hundreds of machines.** | The distributed model must be **peer-to-peer** with hierarchical partitioning, not a single star master (see the domain decomposition page). |
 | L6 | **Massive-world MVP is field/cell-only**, BUT the seams must be SOLID enough that **entity migration across machines is the easiest possible later addition**. | Region **ownership** must be a first-class abstraction from day one (phases 3 and 6), even though the MVP never migrates an entity. |
-| L7 | **Full physics is in scope:** particle/N-body, grid/field PDE, soft-body/constraint, **and rigid body**, with **collision detection as a central feature**. | Frame-varying graph topology is guaranteed (collision pairs change every frame) → phase 2 critical. Solvers need ordered islands. |
-| L8 | **Constraint/rigid solver style is Gauss-Seidel / PGS (sequential).** | Needs **graph coloring** to parallelize within a colour and ordered dependency chains across colours. The dependency tracker provides the ordering; the ECS/physics layer provides the colouring. |
+| L7 | **Unified continuum simulation is in scope:** SushiEngine ended work on its separate rigid-body, matter, water, and atmosphere solvers on 2026-12-17 in favour of one `CONTINUUM` architecture (field/grid/particle/coupled IMEX continuum). | Frame-varying active tiles and particle/chunk counts still require persistent graphs and late bindings (phase 2). |
+| L8 | **Solver orchestration stays domain-owned:** legacy Gauss-Seidel / PGS colouring goes with the old rigid-body line; `CONTINUUM` uses IMEX pressure solves, tile sweeps, and device reductions/sorts while the runtime owns ordering and determinism only. | The dependency tracker and `DynamicGraph` regions provide ordering; domain kernels and `SushiBLAS` provide the math. |
 | L9 | **Simulation state is GPU-resident and persistent** across frames; host reads only on demand. | The current shared-USM `Buffer/State` (`buffer.hpp`) is insufficient; a **device-USM state** with selective readback is required (a new phase, see the Phases). |
 | L10 | **Headless**: no rendering in this project. | No render-thread sync problem; the runtime stays a pure server-side sim brain. A clean read-back seam still needed for telemetry/IO. |
 | L11 | **Streaming is mandatory**: the world does not fit in memory; regions load/unload dynamically with LOD and sleeping islands. | The persistent compiled graph must **evolve** (add/remove region sub-graphs at sync points). This is the same machinery as region ownership (L6): design once. |
 | L12 | **Claude builds the domain layers** (ECS + physics) as **separate, zero-coupling libraries** (no runtime header in them); the fluent API **may be freely extended**. | The plan must reach implementation-level API contracts; new fluent overloads (late binding, regions, device state) are permitted. |
 | L13 | **Native CPU execution path is wanted, but fully abstracted** behind the existing SYCL + scheduler model: invisible to the user side, single completion contract, low maintenance. | Add a native-thread path for pure-CPU HOST tasks behind `Task::ExecutionMode`, reusing the existing "empty-event = ready inline" seam (`event_polling.hpp:63`). One branch in `execute_task`, **not** a second scheduler. |
-| L14 | **The engine is a separate repository, `SushiEngine` (not yet created).** Strict role split: **SushiEngine = the engine** (entities, physics, scenes; the *what*); **SushiRuntime = computes and schedules** (the *when / where / how*). | The ECS and physics libraries live in the **SushiEngine** repo and depend only on SushiRuntime's **public API** (the fluent layer + any new public seams). SushiRuntime gains **no** engine concept. This document plans the SushiRuntime-side seams (phases 1 to 3 and 5 to 8) and the contracts SushiEngine builds against (phase 4 is the SushiEngine side). Keep the two repos' roles distinct at all times. |
+| L14 | **The engine is a separate repository, `SushiEngine`.** Strict role split: **SushiEngine = the engine** (entities, physics, scenes; the *what*); **SushiRuntime = computes and schedules** (the *when / where / how*). | The ECS and physics libraries live in the **SushiEngine** repo and depend only on SushiRuntime's **public API** (the fluent layer + any new public seams). SushiRuntime gains **no** engine concept. This document plans the SushiRuntime-side seams (phases 1 to 3 and 5 to 8) and the contracts SushiEngine builds against (phase 4 is the SushiEngine side). Keep the two repos' roles distinct at all times. |
 | L15 | **Pure C++ for v1**: no scripting/authoring frontend. **Python frontend is explicitly ABANDONED** (decided 2026-06-25): the audience is **industry, not researchers**, so a binding layer would only cost time. The C++ **Fluent API is the one and only frontend**, and it gets first-class developer experience: proper docs + a **Unity3D-scripting-API-style documentation website** (a browsable API-reference site, not just README prose). | No Python/binding work in scope; worlds and systems are defined in C++. The fluent API surface is the product's public face, so it ships with a real docs site (see **phase 9**). The architecture should not preclude a later scripting layer, but none is built now. |
 | L16 | **First end-to-end milestone = a tiny ECS vertical slice.** | A few components + 2–3 systems proving parallel system scheduling and deferred spawn/destroy: the "graph behaves like a game engine" thesis. It may use dense arrays at tiny scale (region identity not yet required), then graduate to chunks. See Sequencing. |
 | L17 | **Phase 1 order: the two deadlock BLOCKERs first** (findings 3.1 event-cap, findings 3.4 deque), then error isolation, cancellation, magazine. | Sequences the first weeks; deadlocks are the items that make any larger graph unsafe, so they lead. |
@@ -183,19 +177,15 @@ sufficient for an external engine to drive: a real test of the role boundary.
 
 | Id | Phase | State |
 | --- | --- | --- |
-| 1 | [Core hardening](WP_0_CORE_HARDENING.md): the two deadlock blockers first, then error isolation, cancellation and the magazine | building |
-| 2 | [Persistent graph with late-bound bindings](WP_1_PERSISTENT_GRAPH.md) | built |
-| 3 | [Resource identity](WP_2_RESOURCE_IDENTITY.md): region keys instead of base pointers | built |
-| 4 | [The ECS and scene layer](WP_3_ECS_AND_SCENE_LAYER.md), built in SushiEngine | building |
+| 1 | [Core hardening](WP_0_CORE_HARDENING.md): the two deadlock blockers first, then error isolation, cancellation and the magazine | built |
+| 2 | [Persistent graph with late-bound bindings](WP_1_PERSISTENT_GRAPH.md) | verified |
+| 3 | [Resource identity](WP_2_RESOURCE_IDENTITY.md): region keys instead of base pointers | verified |
+| 4 | [The ECS and scene layer](WP_3_ECS_AND_SCENE_LAYER.md), built in SushiEngine, whose topic `ECS_AND_SCENE` holds its phases | built |
 | 5 | [Determinism via fixed reduction order](WP_4_DETERMINISM.md) | built |
-| 6 | [Peer-to-peer domain decomposition](WP_5_DOMAIN_DECOMPOSITION.md) | planned |
+| 6 | [Peer-to-peer domain decomposition](WP_5_DOMAIN_DECOMPOSITION.md). The master and worker layer of [LAYERED_EXECUTION](../LAYERED_EXECUTION/README.md) is another model and does not carry it out | planned |
 | 7 | [Device-resident persistent state](WP_6_DEVICE_RESIDENT_STATE.md) | built |
-| 8 | [Native CPU execution path](WP_7_NATIVE_CPU_PATH.md) | planned |
-| 9 | [Fluent API documentation site](WP_DOCS_API_SITE.md) | building |
-
-RW-14 re-checks every package against the tree. The states of phases 1, 2, 3, 4, 7 and
-9 above are the last recorded reading, not a verified one; the physics requirements
-document reports phase 8 as shipped while the backlog lists it as unbuilt.
+| 8 | [Native CPU execution path](WP_7_NATIVE_CPU_PATH.md) | verified |
+| 9 | [Fluent API documentation site](WP_DOCS_API_SITE.md). Built: `sr docs`, a CI job that runs it, and the pages on `docs.sushisystems.io`. Missing: the build does not fail on an undocumented public symbol | building |
 
 ### Work
 
@@ -207,8 +197,5 @@ No open work.
 
 1. **Cluster scale.** The design assumes hundreds of machines, but the real target number will
    tune the partition hierarchy in phase 6. Revisit before phase 6.
-2. **Chunk size and archetype policy.** The 16 K-entity chunk figure in phase 4 is a starting point;
-   the real value depends on component sizes and cache targets, measured during phase 4.
-3. **Cross-architecture determinism** is out (L3); re-open it only if the target ever becomes a
+2. **Cross-architecture determinism** is out (L3); re-open it only if the target ever becomes a
    heterogeneous lockstep cluster.
-4. **Phase 8.** Built or not, given the contradiction above.

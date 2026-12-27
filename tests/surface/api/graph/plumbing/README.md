@@ -397,7 +397,7 @@ On a host runtime the engine's own run reports `ExecutionLayer::Scheduler`.
 
 ## test_region_composer/test_cross_vendor_copy.cpp
 
-Large, on the first machine: a CUDA GPU and a HIP GPU in one runtime. Each test skips with its reason when the runtime drives no CUDA GPU or no HIP GPU, so other machines stay green. The HIP GPU is built in with `sr build --rocm`.
+Large, on the first machine: a CUDA GPU and a HIP GPU in one runtime. Each test skips with its reason when the runtime drives no CUDA GPU or no HIP GPU, so other machines stay green. An AMD card is built in by itself; the GPU of an AMD processor beside an NVIDIA card needs `SR_AMD_ARCH`, such as `SR_AMD_ARCH=gfx1036`, in the environment of `sr build`.
 
 | Test | What it proves |
 | --- | --- |

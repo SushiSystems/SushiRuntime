@@ -1,7 +1,7 @@
 # SushiRuntime: replaying a graph's device work as one submission
 
-**Status:** Open — phases 1-8, 10-14 to be verified
-**About:** SushiEngine's matter device solver is launch-bound on the device.
+**Status:** Open — phases 1, 4, 10, 11, 13 to be verified
+**About:** High-node-count simulation graphs (SushiEngine's CONTINUUM and ECS device pipelines) are launch-bound unless replayed as one submission.
 **Modules:** modules/engine/execution
 
 The reductions, the prefix scan and the counting sort this document names are SushiBLAS's;
@@ -9,45 +9,35 @@ The reductions, the prefix scan and the counting sort this document names are Su
 
 ## Problem
 
-SushiEngine's matter device solver is launch-bound on the device. A settled tick of its
-129-particle scene issues 1,484 node dispatches through `API::Graph::run` and costs 42 ms, of
-which 24 ms is kernel execution; the host solver runs the same tick in under 5 ms. Grid sort alone
-is 53 of the 67 dispatches a substep issues, because each prefix scan, counting sort and reduce
-lowers to several nodes. A bare SYCL probe puts a node near 1.1 us when a recorded graph is
-replayed, and `Graph::run` costs more than twice the probe's worst column per node. The numbers
-are in the spike report.
+SushiEngine's GPU simulation graphs are launch-bound when dispatched node by node. The historical
+baseline that exposed the gap was a 129-particle tick issuing 1,484 dispatches through
+`API::Graph::run` in 42 ms (24 ms kernel execution) against under 5 ms on the host, with grid sort
+accounting for 53 of 67 substep dispatches. The same launch ceiling governs SushiEngine's active
+`CONTINUUM` field/particle ticks and device-resident `ECS` chunk sweeps. A bare SYCL probe put a
+node near 1.1 us when a recorded graph is replayed, and `Graph::run` cost more than twice the
+probe's worst column per node. The numbers are in the spike report.
 
-What `Graph::run` does:
+What `Graph::run` did for every graph before this topic:
 
-- `run(steps, reuse)` goes `try_run` → `drive` → `drive_impl` (`api/graph/graph.hpp:2377-2787`).
-  Each step calls `before_step()`, `plan_.rearm()`, then `engine.execute(plan_)`, which is
-  `submit(); complete();` (`modules/engine/execution/source/execution_engine.cpp:430-438`). `complete()` blocks the
-  caller until the step's DAG drains (`execution_engine.cpp:565`). **A multi-step run therefore
-  waits on the host after every step.**
-- `submit` hands the roots to the persistent work-stealing `TaskScheduler`
-  (`execution_engine.cpp:551`, `modules/engine/scheduler/source/task_scheduler.cpp:1083`). Each node is popped by
-  whichever worker reaches it and submitted in `TaskScheduler::execute_task` with
-  `q.submit([&](sycl::handler& h) { h.depends_on(deps); task->execute(h); })`
-  (`scheduler.cpp:865-869`), the only device submit site for graph nodes.
-- GPU and CPU queues are out of order; `in_order` is added only for other device types
-  (`modules/engine/execution/source/runtime_context.cpp:332-339`). Order comes from explicit events, `depends_on`,
-  plus a host-side atomic `in_degree` DAG that decides readiness (`graph/node.hpp:316, 556-590`).
-  A kernel node, or a task whose recorder promised to order its work after its events, whose last outstanding predecessor was just submitted is released at that submit
-  and waits for the predecessor's event on the device; every other node is released when its
-  predecessor's event completes ([release at submit](../LAYERED_EXECUTION/README.md#release-at-submit)).
-- Completion is discovered by worker threads polling
-  `event.get_info<command_execution_status>()` in a spin and backoff loop, then `wait()`
-  (`scheduler/event_polling.hpp:296-404`).
-- Per node the host also pays: a fresh `std::vector<sycl::event>` from
-  `SmallEventVector::to_vector()` (`scheduler.cpp:721`, `node.hpp:93-105`), an `EpochGuard`
-  enter and exit (`scheduler.cpp:520`), ref-count and in-flight atomics
-  (`event_polling.hpp:242-267, 355, 515`), and a successor push to another worker's deque.
-- Late-bound counts, bases and enabled flags are resolved once per step on the calling thread,
-  not per node (`api/detail/step_machinery.hpp:118-161`). `sized_from_device` reads a host-USM
-  slot at dispatch.
-- A graph holds `KERNEL` nodes, `HOST` nodes that submit their own device work
-  (`submits_device_work_`, `node.hpp:301-313`) and pure-native `HOST` nodes run inline on a worker
-  (`scheduler.cpp:725-764`). Nothing in the tree uses `command_graph` or `ext_oneapi_graph`.
+- Each step of `run(steps)` called its hooks, rearmed the plan, submitted it and blocked the caller
+  until the step's DAG had drained. **A multi-step run therefore waited on the host after every
+  step.**
+- The roots went to the persistent work-stealing `TaskScheduler`. The worker that reached a node
+  submitted it with `q.submit([&](sycl::handler& h) { h.depends_on(deps); task->execute(h); })`,
+  the only device submit site for graph nodes.
+- GPU and CPU queues were out of order. Order came from explicit events, `depends_on`, plus a
+  host-side atomic in-degree that decided when a node was ready. Since then a kernel node is
+  released as soon as its last predecessor is submitted
+  ([release at submit](../LAYERED_EXECUTION/README.md#release-at-submit)).
+- Worker threads discovered completion by polling
+  `event.get_info<command_execution_status>()` in a spin and backoff loop, then `wait()`.
+- Per node the host also paid a fresh `std::vector<sycl::event>` for `depends_on`, an `EpochGuard`
+  enter and exit, reference-count and in-flight atomics, and a push of each successor to another
+  worker's deque.
+- Late-bound counts, bases and enabled flags were resolved once per step on the calling thread, not
+  per node. `sized_from_device` read a host-USM slot at dispatch.
+- A graph held `KERNEL` nodes, `HOST` nodes that submit their own device work and pure-native `HOST`
+  nodes run inline on a worker. Nothing in the tree used `command_graph` or `ext_oneapi_graph`.
 
 ## Solution
 
@@ -94,12 +84,16 @@ and left the engineering verdicts below them to the work:
 9. **The idle pause** is a function of `modules/platform/topology`, beside
    `pin_current_thread_to_core`.
 
-The same day the owner ruled on the gap phase 16 measured:
+10. **No native CUDA path.** SushiRuntime replays through SYCL's `command_graph` and the queue
+    event model alone, never a backend's own graph API; phase 16 is withdrawn and phase 18 pays the
+    0.5 us handler cost once per launch.
 
-10. **No native CUDA path.** SushiRuntime replays through SYCL's `command_graph` and the queue's
-    event model alone, never through a backend's own graph API. The 0.5 us SYCL's handler-based
-    graph submit adds to a replayed step stays, so phase 16, whose target needs it gone, is
-    withdrawn, and phase 18 pays it once per launch.
+On 2026-12-17 the owner locked phases 12 and 13:
+
+11. **Direct fixed-kernel seam (phase 12).** `SushiBLAS::GraphTaskSink` uses `Recorder`'s existing
+    `SubmitForm::Fixed` command-group path (`SushiBLAS` `LAYERED_EXECUTION` phase 28).
+12. **Mixed-layer `RunBatch` (phase 13).** A mixed `Replay`/`Chain` batch reports `ExecutionLayer::Chain`
+    with per-layer step counts and attaches Phase 2b `ExternalSemaphoreOp` wait/signal once.
 
 ## Literature review
 
@@ -257,11 +251,10 @@ range at dispatch (`step_machinery.hpp:118-132`), so a recorded graph would repl
    past it. Host-provided counts, bases and enabled flags become such words; the per-step
    resolution pass writes them instead of changing the range. The work above the live count is
    one bounds check per work-item.
-2. `sized_from_device` and every internal pass that sizes itself from a value a previous node
-   wrote on the device (the counting sort's digit plan, `graph.hpp:1929-2041`) cannot be resolved
-   on the host between recorded nodes. Under layer 2 they read the same word on the device instead,
-   which is already where the value lives. This is a change to the scan, sort and reduce lowerings,
-   and it matters most to the matter solver, since grid sort is 79% of its dispatches.
+2. `sized_from_device` and internal device-sized passes (such as counting sort's digit plan,
+   `graph.hpp:1929-2041`) cannot resolve on the host between recorded nodes. Under layer 2 they
+   read the live count directly on the device, enabling replay across `CONTINUUM` grid/particle
+   sorts and `ECS` dynamic chunk sweeps.
 
 A plan with any node that still needs a host read between nodes is not replayable and runs on
 layer 1 or on the scheduler. `before_step`'s delegates still run on the host before each step and
@@ -315,26 +308,20 @@ funnel submitted a run's kernel nodes. Off, which is the default, the scheduler 
 
 ### High-node-count scaling: explicit-DAG replay, device-sized capture, and batched chains
 
-Phases 1 to 8 leave four bottlenecks that keep high-node-count device pipelines slower than the
-CPU ([DAG replay and batching](DAG_REPLAY_AND_BATCHING.md)):
+Phases 1 to 8 leave four bottlenecks ([DAG replay and batching](DAG_REPLAY_AND_BATCHING.md)):
 
 1. **Single-lane serialization.** Recording `ChainReplay` on an `in_order` queue collapses a wide
-   DAG into one lane (1006 us against 195 us for a 12-lane recorded graph in
-   [SUBMIT_FUNNEL.md](SUBMIT_FUNNEL.md)). Phase 9 builds the `command_graph` explicitly from the
-   compiled DAG's edges (`command_graph::add` and `make_edge`) so independent nodes execute
-   concurrently across SMs in one submission.
-2. **Replay refusals on real workloads.** `ChainReplay` refuses `DeviceSized` nodes, `LateWindow`
-   nodes with `device_count` or `device_base`, count-resolver nodes (`SubmitForm::StepBound`), and
-   `ExecutionMode::Host` task wrappers emitted by `SushiBLAS::IndexOps::for_each`. Phases 10 and 12
-   make capacity-launched device-sized/late-window/resolver nodes replayable and route fixed-count
-   BLAS kernels through a direct `SubmitForm::Fixed` kernel path instead of `Recorder::task`.
-3. **Host-USM PCIe reads and inter-step stalls.** Phase 6 reads `replay_words` from host USM and
-   stalls on `last_->wait_and_throw()` between steps (`chain_replay.cpp:410-416`). Phase 11 packs
-   replay words into a ring-slotted device-resident parameter slab updated by one coalesced H2D
-   copy, lifting both per-warp PCIe traffic and inter-step host waits.
-4. **Scheduler-only `RunBatch`.** `RunBatch::run_async()` hardcodes `ExecutionLayer::Scheduler`
-   (`finish_batch()` in `step_run.cpp`). Phase 13 executes chainable and replayable batches on Layer 1 and Layer 2
-   on one device timeline with one completion signal or wait.
+   DAG into one lane (1006 us vs 195 us for 12 lanes in [SUBMIT_FUNNEL.md](SUBMIT_FUNNEL.md)).
+   Phase 9 builds `command_graph` explicitly (`command_graph::add` / `make_edge`).
+2. **Replay refusals.** `ChainReplay` refused device-sized launches, windows with a device slot, the
+   resolvers of a primitive, and library kernels wrapped as host tasks. Phases 10 and 12 capture
+   capacity-launched nodes and resolvers and route a library's one-kernel task through
+   `Recorder::raw_kernel`, a `SubmitForm::Fixed` command group. A window whose count or base lives in
+   a device slot is still refused.
+3. **Host-USM PCIe reads and stalls.** Phase 11 packs `replay_words` into a ring-slotted device
+   parameter slab updated by one coalesced H2D copy, lifting PCIe traffic and inter-step waits.
+4. **Scheduler-only `RunBatch`.** Phase 13 runs chainable and replayable batches on Layer 1/2 on
+   one device timeline with one completion or Phase 2b semaphore signal.
 
 ### Host-only event guard on profiled chains (phase 14)
 
@@ -362,19 +349,19 @@ and one-lane recordings on the plan's own first steps ([the lane race page](LANE
 | Id | Phase | State |
 | --- | --- | --- |
 | 1 | Layer 0: the allocation removal; a benchmark case recording per-node wall cost | built |
-| 2 | Layer 1: plan classification, the in-order chain, back-to-back steps. Test: a chainable and a non-chainable plan give bit-identical outputs, and `RunReport` names the layer | built |
-| 3 | Layer 2 for plans without device-sized nodes: record, finalize, replay, fallback on failure. Test: replay equals layer 1 bit for bit over many steps with per-step values changing, and a forced record failure falls back and logs once. Phase 6's opt-in implementation carries it out for both graph kinds | built |
-| 4 | Device-side sizing in scan, sort and reduce, so the matter solver's substep becomes replayable. The primitives' existing bit-equality tests hold on every layer | built |
-| 5 | Layer 1 for DynamicGraph as an opt-in: allow_chain(true) makes each composition classify its plan, so a chainable composed plan runs as a chain; off by default, so today's scheduler path is unchanged. Test: a composed plan gives bit-identical outputs on the chain and on the scheduler, and RunReport names the layer | built |
-| 6 | Layer 2 for a graph that opts in with allow_replay(true), Graph or DynamicGraph, off by default: a chainable plan with no device-sized node, no task body, no State rule and no timed run is recorded at its first replayed run after each compile or composition and replayed with one submission per step; add_dynamic windows are recorded at capacity and read host words; a refusal names its reason, any record failure falls back to layer 1 for the plan's lifetime and logs once; RunReport names ExecutionLayer::Replay and RuntimeConfig::force_chain forces layer 1. Test: replay equals layer 1 bit for bit over many steps with a per-step window, for Graph and DynamicGraph | built |
-| 7 | Submit funnel for the scheduler path, opt-in through RuntimeConfig::submit_funnel and off by default: per device, workers push ready kernel nodes into a lock-free ring and one thread submits them with the same queue, dependencies and per-node events (SUBMIT_FUNNEL.md). Test: a wide plan gives bit-identical outputs with the funnel on and off, profiling off and on, and a timed run keeps one NodeEventRecord per node | built |
-| 8 | Layer 1 for a composed plan whose task bodies the dependencies leave unordered: classify_chain() refuses only a pair of HOST nodes no path orders, not every plan with a HOST node and an unordered pair; under allow_chain(true) such a pair chains when both declare every byte they touch and share none, reads included; a static plan keeps the refusal for any such pair. Test: two unordered task bodies over disjoint data in a composed plan run as Chain with the forced scheduler's bytes, two that read one buffer stay on the scheduler, and a static plan's unordered pair stays refused | built |
+| 2 | Layer 1: plan classification, the in-order chain, back-to-back steps. Test: a chainable and a non-chainable plan give bit-identical outputs, and `RunReport` names the layer | verified |
+| 3 | Layer 2 for plans without device-sized nodes: record, finalize, replay, fallback on failure. Test: replay equals layer 1 bit for bit over many steps with per-step values changing, and a forced record failure falls back and logs once. Phase 6's opt-in implementation carries it out for both graph kinds | verified |
+| 4 | Device-side sizing in scan, sort and reduce so multi-pass sorting and reductions become replayable. Existing bit-equality tests hold on every layer | built |
+| 5 | Layer 1 for DynamicGraph as an opt-in: allow_chain(true) makes each composition classify its plan, so a chainable composed plan runs as a chain; off by default, so today's scheduler path is unchanged. Test: a composed plan gives bit-identical outputs on the chain and on the scheduler, and RunReport names the layer | verified |
+| 6 | Layer 2 for a graph that opts in with allow_replay(true), Graph or DynamicGraph, off by default: a chainable plan with no device-sized node, no task body, no State rule and no timed run is recorded at its first replayed run after each compile or composition and replayed with one submission per step; add_dynamic windows are recorded at capacity and read host words; a refusal names its reason, any record failure falls back to layer 1 for the plan's lifetime and logs once; RunReport names ExecutionLayer::Replay and RuntimeConfig::force_chain forces layer 1. Test: replay equals layer 1 bit for bit over many steps with a per-step window, for Graph and DynamicGraph | verified |
+| 7 | Submit funnel for the scheduler path, opt-in through RuntimeConfig::submit_funnel and off by default: per device, workers push ready kernel nodes into a lock-free ring and one thread submits them with the same queue, dependencies and per-node events (SUBMIT_FUNNEL.md). Test: a wide plan gives bit-identical outputs with the funnel on and off, profiling off and on, and a timed run keeps one NodeEventRecord per node | verified |
+| 8 | Layer 1 for a composed plan whose task bodies the dependencies leave unordered: classify_chain() refuses only a pair of HOST nodes no path orders, not every plan with a HOST node and an unordered pair; under allow_chain(true) such a pair chains when both declare every byte they touch and share none, reads included; a static plan keeps the refusal for any such pair. Test: two unordered task bodies over disjoint data in a composed plan run as Chain with the forced scheduler's bytes, two that read one buffer stay on the scheduler, and a static plan's unordered pair stays refused | verified |
 | 9 | Explicit-DAG Layer 2 recording: build `ChainReplay`'s `command_graph` via `command_graph::add`, each node naming its sources through `property::node::depends_on`, from the compiled DAG edges instead of linear `in_order` queue capture, keeping queue-recording/Layer 1 fallback on unsupported backends. Test: wide multi-lane DAGs match Scheduler bit for bit and show multi-lane wall-time reduction on CUDA | verified |
-| 10 | Replayable device-sized, late-window, and resolver nodes: stamp device-only late-count resolvers `SubmitForm::Fixed` and lift `ChainReplay` refusals for capacity-launched `DeviceSized` and `sized_from_device` `LateWindow` nodes. Test: scan, counting sort, reduce, and `sized_from_device` graphs run on `ExecutionLayer::Replay` with bit-identical outputs across varying live counts | building |
-| 11 | Device-resident ring-slotted parameter slab for `ChainReplay`: pack host-supplied `replay_words` into a contiguous device slab updated by one coalesced H2D copy per step, removing per-warp host-USM PCIe reads and lifting the inter-step `last_->wait_and_throw()` stall in `run(steps)`. Test: multi-step `LateWindow` replay matches Layer 1 bit for bit with one wait per run | planned |
-| 12 | Direct `SubmitForm::Fixed` kernel recording path for single-kernel BLAS/consumer dispatches (paired with `SushiBLAS::GraphTaskSink`), removing `ExecutionMode::Host` task wrapping for fixed-count `for_each`. Test: static graphs with independent fixed-count `for_each` nodes stay on Chain/Replay instead of falling back to Scheduler and match bit for bit | building |
-| 13 | Chained and replayed `RunBatch`: run batches whose plans are all chainable on one device through Layer 1 / Layer 2 on one device timeline with one completion signal or wait, falling back to Scheduler only when a plan is non-chainable. Test: multi-graph `RunBatch` matches per-graph `run()` bit for bit and reports `ExecutionLayer::Replay` or `Chain` | planned |
-| 14 | Host-only event guard in ChainRun::record_events: PendingEvent carries has_device_event so ForceReference tasks record a host span without calling get_profiling_info or logging UnreadableEvent. Done when: a profiled ChainRun containing a ForceReference task emits zero UnreadableEvent warnings and records a valid host span. | built |
+| 10 | Replayable device-sized, late-window, and resolver nodes: stamp device-only late-count resolvers `SubmitForm::Fixed` and lift `ChainReplay` refusals for capacity-launched `DeviceSized` and `sized_from_device` `LateWindow` nodes. Test: scan, counting sort, reduce, and `sized_from_device` graphs run on `ExecutionLayer::Replay` with bit-identical outputs across varying live counts. Missing: a window whose count or base lives in a device slot is refused | building |
+| 11 | Device-resident ring-slotted parameter slab for `ChainReplay`: pack host-supplied `replay_words` into a contiguous device slab updated by one coalesced H2D copy per step, removing per-warp host-USM PCIe reads, lifting `last_->wait_and_throw()` between steps, and supporting `Residency::Device` count buffers (`require_host_count` lifted on the engine side). Test: multi-step `LateWindow` replay matches Layer 1 bit for bit with one wait per run | planned |
+| 12 | Direct `SubmitForm::Fixed` kernel recording path for single-kernel BLAS/consumer dispatches (paired with `SushiBLAS` `LAYERED_EXECUTION` phase 28, ruling 11), removing `ExecutionMode::Host` task wrapping for fixed-count `for_each`. Test: static graphs with independent fixed-count `for_each` nodes stay on Chain/Replay instead of falling back to Scheduler and match bit for bit | verified |
+| 13 | Chained and replayed `RunBatch`: run batches whose plans are all chainable on one device through Layer 1 / Layer 2 on one device timeline with one completion signal or Phase 2b `ExternalSemaphoreOp` wait/signal (ruling 12), falling back to Scheduler only when a plan is non-chainable. Test: multi-graph `RunBatch` matches per-graph `run()` bit for bit and reports `ExecutionLayer::Replay` or `Chain` | planned |
+| 14 | Host-only event guard in ChainRun::record_events: PendingEvent carries has_device_event so ForceReference tasks record a host span without calling get_profiling_info or logging UnreadableEvent. Done when: a profiled ChainRun containing a ForceReference task emits zero UnreadableEvent warnings and records a valid host span. | verified |
 | 15 | The comparison in the tree (REPLAY_COST_MODEL.md): applications/benchmarks/graph_runtimes runs W1 to W5 of BENCHMARKS.md on the scheduler, the chain and the replay, as one run(steps) and as steps calls of run(1), and writes one CSV with median, interquartile range, 95th percentile, the layer RunReport named and the machine. Done when: sr bench graph_runtimes prints every row on CUDA and BENCHMARKS.md carries replay rows from it | verified |
 | 16 | A lean replayed step (REPLAY_COST_MODEL.md): event-less execute_graph when no window reads host words, and the step's own cost split by zones and cut where it does nothing for an untimed replay. Done when: phase 15 shows a replayed one-node step within 0.5 us of the graph launch floor L, bytes equal to layer 1 | withdrawn |
 | 17 | Lanes chosen by cost (REPLAY_COST_MODEL.md): a LanePlanner with single, every-edge and costed kinds over phase 9's explicit recording, device constants from a replay probe, edges between lanes pruned by per-lane vector clocks. Done when: phase 15 shows W2 at W = 256 in at most half of Raw CUDA Graph's row and W3 within 5% of it, outputs bit-identical to the scheduler | verified |
@@ -394,8 +381,4 @@ No open work.
 ## Open questions
 
 - What does `Graph::run` cost per node on each device after phases 1, 2 and 4, and across 16 to 1024
-  nodes after phases 9 to 13?
-- Phase 12 recorder seam: reuse `Recorder`'s existing `SubmitForm::Fixed` command-group path or add
-  a dedicated fixed-kernel helper for `SushiBLAS::GraphTaskSink`?
-- Phase 13 `RunBatch`: when a batch mixes `Replay` and `Chain` plans, report `ExecutionLayer::Chain`
-  as the batch layer alongside replayed step counts?
+  nodes after phases 10 to 13?

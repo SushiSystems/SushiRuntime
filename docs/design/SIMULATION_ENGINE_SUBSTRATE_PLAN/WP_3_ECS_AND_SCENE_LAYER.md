@@ -14,7 +14,8 @@ as a set of chunks, (c) **domain decomposition**: a chunk is the migration unit
 is that chunks make phase 3 region identity **mandatory** (chunks are sub-regions of a
 component's backing store), which is already on the critical path. Dense arrays would
 be simpler but cannot express streaming or migration cleanly, so they are rejected
-for this target.
+for this target. SushiEngine's chunks double from 32 to 65,536 rows for an archetype a kernel reads
+(its `ECS_AND_SCENE` topic).
 
 **Design: a thin ECS that compiles to the task graph:**
 

@@ -1,12 +1,9 @@
 # Phase 5: Consumer linkage and packaging
 
-**The problem.** There is no out-of-tree consumption path: no `install(EXPORT)`, no
-`SushiRuntimeConfig.cmake`, no version header, no namespaced target; the documented integration
-is "drop your .cpp into applications/examples/". The engine consumes the runtime by `add_subdirectory` of a
-sibling checkout (`sushiengine/cmake/Runtime.cmake:11-19`): workable for the monorepo-adjacent
-layout, but it means "pin a known-good runtime" is a checkout convention, not an artifact, and
-any third consumer (the VST host case in the audio plan, a dedicated server image, CI shards)
-inherits the whole source tree.
+**The problem.** Before this phase the runtime had no out-of-tree consumption path: no
+`install(EXPORT)`, no `SushiRuntimeConfig.cmake`, no version header and no namespaced target. The
+engine consumed it by `add_subdirectory` of a sibling checkout, so "pin a known-good runtime" was a
+checkout convention and any third consumer inherited the whole source tree.
 
 **The changes.**
 1. `install(EXPORT SushiRuntimeTargets NAMESPACE SushiRuntime::)` +

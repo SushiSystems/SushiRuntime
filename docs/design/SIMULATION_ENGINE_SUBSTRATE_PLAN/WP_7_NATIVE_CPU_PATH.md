@@ -1,8 +1,8 @@
 # Phase 8: Native CPU execution path, fully abstracted
 
-**Problem:** pure-CPU work (gameplay logic, AI, navigation, the CPU half of
-broadphase) currently routes through `q.submit(host_task)` (`scheduler.cpp:561-563`),
-adding SYCL submission overhead and requiring a live queue for plain C++.
+**Problem:** pure-CPU work (gameplay logic, AI, navigation, the CPU half of broadphase) was routed
+through `q.submit(host_task)`, which added SYCL submission overhead and required a live queue for
+plain C++.
 
 **Design: one branch, not a second scheduler (L13 + maintainability principle):**
 - A HOST task that does **not** submit device work runs directly on the worker

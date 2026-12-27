@@ -1,6 +1,6 @@
 # Profiling
 
-**Status:** Open — phases 1 to 4 building, written and not yet compiled or run
+**Status:** Open — phases 3 to be verified
 **About:** How SushiRuntime reports its own time to SushiProfiler and to any observer, and which timing leaves its public report.
 **Modules:** modules/foundation/profile, modules/foundation/report, modules/platform/observability, modules/surface/profiling
 
@@ -110,10 +110,10 @@ per-dispatch lines are at `TRACE`.
 
 | Id | Phase | State |
 | --- | --- | --- |
-| 1 | Capture and observer: the report types, the ledger's one writer and per-device pairing, the node table, the observer fan-out and device timing by attachment, and the removal of timing from `RunReport`. Done when: a test adds an observer to a runtime, runs a graph of three named nodes and reads a table with their names and records that name the device each ran on; the removed members are gone from the tree. | building |
-| 2 | Device source and registration: the `profiling` module, the source, the contributor, `register_profiler_parts()` and the track name. Done when: a session started with the registered parts records device spans joined to the node names, in the period that holds their start, with the device and driver in the record's environment. | building |
-| 3 | The runtime's zones, values and counters, the lock waits and the overhead benchmark. Done when: a session records the plan build, the run and the dispatch zones, and the benchmark prints the cost of a run of empty nodes at each level with the gate closed and open. | building |
-| 4 | Logging adoption: the silent places that now log, the counted drops and the throttles. Done when: each place named in the work's analysis logs the line it names, once, under its module's category, and `check_logging.py` passes. | building |
+| 1 | Capture and observer: the report types, the ledger's one writer and per-device pairing, the node table, the observer fan-out and device timing by attachment, and the removal of timing from `RunReport`. Done when: a test adds an observer to a runtime, runs a graph of three named nodes and reads a table with their names and records that name the device each ran on; the removed members are gone from the tree. | verified |
+| 2 | Device source and registration: the `profiling` module, the source, the contributor, `register_profiler_parts()` and the track name. Done when: a session started with the registered parts records device spans joined to the node names, in the period that holds their start, with the device and driver in the record's environment. | verified |
+| 3 | The runtime's zones, values and counters, the lock waits and the overhead benchmark. Done when: a session records the plan build, the run and the dispatch zones, and the benchmark prints the cost of a run of empty nodes at each level with the gate closed and open. | built |
+| 4 | Logging adoption: the silent places that now log, the counted drops and the throttles. Done when: each place named in the work's analysis logs the line it names, once, under its module's category, and `check_logging.py` passes. | verified |
 
 <!-- work:begin -->
 - [2026_10_26_PROFILER_AND_LOG_ADOPTION](../../agent/2026_10_26_PROFILER_AND_LOG_ADOPTION/SPEC.md): 1, 2, 3, 4

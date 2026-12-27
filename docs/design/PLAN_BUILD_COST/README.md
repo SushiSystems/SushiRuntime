@@ -1,6 +1,6 @@
 # Plan build cost
 
-**Status:** Open — phases 1-8 to be verified
+**Status:** Open — phases 1, 6-8 to be verified
 **About:** What recording and compiling a task graph costs per node and per build, and how it is kept low.
 **Modules:** `modules/engine/graph`, `modules/engine/dependency_tracking`
 
@@ -12,26 +12,23 @@ recorded and run operation 15 to 20 microseconds above the same kernel submitted
 library directly. A training step that records about a thousand operations pays that sum on every
 step whose recording changed.
 
-Nothing measures this cycle. `benchmark_graph.cpp` and `benchmark_run_overhead.cpp` record a graph
-once and run it many times, so neither sees a build.
+`benchmark_graph.cpp` and `benchmark_run_overhead.cpp` record a graph once and run it many times, so
+neither sees a build, and before phase 1 nothing measured this cycle.
 
-Reading the path a build takes shows where a build spends work that does not depend on the graph:
+Reading the path a build took before this topic showed work that did not depend on the graph:
 
-- `PlanCache::build` constructs a `TaskGraph` each time. Its `DependencyTracker` holds 1024
-  cache-line-aligned shards, 64 KiB that is zeroed on construction, and makes its own
+- `PlanCache::build` constructed a `TaskGraph` each time. Its `DependencyTracker` holds 1024
+  cache-line-aligned shards, 64 KiB that is zeroed on construction, and made its own
   `EpochManager`.
-- `DependencyTracker::reset()` walks all 1024 shards whether or not any holds history. A build
-  through the splice path runs it twice: once in `take_nodes()` and once in `finish_compile()`.
-- `finish_compile()` builds an `unordered_map` from node to in-degree for its cycle check on every
+- `DependencyTracker::reset()` walked all 1024 shards whether or not any held history. A build
+  through the splice path ran it twice: once in `take_nodes()` and once in `finish_compile()`.
+- `finish_compile()` built an `unordered_map` from node to in-degree for its cycle check on every
   compile, a one-node graph included.
-- A node costs one `NodeEntry` and two `RawNodeEntry` heap blocks while it is recorded, and each
-  access costs one `AccessNode`. All four are freed again before the build returns.
-- `DependencyTracker::resolve` walks the access history of a shard until it meets a write that
-  covers the new region. Disjoint regions of one buffer never cover each other, so recording `N`
-  tiles of a buffer walks `N * (N - 1) / 2` history entries.
-
-What each of these costs in time is not known. The reading gives the work done, not its share of
-the 15 to 20 microseconds.
+- A node cost one `NodeEntry` and two `RawNodeEntry` heap blocks while it was recorded, and each
+  access cost one `AccessNode`. All four were freed again before the build returned.
+- `DependencyTracker::resolve` walked the access history of a shard until it met a write that
+  covered the new region. Disjoint regions of one buffer never cover each other, so recording `N`
+  tiles of a buffer walked `N * (N - 1) / 2` history entries.
 
 ## Solution
 
@@ -164,22 +161,17 @@ only one in flight.
 
 ### Single-device fast path in placement and coherence (phase 7)
 
-`plan_region_coherence` (`modules/engine/graph/source/region_coherence.cpp:102`) returns early only
-when `devices().count() < 2`. On any workstation with both a GPU and a CPU (`devices().count() ==
-2`), a single-device graph still allocates `CoherencePlanner`, two `std::set` objects,
-`USMInstanceAllocator`, and `DirectoryPlannedNodeFactory`. `GraphPartition::answer`
-(`modules/engine/graph/source/graph_partition.cpp:56`) similarly constructs `planning_executors()`
-and `make_graph_partition_problem` even when every node is bound to device 0 with no rules or
-splits.
+On a workstation with a GPU and a CPU (`devices().count() == 2`) a graph that stays on one device
+needs neither a partition nor a coherence plan. One predicate, `all_nodes_on_single_device()`
+(`modules/engine/graph/include/SushiRuntime/graph/single_device_check.hpp`), checks the invariants
+of both in one place: no placement rule or stated placement, no split, no late binding, and every
+referenced buffer resident on the default device with no valid copy elsewhere, neither borrowed nor
+host-only.
 
-Phase 7 is gated on phase 1's `benchmark_plan_cycle` profiling zones (`plan.partition` and
-`plan.coherence`) showing a share over 1 microsecond per node on a single-device graph. One pure
-predicate `all_nodes_on_single_device(nodes, default_device, placement_rules, buffer_homes)` in
-`modules/engine/graph/` checks both modules' invariants in one place: no placement override, no
-split, no remote worker, and every referenced buffer already resident on that device with no dirty
-home elsewhere. When it holds, `GraphPartition::place` stamps `default_device` in one linear pass
-with zero heap allocations and `plan_region_coherence` returns an empty `CopyPlan`. Any buffer
-whose current home differs returns `std::nullopt` and runs the full `CoherencePlanner`.
+When it holds, `GraphPartition::place` (`modules/surface/api/source/graph_partition.cpp`) returns at
+once without building the partition problem, and `plan_region_coherence`
+(`modules/surface/api/source/region_coherence.cpp`) returns an empty `CopyPlan` without a
+`CoherencePlanner`. In every other case both run in full.
 
 ### Reusable arena and dense node-indexed build tables (phase 8, Tier 2)
 
@@ -194,16 +186,16 @@ bump arena, flat `node_id`-indexed arrays, and inline small-vector fan-in buffer
 
 | Id | Phase | State |
 | --- | --- | --- |
-| 1 | A benchmark of the record, build and run cycle. Done when: benchmark_plan_cycle prints the host time per node of rerun, rebuild and tiles at 1, 16 and 256 nodes. | planned |
-| 2 | A tracker that knows whether it holds history. Done when: a test resets an empty tracker and a filled one, and the rebuild row states the gain. | planned |
-| 3 | A task graph used again. Done when: a test shows restart() issues the indices a new graph issues, and PlanCache constructs one TaskGraph in its lifetime. | planned |
-| 4 | A cycle check that costs what the graph can hide. Done when: a graph of independent nodes compiles without the check and every cycle test still refuses its cycle. | planned |
-| 5 | Recording entries from a block. Done when: a second build of the same recording allocates no NodeEntry, RawNodeEntry or AccessNode. | planned |
-| 6 | History by buffer. Done when: an access walks only its own buffer's history, the edge tests pass unchanged, and the tiles row states what remains. | planned |
+| 1 | A benchmark of the record, build and run cycle. Done when: benchmark_plan_cycle prints the host time per node of rerun, rebuild and tiles at 1, 16 and 256 nodes. | built |
+| 2 | A tracker that knows whether it holds history. Done when: a test resets an empty tracker and a filled one, and the rebuild row states the gain. | verified |
+| 3 | A task graph used again. Done when: a test shows restart() issues the indices a new graph issues, and PlanCache constructs one TaskGraph in its lifetime. | verified |
+| 4 | A cycle check that costs what the graph can hide. Done when: a graph of independent nodes compiles without the check and every cycle test still refuses its cycle. | verified |
+| 5 | Recording entries from a block. Done when: a second build of the same recording allocates no NodeEntry, RawNodeEntry or AccessNode. | verified |
+| 6 | History by buffer. Done when: an access walks only its own buffer's history, the edge tests pass unchanged, and the tiles row states what remains. | built |
 | 7 | Single-device fast path in GraphPartition and plan_region_coherence, gated on phase 1 showing a share over 1 us per node. Done when: a single-device graph on a two-device runtime produces the same placement and CopyPlan as the full planner and cuts rebuild_changed host time. | built |
 | 8 | Reusable bump arena, dense node-indexed build arrays, and small-buffer fan-in for plan rebuilds (Tier 2, gated on zone profiling). Done when: 256-node rebuild_changed - rerun drops from 1.04 us/node toward <= 0.30 us/node with identical compiled plans. | planned |
 
 ## Open questions
 
-- What share of the build is `GraphPartition::place` and `plan_region_coherence` on a single-device
-  graph? Phase 1's `plan.partition` and `plan.coherence` zones answer it and gate phase 7.
+- Which part of a rebuild holds the 1.04 us a node that phase 7 left at 256 nodes? Phase 1's zones
+  answer it and gate phase 8.

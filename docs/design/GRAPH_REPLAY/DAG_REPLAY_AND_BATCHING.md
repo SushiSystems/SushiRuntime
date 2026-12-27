@@ -1,53 +1,48 @@
 # DAG replay, device-sized capture, and batched chains
 
-Phases 9 to 13 of [GRAPH_REPLAY](README.md). This page maps why device graphs still lose to the
-CPU at higher node counts and sets the runtime architecture that fixes it.
+Phases 9 to 13 of [GRAPH_REPLAY](README.md). This page holds why device graphs lost to the CPU at
+higher node counts and the runtime architecture that answers it.
 
-## Root causes verified in the tree
+## The four causes
 
-Reading the execution, task, and API modules beside SushiBLAS and SushiEngine isolates four
-structural bottlenecks on the runtime side.
+Reading the execution, task and API modules beside SushiBLAS and SushiEngine before phase 9 gave
+four structural bottlenecks on the runtime side. Phase 9 removed the second. Phase 12 and the built
+part of phase 10 removed the first, except for a window with a device slot. The third and the fourth
+stand.
 
-### 1. Layer 2 is unreachable from real consumer graphs
+### 1. Layer 2 was unreachable from real consumer graphs
 
-`ChainReplay` (`modules/engine/execution/source/chain_replay.cpp`) exists and passes its unit
-tests, yet real simulation graphs from SushiEngine never enter it:
+`ChainReplay` (`modules/engine/execution/source/chain_replay.cpp`) passed its unit tests, yet no
+simulation graph of SushiEngine entered it:
 
-- **Task-body refusal (`chain_replay.cpp:255`).** Every fixed-count `Compute::for_each` in
-  SushiEngine lowers through `SushiBLAS::IndexOps::for_each` and `GraphTaskSink::add_pair` to
-  `Recorder::task(...)` (`ExecutionMode::Host`, `submits_device_work_ = true`,
-  `SubmitForm::StepBound`). `ChainReplay` refuses every `ExecutionMode::Host` node. Worse, on a
-  static `Graph`, `classify_chain()` (`chain_plan.cpp:284-294, 360-364`) defaults to
-  `UnorderedHostWork::Refused`: any two independent fixed-count `for_each` nodes demote the entire
-  graph off `ChainRun` onto `TaskScheduler`, where `SubmitFunnel` is off by default and every node
-  pays multi-threaded driver lock contention (65 to 208 us per submit in
-  [SUBMIT_FUNNEL.md](SUBMIT_FUNNEL.md)) plus a `host_dependencies` vector allocation
-  (`task_submission.cpp:58, 115`).
-- **Late-window device-count refusal (`chain_replay.cpp:261-265`).** Every late-count `for_each`
-  (every ECS chunk system and most matter kernels) lowers through `sized_from_device(...)`, which
-  sets `bindings->device_count`. `ChainReplay` refuses every `LateWindow` with a device count or
-  base slot, even though `late_window.hpp:231-250` already launches those kernels at fixed
-  `capacity` and reads `*count_slot` on the device.
-- **Device-sized primitive and resolver refusals (`chain_replay.cpp:266-271`).** Late-count
-  reductions, prefix scans, segmented reductions, and counting sorts emit `SubmitForm::DeviceSized`
-  plus a count-resolver node from `emit_late_count_resolver.hpp:65`, which leaves
-  `SubmitForm::StepBound`. `ChainReplay` refuses both, even though `emit_device_sized.hpp:105`
-  already launches at fixed `capacity` and bounds-checks `*live_count` on the device. Grid sort and
-  reductions are roughly 79% of a matter substep's dispatches (`README.md`).
+- **Task-body refusal.** `ChainReplay` refuses every `ExecutionMode::Host` node, and every
+  fixed-count `Compute::for_each` in SushiEngine was one: it lowered through
+  `SushiBLAS::IndexOps::for_each` to `Recorder::task(...)`. On a static `Graph` any two independent
+  ones also demoted the whole graph to `TaskScheduler`, since `classify_chain()` refuses unordered
+  host work there (`UnorderedHostWork::Refused`), and each node then paid the driver's locks
+  ([SUBMIT_FUNNEL.md](SUBMIT_FUNNEL.md)) and a `host_dependencies` vector. Such a launch is now a
+  `SubmitForm::Fixed` command group, which chains and records.
+- **Late-window refusal.** Every late-count `for_each` (every ECS chunk system and dynamic
+  `CONTINUUM` tile or particle kernel) lowers through `sized_from_device(...)`, which sets
+  `bindings->device_count`. `ChainReplay` refuses every `LateWindow` with a device count or base
+  slot, although `late_window.hpp` launches those kernels at a fixed `capacity` and reads the slot on
+  the device. This refusal stands.
+- **Device-sized primitives and resolvers.** Late-count reductions, prefix scans, segmented
+  reductions and counting sorts emit `SubmitForm::DeviceSized` plus a count-resolver node. Both were
+  refused; both record now, the resolver as `Fixed` when no host provider feeds it.
 
-### 2. Single-lane serialization destroys GPU concurrency
+### 2. Single-lane serialization destroyed GPU concurrency
 
-Both `ChainRun` (`chain_run.cpp:62`) and `ChainReplay` (`chain_replay.cpp:185-201`) submit nodes
-sequentially onto one `in_order` queue. Recording from an `in_order` queue produces a linear
-single-lane `command_graph`, inserting an implicit full-grid barrier between every pair of
-consecutive nodes.
+Before phase 9 `ChainReplay` recorded from an `in_order` queue, which gives a linear single-lane
+`command_graph`: an implicit full-grid barrier between every pair of consecutive nodes. `ChainRun`
+still submits its nodes one after another onto one `in_order` queue.
 
 `SUBMIT_FUNNEL.md` already measured the penalty on the target RTX 3080 Ti (51-node DAG, ~24 us per
 kernel, profiling off):
 
 | Shape | Lanes | Wall time (us) |
 | --- | --- | --- |
-| Recorded `command_graph`, 1 lane (today's `ChainReplay` shape) | 1 | 1006 |
+| Recorded `command_graph`, 1 lane (the shape before phase 9) | 1 | 1006 |
 | Recorded `command_graph`, 4 lanes | 4 | 267 |
 | Recorded `command_graph`, 12 lanes | 12 | 195 |
 | Funnelled single in-order queue | 12 | 1059 |
@@ -82,8 +77,8 @@ pack them into `RunBatch` and lose Layer 1 and Layer 2 altogether.
 
 ### Explicit-DAG `command_graph` construction (phase 9)
 
-Replace `in_order` queue recording in `ChainReplay` with `sycl_ext_oneapi_graph`'s explicit graph
-building API (`command_graph<graph_state::modifiable>`).
+`ChainReplay` records through `sycl_ext_oneapi_graph`'s explicit graph building API
+(`command_graph<graph_state::modifiable>`).
 
 - Allocate one `sycl::ext::oneapi::experimental::node` per `CompiledGraph` node by calling
   `graph.add([&](sycl::handler& h) { ... })` in topological order.
@@ -189,8 +184,10 @@ the highest layer all constituent plans support instead of hardcoding `Execution
 - **`RunBatch` layer dispatch** reuses `ChainRun` and `ChainReplay` step submitters through one
   internal sequence interface rather than duplicating submission loops inside `step_run.cpp`.
 - **Cross-repo contract:** Phase 12 requires a matching update in `SushiBLAS`
-  (`GraphTaskSink::add_pair` / `TaskRecorder::record_pair`) so fixed-count `IndexOps::for_each`
-  targets the direct kernel path rather than `Recorder::task`.
+  (`LAYERED_EXECUTION` phase 28: `GraphTaskSink::add_pair` / `TaskRecorder::record_pair`) so
+  fixed-count `IndexOps::for_each` targets `Recorder`'s `SubmitForm::Fixed` command-group path
+  rather than `Recorder::task`. Phase 11 pairs with SushiEngine lifting `require_host_count` so
+  `Residency::Device` count buffers flow directly into device-resident parameter slabs.
 
 ## Verification and measurement plan
 
@@ -204,16 +201,18 @@ Nothing in phases 9 to 13 is assumed to beat the CPU until measured on the targe
    Measure wall time per step across 16, 64, 256, and 1024 nodes (both 1-lane chain and wide
    multi-lane DAGs) comparing `HostStepRun`, `Scheduler`, `ChainRun`, 1-lane `ChainReplay`, and
    explicit-DAG `ChainReplay`.
-3. **Hardware verification (Nsight Systems / Nsight Compute):** Confirm a multi-graph matter tick
-   issues one batched graph sequence with concurrent kernel overlap inside `CUgraphExec`, zero
-   inter-substep `cuStreamSynchronize` stalls, and zero PCIe reads from host-USM count words.
+3. **Hardware verification (Nsight Systems / Nsight Compute):** Confirm a multi-graph `CONTINUUM`
+   and `ECS` tick issues one batched graph sequence with concurrent kernel overlap inside
+   `CUgraphExec`, zero inter-substep `cuStreamSynchronize` stalls, and zero PCIe reads from
+   host-USM count words.
 
-## Owner decisions needed before implementation
+## Owner decisions (decided 2026-12-17)
 
-1. **Phase 12 recorder seam (Boundary 5):** Should `SushiBLAS::GraphTaskSink` target an existing
-   `Recorder::kernel` / raw command-group verb directly, or add a named fixed-command-group helper
-   on `SushiRuntime::Recorder`? Recommendation: reuse `Recorder`'s existing `SubmitForm::Fixed`
-   command-group path so no redundant public verb is introduced.
+1. **Phase 12 recorder seam:** Reuse `Recorder`'s existing `SubmitForm::Fixed` command-group path
+   (paired with `SushiBLAS` `LAYERED_EXECUTION` phase 28) rather than introducing a duplicate
+   public verb. The path bound no operand and named no device, so on 2026-12-22 its verb
+   `raw_kernel` gained the handle form `task` has, and `dispatch_device()` names the device the
+   command group is built for.
 2. **Phase 13 `RunBatch` mixed-layer reporting:** When a batch mixes `Replay` and `Chain` plans,
-   report `ExecutionLayer::Chain` (the lowest layer used) and record replayed step counts in
-   `RunReport`? Recommendation: yes; never over-report `Replay` when any graph ran on `Chain`.
+   report `ExecutionLayer::Chain` alongside per-layer step counts in `RunReport` so `Replay` is
+   never over-reported.

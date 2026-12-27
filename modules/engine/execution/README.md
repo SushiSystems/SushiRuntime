@@ -504,5 +504,5 @@ Why each source file behaves as it does is on [the implementation reference](REF
 ## Designs
 
 <!-- designs:begin -->
-- [GRAPH_REPLAY](../../../docs/design/GRAPH_REPLAY/README.md): SushiEngine's matter device solver is launch-bound on the device.
+- [GRAPH_REPLAY](../../../docs/design/GRAPH_REPLAY/README.md): High-node-count simulation graphs (SushiEngine's CONTINUUM and ECS device pipelines) are launch-bound unless replayed as one submission.
 <!-- designs:end -->

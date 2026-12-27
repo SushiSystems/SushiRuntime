@@ -1,6 +1,6 @@
 # SushiRuntime: engine backbone refactor
 
-**Status:** Open — phases 3 to 5 built; phases 1, 2 and 7 building, 2b unbuilt; phases 6, 8 and 9 planned and not re-checked
+**Status:** Open — phases 1-9 to be verified
 **About:** The runtime's simulation core is already the right machine: dependency-inferred DAG, compile-once replay, late-bound sizes and bases, fixed-order deterministic reductions, interval-exact...
 **Modules:** none
 
@@ -9,18 +9,15 @@ The reductions, the prefix scan and the counting sort this page names are SushiB
 
 ## Problem
 
-The runtime's simulation core is already the right machine: dependency-inferred DAG, compile-once
-replay, late-bound sizes and bases, fixed-order deterministic reductions, interval-exact region
-boundaries, an async step; LAYERED_EXECUTION phases 16 to 22 all built and verified on the branch. The gaps that remain are
-not in the compute model; they are at the **edges**: the branch is unmerged and unadopted
-(phase 1), simulation results cannot reach Vulkan without a host round-trip (phase 2), the runtime
-behaves as the machine's sole tenant (phase 3), the build flags undermine the determinism the API
-promises (phase 4), no out-of-tree consumer can link it (phase 5), and no player machine can run it
-(phase 6). Those six, in that order, are the backbone refactor. Phases 7, 8 and 9 are the maturation tail.
+When this plan was written the runtime's simulation core was the right machine: a
+dependency-inferred DAG, compile-once replay, late-bound sizes and bases, fixed-order deterministic
+reductions, interval-exact region boundaries and an async step. The gaps were at the **edges**: the
+branch was unmerged and unadopted (phase 1), simulation results could not reach Vulkan without a
+host round-trip (phase 2), the runtime behaved as the machine's sole tenant (phase 3), the build
+flags undermined the determinism the API promises (phase 4), no out-of-tree consumer could link it
+(phase 5), and no player machine could run it (phase 6). Those six, in that order, are the backbone
+refactor. Phases 7, 8 and 9 are the maturation tail. The phase table says which of them stand.
 
-Three facts reorder every plan written before this one. LAYERED_EXECUTION phases 16 to 22 exist and the engine did not
-know. The engine has adopted part of the new surface, and the call-site counts and the hand-built
-stand-ins it listed are in the evidence.
 Where the runtime was absent, the engine routed around it and recorded why: audio's real-time mix
 sidesteps the runtime, the atmosphere tier chose Vulkan compute and wrote the reason down, and
 cosmetic particles and skinning shipped as Vulkan compute with the runtime's SYCL kernel surviving
@@ -66,11 +63,10 @@ instantiated the template. Both repos adopt the build rule: every public runtime
 leans on has at least one engine-side TU that instantiates it, and every runtime feature ships
 with a consumer-shaped example compiled in CI.
 
-**P6: Co-tenant, not sole tenant.** The runtime today assumes it owns the machine: workers
-pinned to cores 0…N−1, `hardware_concurrency()` threads, a background rebalancer on by default, a
-process-global allocation mutex. Inside a game it shares the machine with a render thread, an
-audio callback, asset I/O, and the OS compositor. Every scheduling default gets re-examined under
-that assumption.
+**P6: Co-tenant, not sole tenant.** Inside a game the runtime shares the machine with a render
+thread, an audio callback, asset I/O and the OS compositor. Before phase 3 it assumed it owned the
+machine: workers pinned to cores 0…N−1, `hardware_concurrency()` threads and a background
+rebalancer on by default. Every scheduling default is chosen for a shared machine.
 
 ### What this plan deliberately does not do
 
@@ -106,7 +102,7 @@ share.
 | Phase | Title | Size | What it unblocks |
 |---|---|---|---|
 | Phase 1 | Merge & adopt LAYERED_EXECUTION phases 16 to 22 | S (runtime) + M (engine) | P8 collision-in-graph, islands, engine deletes its reduction; ends the two-truths state |
-| Phase 2 | Vulkan interop: external memory import + sync export | L | Zero-copy palettes, soft-body vertices, VFX sim, render extract: the four recorded consumers |
+| Phase 2 | Vulkan interop: external memory import + sync export | L | Zero-copy `CONTINUUM` skins/fields, VFX sim, render extract, skinning palettes |
 | Phase 3 | Co-tenancy: thread & scheduling policy | M | Editor/game co-existence, audio thread safety, jitter floor |
 | Phase 4 | Determinism contract: flags, fp64, conformance | S–M | SushiLoop rollback guarantee; kills the silent `-march=native`/`/fp:fast` hazard |
 | Phase 5 | Consumer linkage & packaging | M | `find_package(SushiRuntime)`, out-of-tree engine builds, versioned pinning |
@@ -156,10 +152,11 @@ Every package lands with the test that would fail without it, per house rule.
 | Phase 7 item 2 | `rebind` + next `run()` rebuilds; stale-pointer path impossible by construction | animation-style manual realloc + silent capture hazard |
 | Phase 8 item 1 | `wait_for` returns at deadline with step still running; later `wait` completes it | only blocking `wait()` exists |
 
-The request register lives in the engine (`sushiengine/docs/slop/physics_system.md` §18, to be
-corrected under phase 1). The runtime-side histories are
-[`PHYSICS_SUBSTRATE_REQUIREMENTS.md`](../LAYERED_EXECUTION/PHYSICS_SUBSTRATE_REQUIREMENTS.md) and
-the physics substrate implementation document in the version history. The long-horizon substrate program is
+The engine-side execution and simulation contracts live in SushiEngine's
+`docs/design/EXECUTION/README.md` and `docs/design/CONTINUUM/README.md` (the owner ended work on the
+legacy matter, water, atmosphere, and rigid-body solvers on 2026-12-17). The runtime-side
+histories are [`PHYSICS_SUBSTRATE_REQUIREMENTS.md`](../LAYERED_EXECUTION/PHYSICS_SUBSTRATE_REQUIREMENTS.md)
+and the physics substrate implementation document in the version history. The long-horizon substrate program is
 [`SIMULATION_ENGINE_SUBSTRATE_PLAN.md`](../SIMULATION_ENGINE_SUBSTRATE_PLAN/README.md), whose phase 5
 (reductions, delivered) and phase 6 (multi-device, long horizon) this plan slots around, and whose
 phase 8 (native CPU path) is referenced by phase 6b.
@@ -173,8 +170,8 @@ phase 8 (native CPU path) is referenced by phase 6b.
 | 3 | [Co-tenancy](BB_2_CO_TENANCY.md): thread and scheduling policy | built |
 | 4 | [Determinism contract](BB_3_DETERMINISM_CONTRACT.md): flags, fp64, conformance | built |
 | 5 | [Consumer linkage and packaging](BB_4_CONSUMER_LINKAGE.md) | built |
-| 6 | [The ship path](BB_5_SHIP_PATH.md): multi-vendor, AOT, cache, zero-device | planned |
-| 7 | [Data-plane maturation](BB_6_DATA_PLANE.md): the pool decision is done, the rest is open | building |
+| 6 | [The ship path](BB_5_SHIP_PATH.md): multi-vendor, AOT, cache, zero-device. Built: a list of vendors and architectures per build, a creation that returns an error without a device, the redistributable files and `sr package`, CUDA on Windows. Missing: the kernel cache directory and the cold-start benchmark (6c) | building |
+| 7 | [Data-plane maturation](BB_6_DATA_PLANE.md): the pool decision, the reused report and SushiBLAS's fixed-order device sort are done. Missing: batched ranges and transfer nodes (item 1), a rebound buffer (item 2) and the place of `State` in the API (item 6) | building |
 | 8 | [Async depth](BB_7_ASYNC_DEPTH.md): pipelined steps, deadlines | planned |
 | 9 | [Platform posture](BB_8_PLATFORM_POSTURE.md): decide, document, spike | planned |
 
@@ -186,8 +183,8 @@ No open work.
 
 ## Open questions
 
-- Phases 6, 8, 9 and the rest of phase 7 have not been re-checked against the tree; their states
-  above are the plan's, not a verified reading.
-- Phase 2b: a timeline-semaphore signal (`run_async(SignalDescriptor)`) or the run's final events per
-  imported buffer. The design decides against both toolchains at implementation.
-- Phase 1, engine side: whether the engine has a segmented-reduce case at all.
+- Phase 2b is locked to `VK_SEMAPHORE_TYPE_TIMELINE` wait/signal attachment (`ExternalSemaphoreOp`)
+  on Chain, Replay, and `RunBatch` (decided 2026-12-17), paired with `BB_6` `add_download` for
+  1-tick pipelined async D2H diagnostic readback.
+- Phase 1's adoption by the engine's legacy physics is closed (owner ruling 2026-12-17); new engine
+  adoption targets `CONTINUUM` and `ECS`.

@@ -12,7 +12,8 @@ findings 3.4 deque overflow, findings 3.5 magazine teardown. Optionally findings
   `err` for *this run* and stops new dispatch **without** latching the pool-level
   `shutdown_requested`. `arm_for_execution` resets the run-state.
 - Deque: spill-on-overflow or grow; remove the silent-drop branch.
-- Magazine: liveness flag checked in the destructor.
+- Magazine: gone. The pool was deleted with it, since a run allocates nothing
+  ([data plane](../ENGINE_BACKBONE_REFACTOR/BB_6_DATA_PLANE.md), item 4).
 
 **Files:** `event_polling.hpp`, `scheduler.cpp`, `task_scheduler.hpp`,
 `execution_engine.cpp`, `memory_pool.hpp`, `usm_allocator.*`.

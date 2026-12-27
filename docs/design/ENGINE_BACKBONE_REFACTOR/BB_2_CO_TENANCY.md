@@ -1,11 +1,10 @@
 # Phase 3: Co-tenancy, thread and scheduling policy
 
-**The problem.** `Runtime::create()` today spawns `hardware_concurrency()` workers and pins
-worker *i* to core *i* (`scheduler.cpp:63-67, 343`): worker 0 lands on the same core as the
-engine's main thread; the render thread, audio callback and job system fight the full-width pool.
-A background rebalancer thread runs a 5 ms heartbeat by default and is documented as a
-determinism/jitter hazard (`runtime.hpp:191-197`). Idle workers wake every 10 ms regardless.
-There is no knob for any of it: `RuntimeConfig` has exactly one field.
+**The problem.** Before this phase `Runtime::create()` spawned `hardware_concurrency()` workers and
+pinned worker *i* to core *i*: worker 0 landed on the core of the engine's main thread, and the
+render thread, the audio callback and the job system fought the full-width pool. A background
+rebalancer ran a 5 ms heartbeat by default, a documented determinism and jitter hazard, and idle
+workers woke every 10 ms regardless. No setting changed any of it: `RuntimeConfig` had one field.
 
 **The change: `RuntimeConfig` becomes the co-tenancy contract:**
 
