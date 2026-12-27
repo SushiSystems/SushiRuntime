@@ -368,7 +368,7 @@ floor's modelled step and devices; and `to_text()` for a log. Each graph keeps i
 `Graph::partition_report()` and `DynamicGraph::partition_report()` report that graph's plan and runs;
 `Runtime::partition_report()` reports the graph that partitioned last, and has no rows once that graph is
 gone. A runtime with work sharing on and two devices or more partitions a graph that touches a
-`Residency::Planned` buffer. Before that the report has no rows. A job no plan fits is refused at compile
+`Residency::Planned` buffer or holds a node that states a split. Before that the report has no rows. A job no plan fits is refused at compile
 with `AllocationFailed` and each pool's shortfall. The rows come from `PartitionSession::report()` of the
 `partition_session` module.
 
