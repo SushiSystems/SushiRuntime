@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 2026-12-27 — deps: Raised `sushicore` to 0.30.0, whose commands know what a build is for (`cli/pyproject.toml`).
 - 2026-12-26 — cli: Raised sushicore to 0.29.4, whose build gate stands before the driver of SushiSYCL and counts its memory (`cli/pyproject.toml`).
 - 2026-12-26 — execution: Added graph replay on the CPU of SushiSYCL; an opted-in graph ran there as a chain (`replays_on()`).
 - 2026-12-26 — cli: Fixed `sr bench graph_runtimes --contenders` compiling the contenders without reading the `build_jobs` key (`graph_runtimes_bench.py`).
