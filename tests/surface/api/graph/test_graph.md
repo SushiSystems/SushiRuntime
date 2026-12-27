@@ -245,9 +245,10 @@ The comparison is on raw bytes, as the suite requires. The expectations run in
 ### `RepeatedConfigurationsAgreeByteForByte`
 
 The same configuration, run again, must land on the same bytes.
-`OutputIsByteEqualAcrossWorkerCounts` varies the pool size. This test varies nothing and relies on
-the run-to-run scheduling jitter of an unchanged pool (which steal wins a race, which worker parks)
-to expose a dependence on order.
+Both runs use one host runtime, whose `SeededExecutor` draws which pending node runs next. The second
+run goes on in the seeded sequence where the first stopped, so the two may run the nodes in different
+orders. No worker pool takes part: a repeat on a pool is
+`EveryOutputBufferIsByteEqualAcrossRunsAndWorkerCounts`.
 
 | Test | What it proves |
 | --- | --- |
