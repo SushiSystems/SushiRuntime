@@ -56,7 +56,7 @@ namespace SushiRuntime
     {
         namespace
         {
-            /** @brief Spells a filter as "cpu=yes, gpu=no, accelerator=no, require_fp64=no". */
+            /** @brief Spells a filter as "cpu=yes, gpu=no, accelerator=no, require_fp64=no, ...". */
             std::string describe(const DeviceFilter& config)
             {
                 std::string text = "cpu=";
@@ -67,6 +67,8 @@ namespace SushiRuntime
                 text += config.include_accelerator ? "yes" : "no";
                 text += ", require_fp64=";
                 text += config.require_fp64 ? "yes" : "no";
+                text += ", require_kernels=";
+                text += config.require_kernels ? "yes" : "no";
                 return text;
             }
 
@@ -102,8 +104,9 @@ namespace SushiRuntime
                 DeviceIdentity identity;
             };
 
-            /** @brief Returns whether the filter admits the device; logs a device dropped for fp64. */
-            bool admitted(const DeviceFilter& config, const DeviceDescriptor& entry)
+            /** @brief Returns whether the filter admits the device; logs one dropped for a feature. */
+            bool admitted(const DeviceFilter& config, const DeviceDescriptor& entry,
+                          KernelSupport& kernels)
             {
                 if (!admits_class(config, entry.kind))
                     return false;
@@ -114,6 +117,14 @@ namespace SushiRuntime
                     SR_LOG_INFO(K_TOPOLOGY_LOG_CATEGORY,
                                 "Skipping device [{}]: no fp64 support and require_fp64 is set.",
                                 entry.name);
+                    return false;
+                }
+
+                // Asked last, because the answer can take a launch on the device.
+                if (config.require_kernels && !kernels.runs_kernels(entry))
+                {
+                    SR_LOG_INFO(K_TOPOLOGY_LOG_CATEGORY,
+                                "Skipping device [{}]: this program holds no kernel for it.", entry.name);
                     return false;
                 }
                 return true;
@@ -261,8 +272,9 @@ namespace SushiRuntime
             return address;
         }
 
-        HardwareDiscovery::HardwareDiscovery(DeviceEnumerator& enumerator, NUMAReader& reader) noexcept
-            : enumerator_(enumerator), reader_(reader)
+        HardwareDiscovery::HardwareDiscovery(DeviceEnumerator& enumerator, NUMAReader& reader,
+                                             KernelSupport& kernels) noexcept
+            : enumerator_(enumerator), reader_(reader), kernels_(kernels)
         {
         }
 
@@ -281,7 +293,7 @@ namespace SushiRuntime
             std::unordered_set<int> seen_cpu_numa;
             for (DeviceDescriptor& entry : *listed)
             {
-                if (!admitted(config, entry))
+                if (!admitted(config, entry, kernels_))
                     continue;
 
                 HardwareNode node = node_of(entry);

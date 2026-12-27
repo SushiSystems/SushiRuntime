@@ -48,6 +48,12 @@ namespace SushiRuntime
          * @see modules/foundation/machine/README.md
          */
         bool require_fp64 = false;
+
+        /**
+         * @brief Drops devices the program was not compiled for; on by default.
+         * @see modules/foundation/machine/README.md
+         */
+        bool require_kernels = true;
     };
 
     /**

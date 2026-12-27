@@ -81,6 +81,10 @@ it is the one place an id maps back to a SYCL device.
 `InMemoryDeviceEnumerator` (`in_memory_device_enumerator.hpp`) returns the list it was built
 with, or, built by `failing()`, a fixed error.
 
+`KernelSupport` answers whether the program can launch a kernel on a listed device.
+`SYCLKernelSupport` (`sycl_kernel_support.hpp`) asks SYCL, and `InMemoryKernelSupport`
+(`in_memory_kernel_support.hpp`) refuses the names it was built with.
+
 `NUMAReader` answers whether it holds a topology, the NUMA node of the first processing unit,
 and the PCI address text of the first GPU it lists whose name a device's name holds.
 `HwlocNUMAReader` (`hwloc_numa_reader.hpp`) loads the machine's hwloc topology with its I/O
@@ -182,6 +186,20 @@ them, do not change when the selector lists the devices in another order.
 `require_fp64` is checked while devices are enumerated, not at kernel launch. A
 double-precision kernel on a device without fp64 fails inside the driver with a message that
 names neither the device nor the aspect. Discovery names the device it dropped and why.
+
+#### Kernels are checked at discovery
+
+A HIP image runs on one AMD ISA, so a program compiled for a Radeon RX 9060 XT holds nothing the GPU
+of a Ryzen processor can run. The driver lists both. `require_kernels`, on by default, drops the
+second at discovery and logs its name; without it the first kernel placed there fails in the driver.
+
+`SYCLKernelSupport` asks `sycl::is_compatible` about an empty kernel of its own. That settles SPIR-V
+and SushiSYCL. DPC++ compares only the maker for CUDA and HIP images, so on those two backends the
+empty kernel is launched and waited for. When the library's own kernel does not fit, a device stays
+if any kernel of the program does, because a library above may be compiled for more devices.
+AdaptiveCpp names no kernels, so there every device stays.
+
+The filter's classes and fp64 are checked first. A device they exclude is never launched on.
 
 #### PCI address resolution
 

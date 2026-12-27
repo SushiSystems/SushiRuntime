@@ -58,6 +58,13 @@ PCI address is dropped; a GPU whose driver names no address takes the one the re
 device without fp64 is dropped when the filter requires it; and a failed enumeration is
 `ErrorCode::Unsupported` naming the runtime's text.
 
+### The kernel tests
+
+The machine of these three small tests has an RTX 3080, an RX 9060 XT and the GPU of a Ryzen processor.
+`ADeviceTheProgramHasNoKernelForIsDropped` keeps both cards and drops the processor's GPU.
+`ADeviceWithoutKernelsStaysWhenTheFilterDoesNotRequireThem` turns `require_kernels` off and keeps all
+three. `ADeviceTheFilterExcludesIsNotAskedForKernels` leaves GPUs out and asserts that none was asked.
+
 ### The card and key tests
 
 `OneCardUnderTwoBackendsWithOneUUIDIsListedOnce` and `OneCardUnderTwoBackendsAtOnePCIAddressIsListedOnce`
@@ -86,6 +93,11 @@ and `NUMAReaderContract` on the in-memory adapters; `Medium_SYCLDeviceEnumerator
 `Medium_HwlocNUMAReader` run them on the machine, the boundary the in-memory adapters stand in
 for. The files are `test_in_memory_device_enumerator.cpp`, `test_sycl_device_enumerator.cpp`,
 `test_in_memory_numa_reader.cpp` and `test_hwloc_numa_reader.cpp`.
+
+`compile_kernel_support.cpp` compiles the `KernelSupport` port alone, and
+`test_in_memory_kernel_support.cpp` covers its in-memory adapter. `Medium_SYCLKernelSupport` launches a
+kernel of its own on every device of the machine and asserts that `SYCLKernelSupport` gave the same
+answer. A machine whose devices all run kernels checks only the positive half.
 
 ## test_in_memory_topology_provider.cpp
 

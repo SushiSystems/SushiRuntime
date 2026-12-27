@@ -85,6 +85,7 @@
 #include <SushiRuntime/topology/matrix_distance_model.hpp>
 #include <SushiRuntime/topology/numa_mapper.hpp>
 #include <SushiRuntime/topology/sycl_device_enumerator.hpp>
+#include <SushiRuntime/topology/sycl_kernel_support.hpp>
 #include <SushiRuntime/transfer/transfer_path.hpp>
 #include <SushiRuntime/usm_guard/usm_shared.hpp>
 
@@ -445,7 +446,8 @@ namespace NvidiaTopologyTests
     {
         SYCLDeviceEnumerator enumerator;
         HwlocNUMAReader reader;
-        HardwareDiscovery discovery(enumerator, reader);
+        SYCLKernelSupport kernels;
+        HardwareDiscovery discovery(enumerator, reader, kernels);
         DeviceFilter config;
         config.include_cpu = true;
         config.include_gpu = true;
@@ -471,7 +473,8 @@ namespace NvidiaTopologyTests
 
         SYCLDeviceEnumerator enumerator;
         HwlocNUMAReader reader;
-        HardwareDiscovery discovery(enumerator, reader);
+        SYCLKernelSupport kernels;
+        HardwareDiscovery discovery(enumerator, reader, kernels);
         DeviceFilter config;
         config.include_gpu = true;
         auto nodes = discovery.probe_all_devices(config).value();

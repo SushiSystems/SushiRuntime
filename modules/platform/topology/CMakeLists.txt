@@ -21,10 +21,12 @@ sushiruntime_add_module(
         physical_card_selector.cpp
         remapping_topology_provider.cpp
         sycl_device_enumerator.cpp
+        sycl_kernel_support.cpp
         thread_binding_posix.cpp
         thread_binding_windows.cpp
         topology_view.cpp
         uuid_device_key_source.cpp
+    DEVICE_SOURCES sycl_kernel_support.cpp
     DEPENDS core handle log machine
     PRIVATE_DEPENDS numa_lookup sycl
     EXTERNAL PkgConfig::HWLOC)

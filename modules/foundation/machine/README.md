@@ -60,6 +60,12 @@ driver-shaped error that names neither the device nor the reason. Setting requir
 failure to discovery, where the offending device is simply not selected and the choice is logged. It
 is off by default: a single-precision workload has no reason to lose a device over it.
 
+### require_kernels
+
+A program holds kernels for the architectures it was compiled for. With require_kernels on, the
+default, discovery drops a device none of them runs on. A program that uses a device for its memory
+alone, or compiles its kernels while it runs, turns it off.
+
 ## pin_policy.hpp
 
 ### PinPolicy

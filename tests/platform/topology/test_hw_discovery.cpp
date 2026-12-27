@@ -45,8 +45,10 @@
 #include <SushiRuntime/topology/hw_discovery.hpp>
 #include <SushiRuntime/topology/hwloc_numa_reader.hpp>
 #include <SushiRuntime/topology/in_memory_device_enumerator.hpp>
+#include <SushiRuntime/topology/in_memory_kernel_support.hpp>
 #include <SushiRuntime/topology/in_memory_numa_reader.hpp>
 #include <SushiRuntime/topology/sycl_device_enumerator.hpp>
+#include <SushiRuntime/topology/sycl_kernel_support.hpp>
 
 using namespace SushiRuntime::Internal::Topology;
 using SushiRuntime::DeviceBackend;
@@ -73,7 +75,8 @@ namespace
     {
         SYCLDeviceEnumerator enumerator;
         HwlocNUMAReader reader;
-        HardwareDiscovery discovery(enumerator, reader);
+        SYCLKernelSupport kernels;
+        HardwareDiscovery discovery(enumerator, reader, kernels);
         DeviceFilter config;
         config.include_cpu = true;
         config.include_gpu = true;
@@ -111,7 +114,8 @@ TEST(Medium_HardwareDiscovery, NoTwoNodesShareAPCIAddress)
 
     SYCLDeviceEnumerator enumerator;
     HwlocNUMAReader reader;
-    HardwareDiscovery discovery(enumerator, reader);
+    SYCLKernelSupport kernels;
+    HardwareDiscovery discovery(enumerator, reader, kernels);
     std::set<PCIKey> seen;
     const auto probed = discovery.probe_all_devices();
     ASSERT_TRUE(probed.has_value()) << probed.error().message;
@@ -198,7 +202,8 @@ namespace
                                     InMemoryNUMAReader reader = InMemoryNUMAReader(0))
     {
         InMemoryDeviceEnumerator enumerator(std::move(devices));
-        HardwareDiscovery discovery(enumerator, reader);
+        InMemoryKernelSupport kernels;
+        HardwareDiscovery discovery(enumerator, reader, kernels);
         return discovery.probe_all_devices(config).value();
     }
 
@@ -303,12 +308,71 @@ TEST(Small_HardwareDiscovery, ADeviceWithoutFP64IsDroppedWhenRequired)
     EXPECT_EQ(names_of(nodes), (std::vector<std::string>{"gpu double"}));
 }
 
+namespace
+{
+    /** @brief Returns the GPUs of a machine with a card of two makers beside a Ryzen's own GPU. */
+    std::vector<DeviceDescriptor> cards_of_two_makers()
+    {
+        std::vector<DeviceDescriptor> devices{listed("GeForce RTX 3080", DeviceKind::GPU, "0000:01:00.0"),
+                                              listed("Radeon RX 9060 XT", DeviceKind::GPU, "0000:03:00.0"),
+                                              listed("Radeon Graphics", DeviceKind::GPU, "0000:0f:00.0")};
+        devices[0].backend = DeviceBackend::CUDA;
+        devices[1].backend = DeviceBackend::HIP;
+        devices[2].backend = DeviceBackend::HIP;
+        return devices;
+    }
+
+    /** @brief Probes the cards of two makers and returns the names kept, in the order of the alphabet. */
+    std::vector<std::string> kept_of_two_makers(InMemoryKernelSupport& kernels, const DeviceFilter& config)
+    {
+        InMemoryDeviceEnumerator enumerator(cards_of_two_makers());
+        InMemoryNUMAReader reader(0);
+        HardwareDiscovery discovery(enumerator, reader, kernels);
+        std::vector<std::string> names = names_of(discovery.probe_all_devices(config).value());
+        std::sort(names.begin(), names.end());
+        return names;
+    }
+} // namespace
+
+/** @brief Tests that both cards stay and the GPU the program was not compiled for goes. */
+TEST(Small_HardwareDiscovery, ADeviceTheProgramHasNoKernelForIsDropped)
+{
+    InMemoryKernelSupport kernels({"Radeon Graphics"});
+
+    EXPECT_EQ(kept_of_two_makers(kernels, DeviceFilter{}),
+              (std::vector<std::string>{"GeForce RTX 3080", "Radeon RX 9060 XT"}));
+}
+
+/** @brief Tests that a filter can keep a device that is used for its memory alone. */
+TEST(Small_HardwareDiscovery, ADeviceWithoutKernelsStaysWhenTheFilterDoesNotRequireThem)
+{
+    InMemoryKernelSupport kernels({"Radeon Graphics"});
+    DeviceFilter config;
+    config.require_kernels = false;
+
+    EXPECT_EQ(kept_of_two_makers(kernels, config),
+              (std::vector<std::string>{"GeForce RTX 3080", "Radeon Graphics", "Radeon RX 9060 XT"}));
+}
+
+/** @brief Tests that no kernel is launched on a device of a class the filter leaves out. */
+TEST(Small_HardwareDiscovery, ADeviceTheFilterExcludesIsNotAskedForKernels)
+{
+    InMemoryKernelSupport kernels;
+    DeviceFilter config;
+    config.include_gpu = false;
+
+    static_cast<void>(kept_of_two_makers(kernels, config));
+
+    EXPECT_TRUE(kernels.asked().empty());
+}
+
 /** @brief Tests that an enumeration that fails is an Unsupported error naming the runtime's text. */
 TEST(Small_HardwareDiscovery, AFailedEnumerationIsUnsupported)
 {
     InMemoryDeviceEnumerator enumerator = InMemoryDeviceEnumerator::failing("no platform");
     InMemoryNUMAReader reader(0);
-    HardwareDiscovery discovery(enumerator, reader);
+    InMemoryKernelSupport kernels;
+    HardwareDiscovery discovery(enumerator, reader, kernels);
 
     const auto probed = discovery.probe_all_devices();
 

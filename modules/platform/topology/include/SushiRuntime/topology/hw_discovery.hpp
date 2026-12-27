@@ -40,6 +40,7 @@
 #include <SushiRuntime/machine/device_filter.hpp>
 #include <SushiRuntime/machine/device_kind.hpp>
 #include <SushiRuntime/topology/device_enumerator.hpp>
+#include <SushiRuntime/topology/kernel_support.hpp>
 #include <SushiRuntime/topology/numa_reader.hpp>
 
 namespace SushiRuntime
@@ -101,11 +102,13 @@ namespace SushiRuntime
         {
             public:
                 /**
-                 * @brief Builds a discovery over an enumeration and a NUMA reader.
+                 * @brief Builds a discovery over an enumeration, a NUMA reader and a kernel support.
                  * @param enumerator Lists the devices; must outlive the discovery.
                  * @param reader Places the CPU and finds a GPU's PCI address; must outlive it.
+                 * @param kernels Says which devices run the program's kernels; must outlive it.
                  */
-                HardwareDiscovery(DeviceEnumerator& enumerator, NUMAReader& reader) noexcept;
+                HardwareDiscovery(DeviceEnumerator& enumerator, NUMAReader& reader,
+                                  KernelSupport& kernels) noexcept;
 
                 /**
                  * @brief Lists the devices and returns those the filter admits as hardware nodes.
@@ -121,6 +124,8 @@ namespace SushiRuntime
                 DeviceEnumerator& enumerator_;
                 /// @brief Places the CPU and finds a GPU's PCI address.
                 NUMAReader& reader_;
+                /// @brief Says which devices run the program's kernels.
+                KernelSupport& kernels_;
         };
 
     } // namespace Topology

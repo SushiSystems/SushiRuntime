@@ -1,6 +1,6 @@
 # Global handle
 
-**Status:** Open — phases 1, 3, 5, 8-11 to be verified
+**Status:** Open — phases 5, 8-11 to be verified
 **About:** One identity for every buffer on every device and machine, resolved by the runtime, with the copies between devices planned as graph nodes.
 **Modules:** `modules/foundation/handle`, `modules/platform/memory`, `modules/platform/topology`, `modules/foundation/region`, `modules/extension/buffer_exchange`, `modules/engine/coherence`, `modules/engine/transfer`, `modules/engine/device_profile`, `modules/engine/partitioning`, `modules/engine/partition_session`
 
@@ -127,6 +127,13 @@ none. One `DeviceKeySource` strategy per source computes it, which splits the 17
 `probe_all_devices` into one unit each. Beyond the existing PCI key, discovery merges entries by
 UUID and prefers a native backend over OpenCL for one card. `DeviceIndex` stays as the dense index of
 this run; rules, profiles and stored plans name `DeviceKey`.
+
+A device enters the list only when the program holds a kernel it can run. A Ryzen processor's own GPU
+stands beside an AMD card in the driver's list, and a program compiled for the card has no image for
+it. `HardwareDiscovery` asks the `KernelSupport` port, after the class and fp64 filters and before one
+card under two backends is merged. A card whose HIP image is missing can then stay through its OpenCL
+entry. The port is apart from `DeviceEnumerator` because listing devices touches none of them, while
+this answer can take a launch. `DeviceFilter::require_kernels` turns the question off.
 
 ### Memory spaces
 
@@ -328,9 +335,9 @@ them again; the bytes match because the plan is deterministic.
 
 | Id | Phase | State |
 | --- | --- | --- |
-| 1 | Stable DeviceKey from backend and hardware id; discovery deduplicates one card seen under two backends | built |
+| 1 | Stable DeviceKey from backend and hardware id; discovery deduplicates one card seen under two backends | verified |
 | 2 | GlobalHandle replaces ResourceID void* in regions, edges, live IO and placement; one anchor rule | verified |
-| 3 | ResidencyDirectory replaces USMRegistry and BufferRegistry; lock-free resolve by slot | built |
+| 3 | ResidencyDirectory replaces USMRegistry and BufferRegistry; lock-free resolve by slot | verified |
 | 4 | Logical buffers with per-device instances, interval coherence, and planned copy nodes | verified |
 | 5 | Transfer paths: same context, same-backend peer, host-staged across vendors | built |
 | 6 | Copy plans recorded once and replayed through GRAPH_REPLAY; horizons bound directory state | verified |
@@ -345,14 +352,10 @@ them again; the bytes match because the plan is deterministic.
 | 15 | The join is a node. Done when: a fold split runs its fold on the executor that holds the result and dispatch waits on nothing. | verified |
 | 16 | Executors: a worker's devices take parts. Done when: over the in-process transport a part runs on a worker through the kernel registry and the result equals the whole run. | verified |
 | 17 | The energy objective. Done when: with stated powers the Energy objective refuses a split that Time accepts and that raises the modelled energy. | verified |
+| 18 | Discovery drops a device the program holds no kernel for. Done when: beside an RTX 3080 and an RX 9060 XT the GPU of the processor is dropped, and on a real machine the answer equals a launch. | verified |
 
 ## Open questions
 
-- Whether the Ryzen 7600X's integrated GPU (gfx1036) is reachable from SYCL on Windows. The route
-  is AMD's HIP SDK 6.x with a Unified Runtime HIP adapter built against it, as the CUDA adapter is;
-  gfx1036 is not on AMD's Windows support list, and the DPC++ guide states that HIP on Windows is
-  not supported. Phase 1 probes it, with AdaptiveCpp as the second route. The partitioner does not wait
-  on the answer: its acceptance runs on the RTX 3080 Ti and the CPU.
 - Which route reaches a Radeon RX Vega 64 (gfx900). It is absent from AMD's Windows support list
   and no machine of the project holds one; when one does, the phase 1 probe steps are run for it.
 - Whether CORE-MATH compiles as device code under SYCL. Phase 9 is research until it does.

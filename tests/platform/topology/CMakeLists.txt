@@ -8,6 +8,7 @@ sushiruntime_add_module_tests(
     SOURCES
         compile_device_enumerator.cpp
         compile_device_key_source.cpp
+        compile_kernel_support.cpp
         compile_numa_reader.cpp
         compile_topology_log_category.cpp
         test_affinity.cpp
@@ -18,6 +19,7 @@ sushiruntime_add_module_tests(
         test_hwloc_numa_reader.cpp
         test_hwloc_topology_provider.cpp
         test_in_memory_device_enumerator.cpp
+        test_in_memory_kernel_support.cpp
         test_in_memory_numa_reader.cpp
         test_in_memory_topology_provider.cpp
         test_matrix_distance_model.cpp
@@ -27,7 +29,8 @@ sushiruntime_add_module_tests(
         test_physical_card_selector.cpp
         test_remapping_topology_provider.cpp
         test_sycl_device_enumerator.cpp
+        test_sycl_kernel_support.cpp
         test_topology_provider.cpp
         test_topology_view.cpp
-        test_uuid_device_key_source.cpp)
-
+        test_uuid_device_key_source.cpp
+    DEVICE_SOURCES test_sycl_kernel_support.cpp)

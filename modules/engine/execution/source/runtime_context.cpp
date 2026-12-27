@@ -131,6 +131,8 @@ namespace SushiRuntime
                 detail += config.include_accelerator ? "yes" : "no";
                 detail += ", require_fp64=";
                 detail += config.require_fp64 ? "yes" : "no";
+                detail += ", require_kernels=";
+                detail += config.require_kernels ? "yes" : "no";
                 detail += ". Either the machine exposes no SYCL device (no GPU driver and no "
                           "OpenCL CPU runtime installed) or every device it exposes was excluded.";
 

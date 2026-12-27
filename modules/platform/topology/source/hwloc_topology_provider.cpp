@@ -38,6 +38,7 @@
 #include <SushiRuntime/topology/hw_discovery.hpp>
 #include <SushiRuntime/topology/hwloc_numa_reader.hpp>
 #include <SushiRuntime/topology/sycl_device_enumerator.hpp>
+#include <SushiRuntime/topology/sycl_kernel_support.hpp>
 #include <SushiRuntime/topology/hwloc_topology_provider.hpp>
 #include <SushiRuntime/numa_lookup/numa_lookup.hpp>
 
@@ -55,7 +56,8 @@ namespace SushiRuntime
         {
             SYCLDeviceEnumerator enumerator;
             HwlocNUMAReader reader;
-            HardwareDiscovery discovery(enumerator, reader);
+            SYCLKernelSupport kernels;
+            HardwareDiscovery discovery(enumerator, reader, kernels);
             Result<std::vector<HardwareNode>> nodes = discovery.probe_all_devices(config);
             if (!nodes)
                 return nodes;

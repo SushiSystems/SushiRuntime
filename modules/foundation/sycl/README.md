@@ -4,7 +4,8 @@ The module holds what every SYCL user of the tree shares. `sycl_compat.hpp` hide
 differences between SYCL toolchains, so the rest of the tree is written once for intel-llvm,
 oneAPI, AdaptiveCpp and SushiSYCL. `backend_name.hpp` does the same for the names of the backends,
 `external_memory_extension.hpp` for the import of memory from another API, and
-`peer_access_extension.hpp` for access to the memory of a peer device. `toolchain_version.hpp` names
+`peer_access_extension.hpp` for access to the memory of a peer device, and `kernel_id_extension.hpp`
+for the kernels a program holds. `toolchain_version.hpp` names
 the toolchain and its version. `error_translation.hpp` turns what SYCL code throws into an `Error`, `host_join.hpp` orders work of one SYCL context after
 events of another, and `event_wait.hpp` waits for an event.
 The module is internal: its headers are for the other modules of the library and are not installed.
@@ -26,6 +27,9 @@ the extension through the namespace.
 
 `peer_access_extension.hpp` defines `SR_HAS_PEER_ACCESS`, which code that asks a device for its peers
 checks.
+
+`kernel_id_extension.hpp` defines `SR_HAS_KERNEL_IDS`, 1 on DPC++ and SushiSYCL. AdaptiveCpp has no
+`sycl::get_kernel_ids()`, so code that asks which kernels fit a device checks it.
 
 `toolchain_version.hpp` defines `Internal::SYCL::toolchain_version()`, the only code that reads a
 version out of the macros of a toolchain. `full_text()` makes the text `SushiRuntime::sycl_toolchain()` returns, and

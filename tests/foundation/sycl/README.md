@@ -22,6 +22,11 @@ number of steps each of the 12,288 work-items takes.
 The file compiles the header alone and holds at compile time that DPC++ and SushiSYCL import external
 memory, so a renamed macro of either stops the build and no test skips in silence.
 
+## compile_kernel_id_extension.cpp
+
+The file compiles the header alone and holds at compile time that DPC++ and SushiSYCL name the
+kernels of a program.
+
 ## compile_peer_access_extension.cpp
 
 The file compiles the header alone and holds at compile time that DPC++ and SushiSYCL grant peer
