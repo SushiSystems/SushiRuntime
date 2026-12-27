@@ -1,6 +1,6 @@
 # Global handle
 
-**Status:** Open — phases 5, 8-11 to be verified
+**Status:** Open — phases 5, 8-11, 18 to be verified
 **About:** One identity for every buffer on every device and machine, resolved by the runtime, with the copies between devices planned as graph nodes.
 **Modules:** `modules/foundation/handle`, `modules/platform/memory`, `modules/platform/topology`, `modules/foundation/region`, `modules/extension/buffer_exchange`, `modules/engine/coherence`, `modules/engine/transfer`, `modules/engine/device_profile`, `modules/engine/partitioning`, `modules/engine/partition_session`
 
@@ -352,7 +352,7 @@ them again; the bytes match because the plan is deterministic.
 | 15 | The join is a node. Done when: a fold split runs its fold on the executor that holds the result and dispatch waits on nothing. | verified |
 | 16 | Executors: a worker's devices take parts. Done when: over the in-process transport a part runs on a worker through the kernel registry and the result equals the whole run. | verified |
 | 17 | The energy objective. Done when: with stated powers the Energy objective refuses a split that Time accepts and that raises the modelled energy. | verified |
-| 18 | Discovery drops a device the program holds no kernel for. Done when: beside an RTX 3080 and an RX 9060 XT the GPU of the processor is dropped, and on a real machine the answer equals a launch. | verified |
+| 18 | Discovery drops a device the program holds no kernel for. Done when: beside an RTX 3080 and an RX 9060 XT the GPU of the processor is dropped, and on a real machine the answer equals a launch. | built |
 
 ## Open questions
 
