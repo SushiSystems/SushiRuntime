@@ -118,6 +118,7 @@ sr build --type asan      # AddressSanitizer, in the separate build/asan-release
 sr build --distributed    # also compile the distributed module
 sr build --no-test        # skip the test programs (SR_BUILD_TESTS=OFF)
 sr build --jobs 8         # compile with eight parallel jobs
+sr build --keep-going     # after an error, go on with every step that does not need it
 sr build --report         # print the time and peak memory of each kind of build edge
 sr build --lean           # no tests, examples or benchmarks, as a package build of the runtime
 sr build --build-dir build/mine  # build in this tree, below the checkout, not the type's tree

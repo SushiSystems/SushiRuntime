@@ -408,3 +408,16 @@ def test_a_missing_tree_names_the_command_that_builds_it(rig):
     assert packaging.package(surroundings=built.surroundings) == 1
 
     assert "`sr build --type release --runs-on any-machine`" in built.console.texts("error")[0]
+
+
+@pytest.mark.parametrize(("flags", "keeps_going"), [((), False), (("--keep-going",), True)])
+def test_build_goes_on_after_an_error_only_when_asked(rig, flags, keeps_going):
+    """`sr build --keep-going` hands the wish to the compile, and a plain build does not."""
+    built = rig()
+    tree = _configured_tree(built, "default-debug")
+    (tree / "CMakeCache.txt").write_text("CMAKE_GENERATOR:INTERNAL=Ninja\n", encoding="utf-8")
+
+    result = CliRunner().invoke(cli.app, ["build", *flags], obj=built.surroundings)
+
+    assert result.exit_code == 0, result.output
+    assert (built.shown[-1][-3:] == ["--", "-k", "0"]) is keeps_going

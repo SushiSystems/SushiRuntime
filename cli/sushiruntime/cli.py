@@ -17,7 +17,8 @@ import typer
 from sushicore import entry
 from sushicore.build_purpose import Purpose, runs_on_option
 from sushicore.clean_command import ToolchainTrees, register_clean_command
-from sushicore.command_surface import register_devices_command, register_records_commands
+from sushicore.command_surface import (K_KEEP_GOING_HELP, register_devices_command,
+                                       register_records_commands)
 from sushicore.command_surface.toolchain_command import register_toolchain_command
 from sushicore.diag_commands import register_diagnostic_commands
 from sushicore.docs_bundle import ApiSource, register_docs_commands
@@ -117,6 +118,7 @@ register_devices_command(app, machine_device_chooser(PROFILE.program, console),
     epilog="sr build\n"
            "sr build --type release  # The Release tree, build/default-release\n"
            "sr build --jobs 8  # Compile with eight parallel jobs\n"
+           "sr build --keep-going  # Show the errors of independent sources in one run\n"
            "sr build --report  # Time and memory per kind of build edge\n"
            "sr build --distributed --no-test\n"
            "sr build --type release --runs-on any-machine  # The tree `sr package` archives\n"
@@ -145,6 +147,7 @@ def build(
         None, "--jobs", "-j", min=1,
         help="Parallel compile jobs. When omitted, the build_jobs config key, else the hardware "
              "threads (CMAKE_BUILD_PARALLEL_LEVEL when it is set)."),
+    keep_going: bool = typer.Option(False, "--keep-going", help=K_KEEP_GOING_HELP),
     build_dir: Optional[str] = typer.Option(
         None, "--build-dir", metavar="PATH",
         help="Build in this tree, below the checkout, instead of the tree of the build type."),
@@ -158,7 +161,8 @@ def build(
 ):
     """Configure and build the project."""
     raise typer.Exit(build_svc.build(type, distributed, force,
-                                     tests=not no_test, jobs=jobs, lean=lean,
+                                     tests=not no_test, jobs=jobs, keep_going=keep_going,
+                                     lean=lean,
                                      build_dir=build_dir, report=report,
                                      surroundings=_surroundings(ctx), runs_on=runs_on))
 

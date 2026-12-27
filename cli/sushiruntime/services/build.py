@@ -35,7 +35,8 @@ from .surroundings import Surroundings
 
 
 def build(build_type: BuildType, distributed: bool = False, force: bool = False,
-          tests: bool = True, jobs: int | None = None, lean: bool = False,
+          tests: bool = True, jobs: int | None = None, keep_going: bool = False,
+          lean: bool = False,
           build_dir: str | None = None, report: bool = False,
           surroundings: Surroundings | None = None,
           runs_on: Purpose | None = None) -> int:
@@ -43,6 +44,7 @@ def build(build_type: BuildType, distributed: bool = False, force: bool = False,
 
     Args:
         jobs: Parallel compile jobs; the build_jobs key when None, else the hardware threads.
+        keep_going: Goes on after an error with every step that does not need the failed one.
         lean: Builds no tests, examples or benchmarks; what a library package is built as.
         build_dir: The tree to build in, below the project root; the tree of the type when None.
         report: Prints what each kind of build edge cost and writes `build_report.json`.
@@ -88,7 +90,7 @@ def build(build_type: BuildType, distributed: bool = False, force: bool = False,
         return 1
 
     return (_configure(ws, request, packages, env)
-            or _compile(ws, request, env, _jobs(ws, jobs), report))
+            or _compile(ws, request, env, _jobs(ws, jobs), keep_going, report))
 
 
 def _targets(ws: Surroundings, asan: bool, purpose: Purpose) -> KernelTargets:
@@ -184,12 +186,12 @@ def _jobs(ws: Surroundings, explicit: int | None) -> int:
 
 
 def _compile(ws: Surroundings, request: ConfigureRequest, env: dict[str, str], jobs: int,
-             report: bool) -> int:
+             keep_going: bool, report: bool) -> int:
     """Compile the configured tree and return the exit code."""
     ws.console.info("Building...")
     mark = mark_ninja_log(request.tree)
     code = ws.driver.compile(ws.cfg, request.tree, cwd=ws.root, env=env,
-                             config=request.build_type, jobs=jobs)
+                             config=request.build_type, jobs=jobs, keep_going=keep_going)
     if report:
         _print_report(ws.console, request.tree, mark)
     if code == 0:
