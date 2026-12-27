@@ -9,10 +9,11 @@ See cli/README.md.
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
 from sushicore import build_admission, build_report
+from sushicore.build_purpose import Purpose, choose_purpose
+from sushicore.devices import KernelTargets
 from sushicore.errors import SushiCoreError
 from sushicore.job_resolution import resolve_jobs
 from sushicore.ninja_log import NinjaLogMark, mark_ninja_log
@@ -21,12 +22,12 @@ from sushicore.toolchain_tree import refuse_another_toolchain
 from sushicore.tree_guard import VariantClaim, refuse_unfit_tree
 
 from ..env import load_build_env
-from ..rocm_route import RocmRoute
 from . import library_packages
 from .build_trees import (
     K_CMAKE_BUILD_TYPE, K_TREE_VARIANTS, BuildType, build_tree, clean_command,
     thread_sanitizer_applies, tree_features)
-from .cmake_arguments import ConfigureRequest, configure_command, launcher_arguments
+from .cmake_arguments import (
+    K_AMD_ARCHITECTURES, ConfigureRequest, configure_command, launcher_arguments)
 from .compiler_choice import (
     build_compiler, check_sanitizer_runtime, on_build_path, sanitizer_flags)
 from .configure_stamp import K_STAMP_NAME, configure_stamp, stamp_differs
@@ -35,8 +36,9 @@ from .surroundings import Surroundings
 
 def build(build_type: BuildType, distributed: bool = False, force: bool = False,
           tests: bool = True, jobs: int | None = None, lean: bool = False,
-          build_dir: str | None = None, report: bool = False, rocm: bool = False,
-          surroundings: Surroundings | None = None) -> int:
+          build_dir: str | None = None, report: bool = False,
+          surroundings: Surroundings | None = None,
+          runs_on: Purpose | None = None) -> int:
     """Configure and build the project.
 
     Args:
@@ -46,15 +48,18 @@ def build(build_type: BuildType, distributed: bool = False, force: bool = False,
         report: Prints what each kind of build edge cost and writes `build_report.json`.
         surroundings: What the build prints through, runs commands with and reads its checkout
             from; the CLI's own when None.
+        runs_on: The machines to build for; the settings when None, else this machine.
     """
     ws = surroundings or Surroundings()
     ws.console.header("Project Build")
-    tree = build_tree(ws.root, build_type, build_dir, distributed, ws.cfg.toolchain)
+    purpose = choose_purpose("build", ws.cfg.runs_on, runs_on)
+    tree = build_tree(ws.root, build_type, build_dir, distributed, ws.cfg.toolchain, purpose)
     if build_type == BuildType.tsan and not thread_sanitizer_applies(ws.cfg.is_windows, build_type):
         ws.console.error("--type tsan: ThreadSanitizer is not built on Windows.")
         return 1
     try:
-        _refuse_tree(ws, tree, build_type, distributed, names_its_tree=build_dir is not None)
+        _refuse_tree(ws, tree, build_type, distributed, purpose,
+                     names_its_tree=build_dir is not None)
     except SushiCoreError as error:
         ws.console.error(str(error))
         return 1
@@ -71,7 +76,10 @@ def build(build_type: BuildType, distributed: bool = False, force: bool = False,
         distributed=distributed, tests=tests and not lean, lean=lean,
         asan_flags=sanitizer_flags(ws.cfg, ws.root, compiler) if asan else "",
         thread_sanitizer=thread_sanitizer_applies(ws.cfg.is_windows, build_type),
-        rocm_route=_rocm_route(ws, asan) if rocm else None)
+        # What a person has set for the cards of this machine says nothing about other machines.
+        amd_architectures=(env.get(K_AMD_ARCHITECTURES, "")
+                           if purpose is Purpose.THIS_MACHINE else ""),
+        targets=_targets(ws, asan, purpose), purpose=purpose)
     _announce(ws, request, asan)
     try:
         packages = _provide_packages(ws, build_type, tree, compiler, env)
@@ -83,8 +91,15 @@ def build(build_type: BuildType, distributed: bool = False, force: bool = False,
             or _compile(ws, request, env, _jobs(ws, jobs), report))
 
 
+def _targets(ws: Surroundings, asan: bool, purpose: Purpose) -> KernelTargets:
+    """Return the GPUs of this machine the build serves, none for a build that is not for them."""
+    if asan or purpose is Purpose.ANY_MACHINE:
+        return KernelTargets()
+    return ws.cfg.kernel_targets(ws.console.warn)
+
+
 def _refuse_tree(ws: Surroundings, tree: Path, build_type: BuildType, distributed: bool,
-                 names_its_tree: bool) -> None:
+                 purpose: Purpose, names_its_tree: bool) -> None:
     """Refuse a tree CMake cannot turn into the one asked for.
 
     Args:
@@ -96,25 +111,11 @@ def _refuse_tree(ws: Surroundings, tree: Path, build_type: BuildType, distribute
     """
     toolchain = ws.cfg.toolchain
     claim = None if names_its_tree else VariantClaim(
-        K_TREE_VARIANTS, tree_features(distributed),
-        clean_command(build_type, distributed, toolchain))
+        K_TREE_VARIANTS, tree_features(distributed, purpose),
+        clean_command(build_type, distributed, toolchain, purpose))
     refuse_another_toolchain(tree, toolchain, ws.driver.cached_value)
     refuse_unfit_tree(ws.driver, tree, build_type=K_CMAKE_BUILD_TYPE[build_type],
                       generator=ws.cfg.generator, source=ws.root, program="sr", variant=claim)
-
-
-def _rocm_route(ws: Surroundings, asan: bool) -> RocmRoute | None:
-    """Return the ROCm route `--rocm` asked for, or None after saying why there is none."""
-    if asan:
-        ws.console.warn("--rocm: an AddressSanitizer build compiles for no GPU; building without it.")
-        return None
-    route = RocmRoute.discover() if ws.cfg.is_windows else None
-    if route is None:
-        ws.console.warn(
-            "--rocm: no ROCm route under the SushiSystems home; building without it.")
-        return None
-    ws.console.info(f"ROCm route: {route.root}")
-    return route
 
 
 def _announce(ws: Surroundings, request: ConfigureRequest, asan: bool) -> None:
@@ -122,6 +123,8 @@ def _announce(ws: Surroundings, request: ConfigureRequest, asan: bool) -> None:
     console, tree = ws.console, request.tree.name
     if request.distributed:
         console.info("Distributed master-worker layer: ON")
+    if request.purpose is Purpose.ANY_MACHINE:
+        console.info("Devices: every GPU the toolchain reaches, for machines other than this one")
     if asan:
         console.info(f"AddressSanitizer: ON (isolated {tree} tree, CUDA OFF)")
     if request.thread_sanitizer:
@@ -155,7 +158,7 @@ def _configure(ws: Surroundings, request: ConfigureRequest, packages: PackageSet
     definitions = (*configure_arguments(cfg, root, packages),
                    *cfg.sycl_toolchain().definitions(cfg.toolchain_search(root)))
     stamp = configure_stamp(cfg.toolchain, request, on_build_path(request.compiler, env),
-                            definitions, os.environ)
+                            definitions, env)
     if not (ws.driver.needs_configure(tree, cfg.generator, root=root)
             or stamp_differs(tree, stamp)):
         return 0

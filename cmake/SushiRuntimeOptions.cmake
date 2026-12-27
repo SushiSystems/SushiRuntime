@@ -52,6 +52,13 @@ option(SR_DETERMINISTIC_FP
     ON)
 option(SR_NATIVE_ARCH
     "Target the build machine's ISA; never for a binary that leaves that machine" OFF)
+option(SR_ANY_MACHINE
+    "Compile kernels for every GPU the toolchain reaches, for a binary that leaves this machine" OFF)
+if(SR_ANY_MACHINE AND SR_NATIVE_ARCH)
+    message(FATAL_ERROR
+        "SR_ANY_MACHINE builds for processors nobody has seen, and SR_NATIVE_ARCH for this one "
+        "alone. Turn one of them off.")
+endif()
 
 # Install (SushiRuntimeInstall.cmake, SushiRuntimePackaging.cmake). ON also for a parent
 # that adds this tree: a parent that exports a target linking the runtime needs the

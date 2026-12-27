@@ -59,6 +59,10 @@ endif()
 # changes no type.
 set(SushiRuntime_DISTRIBUTED "@SR_ENABLE_DISTRIBUTED@")
 
+# Whether the library's kernels are compiled for every GPU its toolchain reaches. A consumer that
+# gives its binaries away asserts this is ON.
+set(SushiRuntime_ANY_MACHINE "@SR_ANY_MACHINE@")
+
 # Whether this build compiled under the reproducible floating-point contract. A
 # consumer whose replay must be byte-equal should assert this is ON.
 set(SushiRuntime_DETERMINISTIC_FP "@SR_DETERMINISTIC_FP@")

@@ -238,8 +238,9 @@ flags to these options.
 | --- | --- | --- |
 | `SUSHI_SYCL_TOOLCHAIN` | That of a package found first, else the one the compiler belongs to, else `intel-llvm` | The SYCL toolchain: `intel-llvm`, `adaptivecpp`, `oneapi` or `sushisycl`. sushicore declares it, and `sr` always passes it |
 | `SR_GPU_BACKEND` | `auto` | The GPU backend: `auto`, `cuda`, `rocm`, `intel`, `cpu` or `none` |
-| `SR_CUDA_ARCH` | none | CUDA compute capabilities, one (`86`) or a list (`61;86`) |
+| `SR_CUDA_ARCH` | none | CUDA compute capabilities, one (`86`) or a list (`61;86`). intel-llvm and oneAPI compile one image for the oldest of a list, SushiSYCL one for each |
 | `SR_AMD_ARCH` | none | AMD GPU ISAs, one (`gfx1030`) or a list (`gfx1030;gfx1100`) |
+| `SR_MACHINE_CUDA_ARCH`, `SR_MACHINE_AMD_ARCH` | unset | The architectures of this machine's GPUs that `auto` serves, in the form of the two above. `sr` always passes them, empty for a vendor that is not served; unset, CMake asks the vendor's tools |
 | `SR_ENABLE_CUDA` | `OFF` | Legacy switch with the effect of `SR_GPU_BACKEND=cuda` |
 | `SR_ENABLE_DISTRIBUTED` | `OFF` | Builds the `distributed` module |
 | `SR_ENABLE_PROFILER` | `ON` | Builds the `profiling` module and compiles the zones in; with it `OFF` the macros expand to nothing and the library builds without SushiProfiler |
@@ -250,6 +251,7 @@ flags to these options.
 | `SR_INSTALL` | `ON` | Adds the install rules and the package files |
 | `SR_DETERMINISTIC_FP` | `ON` | Forbids fast-math and FMA contraction in the library and in every consumer target |
 | `SR_NATIVE_ARCH` | `OFF` | Compiles for the build machine's instruction set |
+| `SR_ANY_MACHINE` | `OFF` | Compiles the kernels for every GPU the SYCL toolchain reaches, in place of those of this machine; `sr build --runs-on any-machine` sets it, and it refuses `SR_NATIVE_ARCH` |
 
 ### Compile policy
 
@@ -287,10 +289,21 @@ result.
 the SYCL toolchain spells the devices for its compiler. Both happen before the toolchain's own
 package is found, since AdaptiveCpp's package reads its devices when it is found.
 
-- `auto` takes every vendor whose toolkit is installed and otherwise builds the CPU path.
+- `auto` takes every vendor whose toolkit is installed and otherwise builds the CPU path. `sr` names the
+  GPUs in `SR_MACHINE_CUDA_ARCH` and `SR_MACHINE_AMD_ARCH`, those whose level in `sr devices` is `build` or
+  above, and nothing is probed then. The rules below hold for a configure without `sr`.
 - `cuda` and `rocm` build for the architectures in `SR_CUDA_ARCH` and `SR_AMD_ARCH`. Neither
-  has a default. When one is not given, `cmake/gpu/Cuda.cmake` asks `nvidia-smi` and
-  `cmake/gpu/Rocm.cmake` asks `rocm_agent_enumerator`.
+  has a default. When one is not given, `cmake/gpu/Cuda.cmake` asks `nvidia-smi`, and
+  `cmake/gpu/AmdAgents.cmake` asks the ROCm toolkit: `hipInfo`, which is the tool on Windows, then
+  `rocminfo`, then `rocm_agent_enumerator`.
+- `cmake/gpu/locate/RocmToolkit.cmake` takes the toolkit `ROCM_PATH` names, where `sr` puts the
+  release sushicore installed, and otherwise AMD's own install on Linux.
+- In `auto`, `SR_GPU_SKIP_INTEGRATED` leaves out the GPU of an AMD processor beside a card. The
+  processor's GPU is compiled for when it is the only GPU, or when `SR_AMD_ARCH` names it.
+- Every configure asks for the cards again, so a card added to the machine or a changed level reaches
+  the next build. An architecture the caller stated stays as it is.
+- A card found in the machine whose architecture the compiler does not know is left out with a
+  warning, and the others are built for. One the caller stated stops the configure.
 - When the probe finds no device, a backend that `auto` selected falls back to the CPU path
   with a warning, and a backend the caller named fails the configure step.
 - A build for NVIDIA targets passes `--cuda-path` to its own units only. The installed

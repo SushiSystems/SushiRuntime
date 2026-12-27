@@ -11,13 +11,14 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from sushicore.build_purpose import Purpose, choose_purpose
 from sushicore.errors import SushiCoreError
 from sushicore.provision.package_install import install_summary
 from sushicore.toolchain_tree import refuse_another_toolchain
 
 from ..config import Config
 from ..env import load_build_env
-from .build_trees import K_DEFAULT_TYPE, BuildType, build_tree
+from .build_trees import K_PACKAGE_TYPE, BuildType, build_command, build_tree
 from .stage_tree import StageRules, StageTree, StageTreeError
 from .surroundings import Surroundings
 
@@ -39,8 +40,9 @@ def _cpack(cfg: Config) -> str:
 
 
 def package(prefix: str | None = None, archive: bool = True, force: bool = False,
-            build_dir: str | None = None, build_type: BuildType = K_DEFAULT_TYPE,
-            surroundings: Surroundings | None = None, distributed: bool = False) -> int:
+            build_dir: str | None = None, build_type: BuildType = K_PACKAGE_TYPE,
+            surroundings: Surroundings | None = None, distributed: bool = False,
+            runs_on: Purpose | None = None) -> int:
     """Install the built tree to a prefix and archive it.
 
     :param prefix: Where to install. Defaults to build/dist under the project root.
@@ -51,6 +53,8 @@ def package(prefix: str | None = None, archive: bool = True, force: bool = False
     :param build_type: The build type whose tree is installed when no *build_dir* is given.
     :param surroundings: What the command prints through, runs commands with and reads its
         checkout from; the CLI's own when None.
+    :param distributed: Whether the tree with the distributed layer is installed.
+    :param runs_on: The machines the tree was built for; the settings when None, else any machine.
     :return: 0 when every requested step succeeded, non-zero on the first failure.
     """
     ws = surroundings or Surroundings()
@@ -58,10 +62,12 @@ def package(prefix: str | None = None, archive: bool = True, force: bool = False
     console.header("Project Package")
     root = ws.root
     cfg = ws.cfg
-    built = build_tree(root, build_type, build_dir, distributed, cfg.toolchain)
+    purpose = choose_purpose("package", cfg.runs_on, runs_on)
+    built = build_tree(root, build_type, build_dir, distributed, cfg.toolchain, purpose)
 
     if not (built / "CMakeCache.txt").is_file():
-        console.error(f"No configured build tree at {built}. Run `sr build` first.")
+        console.error(f"No configured build tree at {built}. "
+                      f"Run `{build_command(build_type, distributed, purpose)}` first.")
         return 1
 
     try:

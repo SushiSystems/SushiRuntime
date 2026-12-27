@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 # sushicore owns the settings, the toolchains and the loader; this file adds the comparison's roots.
+from sushicore.build_purpose import K_RUNS_ON_FIELD, K_RUNS_ON_VARIABLE
 from sushicore.module_config import ModuleConfig
 from sushicore.profile import ModuleProfile
 from sushicore.stack_config import StackConfig
@@ -29,6 +30,7 @@ PROFILE = ModuleProfile(
         "cuda_root": "SR_CUDA_ROOT",
         "kokkos_root": "SR_KOKKOS_ROOT",
         "taskflow_root": "SR_TASKFLOW_ROOT",
+        K_RUNS_ON_FIELD: K_RUNS_ON_VARIABLE,
     },
     # The variable families the SYCL toolchains read.
     env_of_interest=("CMPLR", "ONEAPI", "SYCL", "CUDA", "INTEL"),
@@ -68,6 +70,9 @@ class Config(StackConfig):
     Inherits the build tools, the SYCL toolchain and its files from :class:`StackConfig`, and adds
     where the graph runtime comparison finds its contenders.
     """
+
+    # What the commands build for; empty leaves it to each command. See cli/README.md.
+    runs_on: str = ""
 
     # Run defaults
     target_bin: str = "sr_surface_tests"

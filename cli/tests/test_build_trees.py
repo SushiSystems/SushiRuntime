@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 
 import pytest
+from sushicore.build_purpose import Purpose
 from typer.testing import CliRunner
 
 from sushiruntime import cli
@@ -45,6 +46,7 @@ def _configured_tree(rig, name: str) -> Path:
 @pytest.mark.parametrize("command, folder", [
     (["build"], "default-debug"),
     (["build", "--type", "release"], "default-release"),
+    (["build", "--type", "release", "--runs-on", "any-machine"], "any-machine-release"),
 ])
 def test_the_build_command_defaults_to_debug(command, folder, rig):
     """`sr build` configures and compiles the Debug tree unless another type is named."""
@@ -58,10 +60,13 @@ def test_the_build_command_defaults_to_debug(command, folder, rig):
     (["test"], "default-debug"),
     (["run"], "default-debug"),
     (["bench"], "default-release"),
-    (["package"], "default-debug"),
+    (["package"], "any-machine-release"),
+    (["package", "--runs-on", "this-machine"], "default-release"),
+    (["test", "--runs-on", "any-machine"], "any-machine-debug"),
 ])
-def test_the_tree_commands_default_to_debug_and_bench_to_release(command, folder, rig):
-    """`sr test`, `sr run` and `sr package` find the Debug tree, and `sr bench` the Release one."""
+def test_each_tree_command_finds_the_tree_of_its_purpose(command, folder, rig):
+    """`sr test` and `sr run` find the Debug tree, `sr bench` the Release one, `sr package` what is
+    given away."""
     built = rig()
     tree = _configured_tree(built, folder)
     _executable(tree, "sr_surface_tests")
@@ -332,7 +337,7 @@ def test_a_distributed_build_compiles_in_a_tree_of_its_own(command, folder, rig)
     (["test", "--distributed"], "distributed-debug"),
     (["run", "--distributed"], "distributed-debug"),
     (["bench", "--distributed"], "distributed-release"),
-    (["package", "--distributed"], "distributed-debug"),
+    (["package", "--distributed"], "distributed-any-machine-release"),
 ])
 def test_the_distributed_flag_selects_the_distributed_tree(command, folder, rig):
     """Every command that reads a tree finds the distributed one under `--distributed`."""
@@ -366,3 +371,40 @@ def test_clean_with_the_distributed_flag_removes_the_distributed_tree_only(rig):
     assert _clean(built, "--type", "release", "--distributed", "--yes").exit_code == 0
 
     assert plain.is_dir() and not distributed.exists()
+
+
+def test_a_build_for_any_machine_tells_cmake_and_reads_no_card_of_this_one(rig, monkeypatch):
+    """The ISAs a person set for the own cards would replace the list of the toolchain."""
+    monkeypatch.setenv("SR_AMD_ARCH", "gfx1036")
+    built = rig(cfg=Config(platform="linux", generator="Ninja", cxx="clang++",
+                           stack_gpus="nvidia:sm_86"))
+
+    assert build.build(BuildType.release, runs_on=Purpose.ANY_MACHINE,
+                       surroundings=built.surroundings) == 0
+
+    assert "-DSR_ANY_MACHINE=ON" in built.shown[0]
+    assert not [word for word in built.shown[0] if word.startswith("-DSR_AMD_ARCH=")]
+    assert "-DSR_MACHINE_CUDA_ARCH=" in built.shown[0]
+
+
+def test_the_settings_choose_the_purpose_a_command_leaves_open(rig):
+    """The option of one command outranks them."""
+    built = rig(cfg=Config(platform="linux", generator="Ninja", cxx="clang++",
+                           runs_on="any-machine"))
+
+    assert build.build(BuildType.debug, surroundings=built.surroundings) == 0
+    assert build.build(BuildType.debug, runs_on=Purpose.THIS_MACHINE,
+                       surroundings=built.surroundings) == 0
+
+    configures = [words for words in built.shown if "-G" in words]
+    assert str(built.root / "build" / "any-machine-debug") in configures[0]
+    assert str(built.root / "build" / "default-debug") in configures[1]
+
+
+def test_a_missing_tree_names_the_command_that_builds_it(rig):
+    """`sr package` packs the tree for any machine, which a plain `sr build` does not make."""
+    built = rig()
+
+    assert packaging.package(surroundings=built.surroundings) == 1
+
+    assert "`sr build --type release --runs-on any-machine`" in built.console.texts("error")[0]

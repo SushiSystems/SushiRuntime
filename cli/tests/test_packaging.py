@@ -24,10 +24,10 @@ def make(rig, tmp_path, monkeypatch):
     monkeypatch.setenv("USERPROFILE", str(tmp_path / "home"))
 
     def build(**options):
-        """Builds the rig and the configured Debug tree below its checkout."""
+        """Builds the rig and the configured tree `sr package` finds by itself."""
         built = rig(**options)
-        (built.root / "build" / "default-debug").mkdir(parents=True)
-        cache = built.root / "build" / "default-debug" / "CMakeCache.txt"
+        (built.root / "build" / "any-machine-release").mkdir(parents=True)
+        cache = built.root / "build" / "any-machine-release" / "CMakeCache.txt"
         cache.write_text("", encoding="utf-8")
         return built
 
@@ -82,7 +82,7 @@ def test_package_refuses_a_protected_prefix_even_with_force(make, monkeypatch, p
     checkout = make()
     monkeypatch.chdir(checkout.root)
     assert _package(checkout, prefix=prefix, archive=False, force=True) == 1
-    assert (checkout.root / "build" / "default-debug" / "CMakeCache.txt").is_file()
+    assert (checkout.root / "build" / "any-machine-release" / "CMakeCache.txt").is_file()
     assert checkout.captured == []
     errors = checkout.console.texts("error")
     assert len(errors) == 1 and reason in errors[0]
@@ -96,7 +96,7 @@ def test_package_with_force_clears_a_foreign_directory_and_marks_it(make, tmp_pa
     (foreign / "old.txt").write_text("stale", encoding="utf-8")
     assert _package(checkout, prefix=str(foreign), archive=False, force=True) == 0
     assert [entry.name for entry in foreign.iterdir()] == [K_STAGE_MARKER]
-    assert checkout.captured[0][1:] == ["--install", str(checkout.root / "build" / "default-debug"),
+    assert checkout.captured[0][1:] == ["--install", str(checkout.root / "build" / "any-machine-release"),
                                         "--prefix", str(foreign)]
 
 

@@ -28,6 +28,8 @@ env:
   SR_SYCL_TOOLCHAIN: oneapi
   CCACHE_DIR: ${{ github.workspace }}/.ccache
   CCACHE_MAXSIZE: 2G
+  # The runners have no graphics card, so the processor is the one device of every job.
+  SUSHI_DEVICES: cpu
 
 jobs:
   checks:
@@ -177,8 +179,8 @@ jobs:
         with:
           path: ~/.sushisystems
           key: sushisystems-windows-${{ hashFiles('cli/sushistack.deps.toml', 'cli/pyproject.toml') }}
-      - name: sr setup --yes --no-gpu
-        run: sr setup --yes --no-gpu
+      - name: sr setup --yes
+        run: sr setup --yes
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: always()
         with:

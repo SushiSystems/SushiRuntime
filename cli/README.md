@@ -58,26 +58,10 @@ On Linux it names `.config/sanitizers/lsan_suppressions.txt` in `LSAN_OPTIONS`, 
 the variable. LeakSanitizer reports at the exit of the process, so a third-party library that leaks its
 one-time setup would fail a program whose tests passed.
 
-On Windows a tree whose `CMakeCache.txt` resolved `rocm` also gets the toolkit's `bin` on `PATH`
-and `UR_ADAPTERS_FORCE_LOAD` set (see `rocm_route.py`). The tree decides, not the machine, so a
-tree that did not resolve `rocm` runs as it did. A `UR_ADAPTERS_FORCE_LOAD` the caller already set is kept. On
-the first build the tree has no cache yet, so the build itself runs without them; no build step
-needs them.
-
-## sushiruntime/rocm_route.py
-
-The ROCm route on Windows is three pieces that are installed apart: the toolkit (`rocm/<version>`
-holding the `hipcc` compiler), device libraries the compiler can read (`rocm/devlibs-*`; the toolkit's
-own bitcode is written by a newer LLVM than the SYCL compiler's) and the Unified Runtime HIP
-adapter (`ur/hip-*`). `sr build --rocm` asks for the route, and `RocmRoute.discover` looks for
-all three under the dependency roots and returns nothing unless every one is there, so a machine without the route builds as before.
-
-CMake is told the paths as `SR_ROCM_PATH` and `SR_ROCM_DEVICE_LIBS`, so no path is written in
-`cmake/gpu`. The vendor strategy stays in `cmake/gpu/Rocm.cmake`; this module only supplies
-what that file needs. The ISA is `SR_AMD_ARCH` when the environment sets it, else
-`Rocm.cmake` asks `hipInfo`. The route is part of the configure stamp, so installing or moving
-it reconfigures the tree. The loader does not find the HIP adapter on Windows, hence the
-`UR_ADAPTERS_FORCE_LOAD` list that `env.py` builds.
+The toolkits of the GPUs come from sushicore as well: the CUDA and the ROCm release `sr setup` installed
+for the machine's cards, on Windows and on Linux. `StackBuildEnv` names a ROCm toolkit in `ROCM_PATH` and
+puts its folders behind the ones the caller has, so `cmake/gpu/Rocm.cmake` finds it at the configure and the
+HIP adapter finds its runtime at the run. A `ROCM_PATH` the caller set is kept.
 
 ## sushiruntime/services/diag.py
 
@@ -117,13 +101,18 @@ Each build type has its own tree, `build/default-<type>`: `default-debug`, `defa
 `default-relwithdebinfo`. A toolchain other than intel-llvm is part of the name, as in
 `build/sushisycl-debug` and `build/asan-oneapi-release`, so a switch back finds the objects where it
 left them. The type picks the tree, so switching type recompiles nothing. Debug is the
-default for `build`, `test`, `run`, `package` and `env`; `bench` defaults to Release. `--type`
+default for `build`, `test`, `run` and `env`; `bench` and `package` default to Release. `--type`
 picks another tree, and `--build-dir` names a tree outright: `build`, `test` and `package` take it, and
 each refuses a tree another toolchain built.
 
 `--distributed` is part of the tree's name: `build/distributed-<type>`, and
 `build/asan-distributed-release` beside a sanitizer. `build`, `test`, `run`, `bench`, `package` and
 `clean` take it. A command without it works in the plain tree with the layer off.
+
+`--runs-on any-machine` adds `any-machine` to the name the same way, through sushicore's `PurposeSwitch`
+and the CMake variable `SR_ANY_MACHINE`. `build`, `test`, `run`, `bench` and `package` take the option,
+and `package` takes that tree unless told otherwise. `SUSHI_RUNS_ON` and the `runs_on` key of the config
+choose for every command that names nothing.
 
 ### The ASan tree
 
@@ -162,6 +151,16 @@ toolkit as a component. A pin would provision a toolkit the build could never us
 make the two CLIs of a workspace disagree about one machine, since SushiEngine passes no
 backend and gets "auto". Detection is one question with one answer, asked in one place.
 
+`StackConfig.kernel_targets()` of sushicore names the architectures a build compiles for, from the levels of
+`sr devices` or from the build above. They reach CMake as `SR_MACHINE_CUDA_ARCH` and `SR_MACHINE_AMD_ARCH`,
+and an empty one is passed too, since CMake probes for the cards of a vendor it is told nothing about.
+
+`SR_AMD_ARCH` of the environment states the AMD GPU ISAs, one or a list, over those levels, and reaches CMake
+as the option of the same name. Without it each configure forgets the ISAs the one before it found, so a
+card put in or taken out reaches the tree. A build for any machine reads
+neither: `cmake/gpu/PortableDevices.cmake` asks the SYCL toolchain which devices reach every GPU it supports,
+and a missing toolkit stops the configure.
+
 `-DSUSHI_SYCL_TOOLCHAIN` is passed on every configure, so that CMake does not infer the toolchain from
 the compiler's name: a clang++ is the compiler of intel-llvm and of sushisycl.
 
@@ -188,8 +187,8 @@ TSan runtime defines `operator new` too, and the link fails on the duplicate.
 ## sushiruntime/services/configure_stamp.py
 
 The stamp holds what the last configure of a tree was given: the toolchain, the full path of the
-compiler, the backend, the folders of the library packages, the flags and the options of the command
-line. A build whose stamp differs configures the tree again. The build type is not in it, since the type
+compiler, the backend, the AMD ISAs and the ROCm toolkit of the environment, the folders of the library
+packages, the flags and the options of the command line. A build whose stamp differs configures the tree again. The build type is not in it, since the type
 picks the tree.
 
 A build tree with no stamp, from before the stamp existed or from a hand-run cmake, is
@@ -368,11 +367,17 @@ The tests hold which compiler a build takes on each system, the message that nam
 missing one, and that a substitute for icpx takes its own sanitizer flags. What a toolchain answers is
 tested in sushicore.
 
+## tests/test_cmake_arguments.py
+
+The tests hold that a configure states the ISAs of `SR_AMD_ARCH` and forgets the ones it found before when
+the variable is not set, on Windows and on Linux alike.
+
 ## tests/test_configure_stamp.py
 
 `sr build` skips the configure when the stamp of the tree matches. The tests hold that the toolchain,
-the compiler, the library packages and the compiler flags are in it: a value left out changes nothing
-in the tree, and nothing says so.
+the compiler, the library packages, the compiler flags, the AMD ISAs and the ROCm toolkit are in it: a
+value left out changes nothing in the tree, and nothing says so. One more test holds that `SR_AMD_ARCH` is
+in the key of the package a consumer's build reuses.
 
 ## tests/test_sycl_toolchains.py
 
@@ -384,9 +389,10 @@ function it renames or takes away fails here and not in the next build. A second
 files an install writes, as a consumer would. `SR_NVCC` is preset, so the options carry no CUDA folder
 of the machine.
 
-## tests/test_rocm_route.py
+## tests/test_amd_agents.py
 
-The ROCm route is all or nothing. The tests guard against a build that hands CMake a route with
-a piece missing, such as device libraries and no adapter, which would configure for AMD offload
-and fail at compile or at run. They also pin the quoted, comma separated adapter list the loader
-takes, and that only a tree whose cache resolved `rocm` is treated as offloading to it.
+The tests hold how `cmake/gpu/AmdAgents.cmake` reads the three tools of a ROCm toolkit and what
+`cmake/gpu/Rocm.cmake` compiles for. Each report is a text of the tool with two cards or a card and the GPU
+of a processor in it, so they run without an AMD GPU. The processor's GPU is a device where it is the only
+one, and is left out beside a card, NVIDIA's or AMD's; a build for it there would take a device pass for a
+display adapter. The last test holds that `ROCM_PATH` is read the same way on Windows and on Linux.

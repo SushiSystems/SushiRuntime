@@ -61,9 +61,10 @@ both files use the same `[tool.<platform>]` sections.
 | Command | Does |
 | --- | --- |
 | `sr toolchain` | Chooses the SYCL toolchain: `intel-llvm`, `adaptivecpp`, `oneapi` or `sushisycl` |
+| `sr devices` | Shows what each GPU and the processor are used for, or changes it |
 | `sr build`, `test`, `run`, `bench`, `clean`, `docs` | Build, test, run and document the C++ project |
 | `sr backlog`, `design` | Read and change the backlog in `docs/backlog/` and the design topics in `docs/design/` |
-| `sr package` | Installs the built tree to a prefix and archives it with CPack |
+| `sr package` | Installs the Release tree built for any machine to a prefix and archives it with CPack |
 | `sr container` | Builds and runs the development container |
 | `sr config` | Prints the resolved configuration |
 | `sr env` | Prints the environment builds run under |
@@ -128,16 +129,29 @@ sr build --force          # on Linux, fall back to clang++/clang when the select
 in its own tree, `build/default-<type>`, so switching type recompiles nothing; the `asan` type
 builds into `build/asan-release` with CUDA off, and `tsan` into `build/tsan-relwithdebinfo` on
 Linux. A configure that would give a tree another type than the one cached in it is refused. `test`,
-`run`, `package` and `env` take `--type` too and default to Debug; `bench` defaults to Release.
+`run` and `env` take `--type` too and default to Debug; `bench` and `package` default to Release.
 
-On Windows `sr build --rocm` also offloads to an AMD GPU when the ROCm route is installed under
-`~/.sushisystems`: the toolkit in `rocm/<version>`, readable device libraries in
-`rocm/devlibs-*` and the HIP adapter in `ur/hip-*`. With any of the three missing the build is
-the one it was without them. `SR_AMD_ARCH` states the GPU architecture; without it the build
-asks the toolkit's `hipInfo`. The route is for one GPU architecture, so a machine with two
-different AMD GPUs states which one. `sr build --type asan` leaves it out, and
-`sr test` and `sr run` on a tree that offloads to it load the HIP adapter and put the toolkit
-on `PATH`.
+A build compiles for the GPUs whose level in [`sr devices`](#sr-devices) is `build` or above, on Windows and
+on Linux, with no option. `sr setup` installs the toolkit each needs. Without a choice of yours that is
+every card, and the GPU inside a processor when it is the only GPU; beside a card it would add a device pass
+to every kernel. `sr devices integrated build` adds it, and `SUSHI_DEVICES` says it for one command, also for
+a card that is not here: `SUSHI_DEVICES=3080,gfx1200`. `SR_AMD_ARCH` in the environment states the AMD ISAs
+over the choice. `sr build --type asan` compiles for no GPU.
+
+`sr build --runs-on any-machine` compiles for every GPU the SYCL toolchain can reach, in a tree of its own,
+`build/any-machine-<type>`. Neither `sr devices` nor `SR_AMD_ARCH` has a say in it. It compiles each kernel
+once per GPU generation, so it takes longer, and it stops when the CUDA or the ROCm toolkit is missing. Only
+`sr package` needs it, and that command packs `build/any-machine-release` unless told otherwise:
+
+```bash
+sr setup --runs-on any-machine   # once: the CUDA and the ROCm toolkit, whatever cards are here
+sr build --type release --runs-on any-machine
+sr package
+```
+
+`setup`, `build`, `test`, `run`, `bench` and `package` take `--runs-on this-machine | any-machine`. `SUSHI_RUNS_ON` in the
+environment and `runs_on` in `cli/config.local.toml` set it for every command, and the option wins over both.
+The rounding and the optimisation of the kernels are the same in both.
 
 `--jobs N` (`-j N`) passes `--parallel N` to the compile step. Without it the job count is
 the `build_jobs` key of `[tool]` in the config, else `CMAKE_BUILD_PARALLEL_LEVEL` when that is set, else
@@ -376,6 +390,26 @@ sr env --type release   # the environment of the Release tree
 sr env --asan     # the environment of the build/asan-release tree
 ```
 
+## `sr devices`
+
+```bash
+sr devices                   # list the GPUs and the processor with the level of each
+sr devices 3080 main         # make this card the main device
+sr devices integrated share  # add the GPU inside the processor
+sr devices 9060 off          # leave a card out
+sr devices --choose          # set every device in one view
+```
+
+The levels are `off`, `build`, `use` and `share`, and each includes the one before it. `sr setup`
+installs the toolkit of every maker with a GPU at `build` or above, and a build compiles kernels for
+those GPUs alone. A GPU there whose toolkit is missing is named in a warning. The choice is kept in `devices.txt` under `~/.sushisystems` and holds for every Sushi
+program of this machine. `SUSHI_DEVICES` makes it for one process: with `SUSHI_DEVICES=cpu`, which a CI
+job sets, `sr setup` installs no GPU toolkit. [sushicore's page](https://github.com/SushiSystems/SushiCore/blob/main/source/sushicore/devices/README.md)
+describes the levels, the names and the rule that holds without a choice.
+
+Setup and the build read the levels. A running program does not: it uses every device it holds
+kernels for, so `main`, `use` and `share` are kept and change nothing there yet.
+
 ## `sr setup`, `sr doctor`, `sr link` and `sr unlink`
 
 These four commands come from `sushicore` and work the same in every module CLI.
@@ -384,7 +418,6 @@ These four commands come from `sushicore` and work the same in every module CLI.
 sr setup                          # install what this checkout needs, then run doctor
 sr setup --dry-run                # list what would be installed and written; change nothing
 sr setup --toolchain adaptivecpp  # also install this SYCL toolchain (repeatable)
-sr setup --no-gpu                 # skip the toolkit for this machine's GPU
 sr setup --yes                    # answer yes to the LLVM download prompt
 
 sr doctor                         # check the tools, toolchains and libraries a build needs

@@ -1,6 +1,6 @@
 # Build throughput
 
-**Status:** Open — phases 1-6 to be verified
+**Status:** Open — phases 1-3, 5 to be verified
 **About:** SushiBuild policy adoption, opt-in header checks, bounded SYCL linking, compute-GPU targeting, shared PCH and test kernel consolidation
 **Modules:** `cmake`
 
@@ -10,8 +10,8 @@ SushiRuntime is the SYCL foundation beneath SushiBLAS, SushiAI and SushiEngine, 
 inefficiency here hits both SushiRuntime development and every downstream consumer's `pkg-*`
 rebuilds. Existing `.ninja_log` recordings (summing latest recorded durations per edge rather than
 a single clean wall run) show 86.1 CPU-min in `build/default-debug`, 163.7 CPU-min in
-`build/default-release`, and 23.8 to 41.3 CPU-min in `pkg-*` Release builds. Five concrete defects
-explain most of that cost.
+`build/default-release`, and 23.8 to 41.3 CPU-min in `pkg-*` Release builds. The sources before phase
+1 had five defects that explain most of that cost.
 
 1. **Unconditional standalone header checks consume 39% to 47% of every build.**
    `cmake/SushiRuntimeModule.cmake` calls `sushiruntime_add_header_check()` whenever
@@ -47,8 +47,8 @@ Adopt `include(SushiBuild)` from `sushicore`, gate header checks behind an opt-i
 parallel SYCL link jobs, refine GPU auto-detection for development machines, and consolidate
 repeated test kernels alongside shared PCH and host test unity batching.
 
-- Upgrade `CMakeLists.txt` to CMake 3.29 and call `include(SushiBuild)`, keeping only SushiRuntime's
-  toolchain-selection logic (`cmake/Sycl.cmake`, `cmake/gpu/*`), exported deterministic-FP contract
+- Upgrade `CMakeLists.txt` to CMake 3.29 and call `include(SushiBuild)`, keeping only the
+  statement of the devices (`cmake/Sycl.cmake`, `cmake/gpu/*`), the exported deterministic-FP contract
   (`cmake/Determinism.cmake`) and module tier table (`cmake/SushiRuntimeTiers.cmake`).
 - Gate `sushiruntime_add_header_check()` behind `SR_HEADER_CHECKS` defaulting to `OFF` (or a
   dedicated non-default target through `sushicore`'s shared header-check module), cutting ~47% of
@@ -56,9 +56,10 @@ repeated test kernels alongside shared PCH and host test unity batching.
 - Route SYCL targets through `sushicore`'s updated `SushiSyclTarget.cmake` so device links use
   bounded `-fsycl-max-parallel-link-jobs` and executables with zero device sources use host-header
   mode without `-fsycl` linking.
-- Add a discrete-first policy or explicit integrated-GPU exclusion flag in `cmake/gpu/DetectGpu.cmake`
-  for `SR_GPU_BACKEND=auto` development builds while keeping full multi-vendor selection available
-  explicitly and in release/CI jobs.
+- Compile for the GPUs of the machine a person wants kernels for. `sr` hands their architectures to CMake,
+  those at `build` or above in `sr devices`; without a choice that leaves out a GPU inside a processor
+  that has a card beside it. A configure without `sr` probes for itself and applies the same rule through
+  `SR_GPU_SKIP_INTEGRATED`. `SR_CUDA_ARCH` and `SR_AMD_ARCH` outrank both.
 - Extract repeated fixture kernels across the 83 test device units into one compiled internal test
   kernel helper module, and apply `REUSE_FROM` shared PCH to host library and test targets. Unity
   batching across multi-file test modules requires resolving anonymous-namespace constant and helper
@@ -79,14 +80,13 @@ repeated test kernels alongside shared PCH and host test unity batching.
 ### SOLID boundaries
 
 - **Single Responsibility (verification vs. production build).** `cmake/SushiRuntimeModule.cmake`
-  currently couples every module declaration to an unconditional `OBJECT` header-check target.
-  Separating header-check registration behind `SR_HEADER_CHECKS` (default `OFF`) keeps package and
-  development builds focused on shipping and testing code while CI and verification runs keep full
-  header-isolation enforcement.
+  registers a header-check target only with `SR_HEADER_CHECKS`, which is off by default. So package
+  and development builds compile what ships and its tests, and a run that verifies header isolation
+  turns the option on.
 - **Open/Closed (`cmake/gpu/DetectGpu.cmake`).** Vendor strategy files (`Cuda.cmake`, `Rocm.cmake`,
-  `IntelGpu.cmake`) already follow Strategy. Adding a device-class filter (discrete compute GPU vs.
-  integrated display adapter) in `DetectGpu.cmake` when `SR_GPU_BACKEND=auto` prevents an
-  incidental integrated adapter from adding a third compiler pass without altering any vendor file.
+  `IntelGpu.cmake`) follow Strategy. Those of NVIDIA and AMD take the architectures stated for them,
+  then the ones `sr` found, and probe last, so an incidental integrated adapter adds no third compiler
+  pass. An Intel GPU runs the SPIR-V image and needs none.
 - **Interface Segregation (`sushi_sycl_target`).** Distinguish host-header consumers
   (including `<sycl/sycl.hpp>` to hold queues or buffers passed into `sushiruntime.dll`) from
   device-compiling targets (`DEVICE_SOURCES`). Host-only tests and examples stop paying SYCL device
@@ -97,7 +97,7 @@ repeated test kernels alongside shared PCH and host test unity batching.
   of test `.cpp` files into plain host units eligible for PCH reuse and unity batching.
 - **Dependency Inversion (`cmake/`).** Adopt `include(SushiBuild)` for `LLD` linking, ABI pinning,
   `-gline-tables-only`, sanitizers, shared PCH and unity test helpers. Keep `cmake/Sycl.cmake` and
-  `cmake/gpu/` as SushiRuntime's unique responsibility (selecting the SYCL toolchain and publishing
+  `cmake/gpu/` as SushiRuntime's unique responsibility (stating the devices and publishing
   `SushiRuntime::gpu_offload` for the rest of the stack).
 - **No toolchain names in this repository.** What a toolchain needs before `project()`, how it spells
   the devices, which units take its device pass and the libraries it runs with are answers of its file
@@ -126,17 +126,14 @@ and in the other order the first configure of a tree compiled for the CPU alone.
 
 | Id | Phase | State |
 | --- | --- | --- |
-| 1 | Adopt include(SushiBuild) on CMake 3.29 and point build_gate to the workspace sushicore | building |
-| 2 | Gate 476 standalone header checks behind SR_HEADER_CHECKS OFF via SushiHeaderChecks | building |
-| 3 | Apply bounded SYCL parallel link jobs and drop device links from host-only executables | building |
-| 4 | Refine DetectGpu auto-detection so development builds skip unused integrated GPUs | building |
-| 5 | Consolidate shared test kernels out of 83 test device units and enable shared PCH and host test unity batching | building |
+| 1 | Adopt include(SushiBuild) on CMake 3.29 and point build_gate to the workspace sushicore. Missing: the build times before and after | building |
+| 2 | Gate 476 standalone header checks behind SR_HEADER_CHECKS OFF via SushiHeaderChecks. Missing: a CI job that turns the option on | building |
+| 3 | Apply bounded SYCL parallel link jobs and drop device links from host-only executables. Missing: the link times before and after | building |
+| 4 | Refine DetectGpu auto-detection so development builds skip unused integrated GPUs | verified |
+| 5 | Consolidate shared test kernels out of 83 test device units and enable shared PCH and host test unity batching. Missing: the shared test kernels and the unity batches | building |
 | 6 | Take the toolchain classes and their CMake files from sushicore. Done when: cli/sushiruntime/toolchains/ and cmake/sycl/ are gone, and the medium tests pass on SushiSYCL | verified |
 
 ## Open questions
 
-- **Default for `SR_GPU_BACKEND=auto` on hybrid NVIDIA + AMD iGPU hosts.** Confirm whether `auto`
-  should skip integrated GPUs when a discrete compute GPU is present, requiring explicit
-  `SR_GPU_BACKEND=cuda;rocm` to build both on a developer workstation.
 - **CI job for `SR_HEADER_CHECKS=ON`.** Confirm which CI lane runs `SR_HEADER_CHECKS=ON` so
   header self-containment stays continuously enforced once off by default locally.

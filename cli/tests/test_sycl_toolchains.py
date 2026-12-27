@@ -147,16 +147,16 @@ def tree(tmp_path: Path) -> Tree:
     return Tree(tmp_path)
 
 
-K_BOTH_GPUS = {"SR_GPU_BACKEND": "cuda;rocm", "SR_CUDA_ARCH": "61;86", "SR_AMD_ARCH": "gfx1036",
+K_BOTH_GPUS = {"SR_GPU_BACKEND": "cuda;rocm", "SR_CUDA_ARCH": "75;86", "SR_AMD_ARCH": "gfx1036",
                "SR_NVCC": "/no/cuda/bin/nvcc"}
 
 
 @pytest.mark.parametrize("toolchain", ["intel-llvm", "oneapi"])
 def test_the_devices_reach_dpcpp_as_options_of_the_interface_target(tree, toolchain):
-    """A consumer that links the target compiles its kernels for the same devices."""
+    """A consumer compiles for the same devices; the image of the older NVIDIA card serves both."""
     values = tree.report(K_TREE, toolchain, **K_BOTH_GPUS)
 
-    expected = "-fsycl-targets=spir64,nvidia_gpu_sm_61,nvidia_gpu_sm_86,amd_gpu_gfx1036"
+    expected = "-fsycl-targets=spir64,nvidia_gpu_sm_75,amd_gpu_gfx1036"
     assert values["sushiruntime_gpu_offload.INTERFACE_COMPILE_OPTIONS"] == expected
     assert values["sushiruntime_gpu_offload.INTERFACE_LINK_OPTIONS"] == expected
 
@@ -165,11 +165,11 @@ def test_adaptivecpp_is_found_after_the_devices_are_stated(tree):
     """Its package reads them once, when it is found; the first configure compiled for none."""
     values = tree.report(K_TREE, "adaptivecpp", **K_BOTH_GPUS)
 
-    assert values["found_with"] == "generic;cuda:sm_61,sm_86;hip:gfx1036"
+    assert values["found_with"] == "generic;cuda:sm_75,sm_86;hip:gfx1036"
 
 
 @pytest.mark.parametrize("cache, compiled", [
-    (K_BOTH_GPUS, "nvidia_gpu_sm_61;nvidia_gpu_sm_86;amd_gpu_gfx1036;host"),
+    (K_BOTH_GPUS, "nvidia_gpu_sm_75;nvidia_gpu_sm_86;amd_gpu_gfx1036;host"),
     ({"SR_GPU_BACKEND": "cpu"}, "host"),
     ({"SR_GPU_BACKEND": "intel"}, "spir64;host"),
 ])
@@ -186,16 +186,12 @@ def test_an_intel_device_compiled_ahead_keeps_its_option_in_one_word(tree):
         "-fsycl-targets=spir64,spir64_gen;-Xsycl-target-backend=spir64_gen;-device pvc")
 
 
-@pytest.mark.parametrize("toolchain, amd", [
-    ("intel-llvm", "amdgcn-amd-amdhsa"),
-    ("sushisycl", "amd_gpu_gfx1036"),
-])
-def test_separate_device_libraries_change_the_target_of_dpcpp_alone(tree, toolchain, amd):
-    """The bare triple and its options are words of DPC++'s driver."""
-    values = tree.report(K_TREE, toolchain, SR_GPU_BACKEND="rocm", SR_AMD_ARCH="gfx1036",
-                         SR_ROCM_DEVICE_LIBS="/rocm/bitcode")
+def test_every_amd_isa_is_a_device_of_its_own(tree):
+    """A machine with two AMD cards gets one binary that runs on both."""
+    values = tree.report(K_TREE, "intel-llvm", SR_GPU_BACKEND="rocm",
+                         SR_AMD_ARCH="gfx1036;gfx1100")
 
-    assert values["devices"] == f"cpu;{amd}"
+    assert values["devices"] == "cpu;amd_gpu_gfx1036;amd_gpu_gfx1100"
 
 
 @pytest.mark.parametrize("toolchain, needed", [
@@ -220,7 +216,7 @@ def test_the_package_registers_its_toolchain_and_its_devices(tree, toolchain):
 
 
 @pytest.mark.parametrize("stated, compiled", [
-    ({}, "nvidia_gpu_sm_61;nvidia_gpu_sm_86;amd_gpu_gfx1036;host"),
+    ({}, "nvidia_gpu_sm_75;nvidia_gpu_sm_86;amd_gpu_gfx1036;host"),
     ({"SUSHISYCL_TARGETS": "host"}, "host"),
 ])
 def test_a_consumer_of_sushisycl_compiles_for_the_devices_of_the_library(tree, stated, compiled):

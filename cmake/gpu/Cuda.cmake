@@ -32,6 +32,8 @@
 # gets a 12.x toolkit and an Ada box a 13.x one; an SR_CUDA_ARCH naming a card
 # that is not in the machine is outside what that choice can see.
 
+sushiruntime_gpu_forget_found_arch(SR_CUDA_ARCH)
+sushiruntime_gpu_take_machine_arch(SR_CUDA_ARCH SR_MACHINE_CUDA_ARCH)
 if(NOT DEFINED SR_CUDA_ARCH OR SR_CUDA_ARCH STREQUAL "")
     set(_sr_caps "")
     find_program(_sr_nvidia_smi nvidia-smi)
@@ -65,18 +67,19 @@ if(NOT DEFINED SR_CUDA_ARCH OR SR_CUDA_ARCH STREQUAL "")
         "-DSR_CUDA_ARCH=61 (Pascal), 86 (Ampere), 89 (Ada)")
 endif()
 
+sushiruntime_gpu_leave_out_refused_arch(SR_CUDA_ARCH "nvidia_gpu_sm_" "compute capability")
+
 sushiruntime_gpu_publish_arch(SR_CUDA_ARCH
     "a compute capability"
-    "^[0-9]+$"
+    "^[0-9]+(a|-generic)?$"
     "Use the digits only, without the dot or an sm_ prefix: 86, not 8.6 or sm_86."
-    "CUDA compute capabilities for the SYCL nvptx64 backend. One value (86) or a list for a multi-arch binary (61;86). No default: it is resolved from nvidia-smi or stated explicitly.")
+    "CUDA compute capabilities for the SYCL nvptx64 backend. One value (86) or a list, one per card (61;86); the toolchain decides how many images serve them. No default: it is resolved from nvidia-smi or stated explicitly.")
 
 string(REPLACE ";" ", " _sr_arch_report "${SR_CUDA_ARCH}")
 message(STATUS "GPU backend: NVIDIA CUDA (nvptx64 sm_${_sr_arch_report})")
 
-# One device per architecture (nvidia_gpu_sm_86). DPC++'s driver takes these aliases in place of the
-# bare nvptx64-nvidia-cuda triple plus a -Xsycl-target-backend --cuda-gpu-arch=, which cannot be
-# repeated, so one binary carries several architectures.
+# One device per architecture (nvidia_gpu_sm_86). The toolchain decides how many images serve them:
+# one for the oldest card where its runtime cannot tell images apart, else one for each.
 foreach(_sr_arch IN LISTS SR_CUDA_ARCH)
     sushiruntime_gpu_add_device("nvidia_gpu_sm_${_sr_arch}")
 endforeach()

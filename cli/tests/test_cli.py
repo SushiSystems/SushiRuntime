@@ -23,8 +23,9 @@ from sushiruntime.cli import app
 pytestmark = pytest.mark.medium
 
 K_VISIBLE = [
-    "bench", "build", "clean", "config", "container build", "container run", "docs", "docs bundle",
-    "doctor", "env", "link", "package", "run", "setup", "test", "toolchain", "unlink",
+    "bench", "build", "clean", "config", "container build", "container run", "devices", "docs",
+    "docs bundle", "doctor", "env", "link", "package", "run", "setup", "test", "toolchain",
+    "unlink",
 ]
 #: The groups sushicore adds whole; their commands are sushicore's to list, so only the group is checked.
 K_SUSHICORE_GROUPS = ("backlog", "design", "map")

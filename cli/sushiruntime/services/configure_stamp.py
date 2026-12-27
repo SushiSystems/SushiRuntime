@@ -15,6 +15,9 @@ from pathlib import Path
 
 from .cmake_arguments import K_BASE_CXX_FLAGS, K_SANITIZER_BENCHMARKS, ConfigureRequest
 
+#: The variable that names the ROCm toolkit; one installed later has to reach the tree.
+K_ROCM_ROOT = "ROCM_PATH"
+
 #: The file of a tree that holds the stamp of its last configure.
 K_STAMP_NAME = ".sushiruntime_dist"
 
@@ -38,13 +41,15 @@ def configure_stamp(toolchain: str, request: ConfigureRequest, compiler: str,
         compiler: The full path of the compiler the build settled on.
         package_definitions: The ``-D`` of the library packages and of the toolchain; a package
             in another folder has to reach the cache.
-        environment: Holds the variables the ROCm route reads.
+        environment: What the configure runs under; it names the ROCm toolkit CMake reads.
     """
-    route = request.rocm_route.fingerprint(environment) if request.rocm_route else ""
     parts = [
         "ON" if request.distributed else "OFF",
+        request.purpose.value,
         request.gpu_backend,
-        route,
+        request.amd_architectures,
+        environment.get(K_ROCM_ROOT, ""),
+        request.targets.text(),
         "ON" if request.tests else "OFF",
         toolchain,
         compiler,

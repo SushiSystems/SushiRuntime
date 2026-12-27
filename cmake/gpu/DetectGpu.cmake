@@ -22,37 +22,42 @@
 # Precedence (first that applies wins):
 #   1. explicit SR_GPU_BACKEND != auto     (a vendor list, or cpu / none)
 #   2. legacy SR_ENABLE_CUDA=ON            -> cuda   (back-compat)
-#   3. auto-detect from the host toolchains, else cpu
+#   3. SR_ANY_MACHINE=ON                   -> the vendors of the devices the SYCL toolchain
+#                                             calls portable, whose architectures 1 and 2 get too
+#   4. auto-detect from the host toolchains, else cpu
 #
-# UNVERIFIED, and the reason the set is worth having is also the reason to say so:
-# a cross-vendor build has never been compiled or run on this project. What was
-# measured is that intel/llvm's driver accepts spir64, nvidia_gpu_sm_89 and
-# amd_gpu_gfx1030 in one -fsycl-targets invocation and walks both device paths,
-# failing only for want of ROCm's device libraries on a machine that has none. So
-# cross-vendor offload is a device-library question rather than a driver one. What
-# remains unmeasured is the link step that bundles two offload images into one
-# binary, and whether both adapters load and enumerate at runtime.
+# One binary carries the images of every vendor in the set, and the SYCL runtime
+# picks the one of the device a kernel runs on.
 
 set(SR_GPU_BACKEND "auto" CACHE STRING
     "GPU compute backends: auto (detect), a list of cuda/rocm/intel, or cpu / none")
 set_property(CACHE SR_GPU_BACKEND PROPERTY STRINGS auto cuda rocm intel cpu none)
 
-# sushiruntime_gpu_declare_vendor(<name> <strategy> <locator>)
+# sushiruntime_gpu_declare_vendor(<name> <strategy> <locator> <device prefix> <machine_arch>
+#                                 [<arch variable>])
 #   Adds a vendor: gpu/<strategy>.cmake declares its devices through the primitives of
-#   GpuBackend.cmake, and gpu/locate/<locator>.cmake finds its toolkit. Nothing else names one.
-macro(sushiruntime_gpu_declare_vendor name strategy locator)
+#   GpuBackend.cmake, and gpu/locate/<locator>.cmake finds its toolkit. A device whose name opens
+#   with <device prefix> is the vendor's, and <arch variable> holds the rest of the name. A vendor
+#   without the variable needs no toolkit. Nothing else names a vendor.
+#   <machine_arch> is the variable in which `sr` names the architectures of the machine's GPUs
+#   this build serves, which stands in for the vendor's probe; empty where a vendor has none.
+macro(sushiruntime_gpu_declare_vendor name strategy locator prefix machine_arch)
     list(APPEND SR_GPU_VENDORS "${name}")
     set(SR_GPU_STRATEGY_${name} "${strategy}")
     set(SR_GPU_LOCATOR_${name} "${locator}")
+    set(SR_GPU_DEVICE_PREFIX_${name} "${prefix}")
+    set(SR_GPU_MACHINE_ARCH_${name} "${machine_arch}")
+    set(SR_GPU_ARCH_VARIABLE_${name} "${ARGN}")
 endmacro()
 
 # The vendors that compose. cpu and none are not on this list because they are not
 # vendors: they name the absence of an accelerator, which is a statement about the
 # whole build rather than a member of a set (see the rejection below).
 set(SR_GPU_VENDORS "")
-sushiruntime_gpu_declare_vendor(cuda Cuda CudaToolkit)
-sushiruntime_gpu_declare_vendor(rocm Rocm RocmToolkit)
-sushiruntime_gpu_declare_vendor(intel IntelGpu IntelToolkit)
+sushiruntime_gpu_declare_vendor(cuda Cuda CudaToolkit nvidia_gpu_sm_ SR_MACHINE_CUDA_ARCH
+    SR_CUDA_ARCH)
+sushiruntime_gpu_declare_vendor(rocm Rocm RocmToolkit amd_gpu_ SR_MACHINE_AMD_ARCH SR_AMD_ARCH)
+sushiruntime_gpu_declare_vendor(intel IntelGpu IntelToolkit spir64 "")
 
 # Every vendor answers where its toolkit lives through one function in gpu/locate/,
 # with the operating-system branches inside it. The roots are published for the
@@ -76,6 +81,13 @@ set(_sr_request "${SR_GPU_BACKEND}")
 option(SR_ENABLE_CUDA "Legacy switch: force the SYCL CUDA (nvptx64) backend" OFF)
 if(_sr_request STREQUAL "auto" AND SR_ENABLE_CUDA)
     set(_sr_request "cuda")
+endif()
+
+# A build for any machine asks the toolchain in place of the hardware.
+include("${CMAKE_CURRENT_LIST_DIR}/PortableDevices.cmake")
+sushiruntime_gpu_forget_portable_archs()
+if(SR_ANY_MACHINE)
+    sushiruntime_gpu_name_portable_devices(_sr_request)
 endif()
 
 # Did a human name these backends, or did we guess them? A vendor file that finds
@@ -111,8 +123,17 @@ if(_sr_request STREQUAL "auto")
 
     foreach(_sr_vendor IN LISTS SR_GPU_VENDORS)
         string(TOUPPER "${_sr_vendor}" _sr_vendor_upper)
+        set(_sr_asked "")
+        if(SR_GPU_MACHINE_ARCH_${_sr_vendor})
+            set(_sr_asked "${${SR_GPU_MACHINE_ARCH_${_sr_vendor}}}")
+        endif()
         if(SR_${_sr_vendor_upper}_TOOLKIT_ROOT)
             list(APPEND _sr_request "${_sr_vendor}")
+        elseif(_sr_asked)
+            string(REPLACE ";" ", " _sr_asked "${_sr_asked}")
+            message(WARNING
+                "This build is asked to serve a GPU of the architecture ${_sr_asked}, and no "
+                "${_sr_vendor} toolkit was found. It is left out; `sr doctor` says what is missing.")
         endif()
     endforeach()
 

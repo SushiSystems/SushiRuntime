@@ -62,7 +62,7 @@ macro(sushiruntime_gpu_add_driver_option)
     list(APPEND SR_GPU_DRIVER_OPTIONS ${ARGN})
 endmacro()
 
-# Append driver options that hold a path of the build machine (--rocm-path=...). They apply to
+# Append driver options that hold a path of the build machine (--cuda-path=...). They apply to
 # this tree's compiles and links and are left out of the exported options.
 macro(sushiruntime_gpu_add_driver_build_option)
     list(APPEND SR_GPU_DRIVER_BUILD_OPTIONS ${ARGN})
@@ -115,6 +115,30 @@ endfunction()
 #
 # Both take the *names* of the variables they read and write, so a list crosses
 # the boundary as one variable rather than as flattened arguments.
+
+# Drop the architectures an earlier configure of this tree found, so that the probe runs
+# again and a card added since is compiled for. One the caller stated is kept.
+macro(sushiruntime_gpu_forget_found_arch _var)
+    if(DEFINED ${_var} AND DEFINED ${_var}_FOUND AND "${${_var}}" STREQUAL "${${_var}_FOUND}")
+        unset(${_var})
+        unset(${_var} CACHE)
+    endif()
+    unset(${_var}_FOUND CACHE)
+endmacro()
+
+# Take the architectures `sr` names for the GPUs of this machine in place of a probe. One the
+# caller stated stays, and a backend the caller named probes for itself. An empty list says that
+# no GPU of this vendor is served, so the backend declines.
+macro(sushiruntime_gpu_take_machine_arch _var _machine_var)
+    if(DEFINED ${_machine_var} AND NOT SR_GPU_BACKEND_EXPLICIT AND "${${_var}}" STREQUAL "")
+        if("${${_machine_var}}" STREQUAL "")
+            set(SR_GPU_BACKEND_DECLINED TRUE)
+            return()
+        endif()
+        set(${_var} "${${_machine_var}}")
+        set(${_var}_FOUND "${${_var}}" CACHE INTERNAL "The value of ${_var} the probe found")
+    endif()
+endmacro()
 
 # Turn the probe's findings into a resolved architecture, or decline/fail when
 # there were none.
@@ -171,6 +195,38 @@ macro(sushiruntime_gpu_resolve_arch _var _candidates_var _backend _probe _noun _
         message(STATUS "GPU auto-detect: ${_probe} reports more than one ${_noun} "
                        "(${_sr_ra_list}); building for all of them. Narrow with "
                        "-D${_var}=<value> to cut build time and binary size.")
+    endif()
+    set(${_var}_FOUND "${${_var}}" CACHE INTERNAL "The value of ${_var} the probe found")
+endmacro()
+
+# Leave out each architecture the toolchain compiles no kernel for, such as that of a card newer
+# than the compiler. A card the probe found costs a warning, and the backend declines when none is
+# left. An architecture the caller stated stops the configure.
+macro(sushiruntime_gpu_leave_out_refused_arch _var _device_prefix _noun)
+    set(_sr_lo_refused "")
+    foreach(_sr_lo_arch IN LISTS ${_var})
+        sushi_sycl_takes_device(_sr_lo_taken "${_device_prefix}${_sr_lo_arch}")
+        if(NOT _sr_lo_taken)
+            list(APPEND _sr_lo_refused "${_sr_lo_arch}")
+        endif()
+    endforeach()
+    if(_sr_lo_refused)
+        string(REPLACE ";" ", " _sr_lo_report "${_sr_lo_refused}")
+        if(NOT DEFINED ${_var}_FOUND)
+            message(FATAL_ERROR
+                "${_var} names ${_sr_lo_report}, and ${CMAKE_CXX_COMPILER} compiles for no such "
+                "${_noun}. State one it knows, or build with another SYCL toolchain.")
+        endif()
+        message(WARNING
+            "This machine has a GPU of the ${_noun} ${_sr_lo_report}, and ${CMAKE_CXX_COMPILER} "
+            "compiles for no such GPU. The build leaves it out and serves every other device. "
+            "Another SYCL toolchain can add it.")
+        list(REMOVE_ITEM ${_var} ${_sr_lo_refused})
+        set(${_var}_FOUND "${${_var}}" CACHE INTERNAL "The value of ${_var} the probe found")
+        if(NOT ${_var})
+            set(SR_GPU_BACKEND_DECLINED TRUE)
+            return()
+        endif()
     endif()
 endmacro()
 

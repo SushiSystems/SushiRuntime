@@ -14,6 +14,7 @@ import re
 from pathlib import Path
 
 from sushicore import cmake_cache
+from sushicore.build_purpose import Purpose, choose_purpose
 from sushicore.errors import SushiCoreError
 from sushicore.testing import ModuleTests, TestLabel, run_tests, select_labels
 from sushicore.testing.labels import K_EVERY_SIZE
@@ -21,7 +22,7 @@ from sushicore.testing.program_runner import ProgramRunner
 from sushicore.toolchain_tree import refuse_another_toolchain
 
 from ..config import PROFILE
-from .build_trees import K_DEFAULT_TYPE, BuildType, build_tree
+from .build_trees import K_DEFAULT_TYPE, BuildType, build_command, build_tree
 from .run_environment import run_environment
 from .surroundings import Surroundings
 
@@ -39,20 +40,23 @@ class Label(str, enum.Enum):
 def test(label: Label | None, distributed: bool = False, filter: str | None = None,
          build_type: BuildType = K_DEFAULT_TYPE, repeat: int = 0, module: str | None = None,
          jobs: int | None = None, build_dir: str | None = None,
-         surroundings: Surroundings | None = None) -> int:
+         surroundings: Surroundings | None = None, runs_on: Purpose | None = None) -> int:
     """Run the tests of a built tree.
 
     Args:
         build_dir: The tree to run, below the project root; the tree of the type when None.
+        runs_on: The machines the tree was built for; the settings when None, else this machine.
     """
     ws = surroundings or Surroundings()
     console = ws.console
     console.header("Project Test")
     root = ws.root
     cfg = ws.cfg
-    tree = build_tree(root, build_type, build_dir, distributed, cfg.toolchain)
+    purpose = choose_purpose("test", cfg.runs_on, runs_on)
+    tree = build_tree(root, build_type, build_dir, distributed, cfg.toolchain, purpose)
     if not tree.is_dir():
-        console.error(f"{tree.name}/ not found. Run `sr build` first.")
+        console.error(f"{tree.name}/ not found. "
+                      f"Run `{build_command(build_type, distributed, purpose)}` first.")
         return 1
     try:
         refuse_another_toolchain(tree, cfg.toolchain, ws.driver.cached_value)

@@ -19,7 +19,7 @@ from sushiruntime.cli import app
 pytestmark = pytest.mark.medium
 
 K_GROUPS = {
-    "Toolchain": ["toolchain"],
+    "Toolchain": ["toolchain", "devices"],
     "Project": ["build", "test", "bench", "run", "package", "clean", "docs"],
     "Diagnostics": ["config", "env", "setup", "doctor", "link", "unlink"],
     "Container": ["container"],
@@ -98,7 +98,7 @@ def test_the_root_help_lists_the_root_options():
 
 def test_the_root_without_arguments_draws_the_group_page():
     result = CliRunner().invoke(app, [])
-    assert _commands_by_heading(result.output)["Toolchain"] == ["toolchain"]
+    assert _commands_by_heading(result.output)["Toolchain"] == ["toolchain", "devices"]
 
 
 def _raw_colour_lines(source: str) -> list[int]:

@@ -15,11 +15,13 @@ from typing import Callable, NamedTuple, Optional, Sequence
 
 import typer
 from sushicore import entry
+from sushicore.build_purpose import Purpose, runs_on_option
 from sushicore.clean_command import ToolchainTrees, register_clean_command
-from sushicore.command_surface import register_records_commands
+from sushicore.command_surface import register_devices_command, register_records_commands
 from sushicore.command_surface.toolchain_command import register_toolchain_command
 from sushicore.diag_commands import register_diagnostic_commands
 from sushicore.docs_bundle import ApiSource, register_docs_commands
+from sushicore.machine_device_chooser import machine_device_chooser
 from sushicore.provision.commands import ModuleProvision, register_provision_commands
 from sushicore.provision.toolchains.registry import DEFAULT_REGISTRY
 from sushicore.root_options import register_root_options
@@ -39,7 +41,8 @@ from .services import packaging as packaging_svc
 from .services import run as run_svc
 from .services import testing as testing_svc
 from .services.build_trees import (
-    K_BENCH_TYPE, K_DEFAULT_TREE, K_DEFAULT_TYPE, K_TREE_VARIANTS, BuildType, build_tree)
+    K_BENCH_TYPE, K_DEFAULT_TREE, K_DEFAULT_TYPE, K_PACKAGE_TYPE, K_PURPOSE_SWITCH,
+    K_TREE_VARIANTS, BuildType, build_tree)
 from .services.surroundings import Surroundings
 from .services.testing import Label
 
@@ -104,6 +107,9 @@ register_toolchain_command(
                      find_root=find_project_root, config_dir=config_dir),
     program=PROFILE.program, names=DEFAULT_REGISTRY.names(), panel=K_TOOLCHAIN)
 
+register_devices_command(app, machine_device_chooser(PROFILE.program, console),
+                         program=PROFILE.program, panel=K_TOOLCHAIN)
+
 
 @app.command(
     "build",
@@ -113,6 +119,7 @@ register_toolchain_command(
            "sr build --jobs 8  # Compile with eight parallel jobs\n"
            "sr build --report  # Time and memory per kind of build edge\n"
            "sr build --distributed --no-test\n"
+           "sr build --type release --runs-on any-machine  # The tree `sr package` archives\n"
            "sr build --build-dir build/pkg-x --lean  # What a consumer's package build runs",
 )
 def build(
@@ -126,11 +133,7 @@ def build(
         False, "--distributed",
         help="Build the master-worker distributed layer, in a tree of its own: "
              "build/distributed-<type>."),
-    rocm: bool = typer.Option(
-        False, "--rocm",
-        help="On Windows, also offload to the AMD GPU through the ROCm route under the "
-             "SushiSystems home. Off by default: the package does not yet carry the route to "
-             "a consumer."),
+    runs_on: Optional[Purpose] = runs_on_option("build"),
     force: bool = typer.Option(
         False, "--force",
         help="On Linux, fall back to clang++/clang when the selected toolchain's compiler "
@@ -156,8 +159,8 @@ def build(
     """Configure and build the project."""
     raise typer.Exit(build_svc.build(type, distributed, force,
                                      tests=not no_test, jobs=jobs, lean=lean,
-                                     build_dir=build_dir, report=report, rocm=rocm,
-                                     surroundings=_surroundings(ctx)))
+                                     build_dir=build_dir, report=report,
+                                     surroundings=_surroundings(ctx), runs_on=runs_on))
 
 
 @app.command(
@@ -176,6 +179,7 @@ def test(
         help="Run one size (small, medium, large), the quarantined tests or the package check."),
     distributed: bool = typer.Option(
         False, "--distributed", help="Run the tests of the tree built with --distributed."),
+    runs_on: Optional[Purpose] = runs_on_option("test"),
     filter: Optional[str] = filter_option(),
     module: Optional[str] = typer.Option(
         None, "--module", "-m",
@@ -203,7 +207,7 @@ def test(
     """
     raise typer.Exit(testing_svc.test(
         label, distributed, filter, _tree_type(type, asan), repeat, module, jobs, build_dir,
-        surroundings=_surroundings(ctx)))
+        surroundings=_surroundings(ctx), runs_on=runs_on))
 
 
 @app.command(
@@ -225,6 +229,7 @@ def bench(
         help="With graph_runtimes, also build and run its raw CUDA, Taskflow and Kokkos programs."),
     distributed: bool = typer.Option(
         False, "--distributed", help="Run the benchmarks of the tree built with --distributed."),
+    runs_on: Optional[Purpose] = runs_on_option("bench"),
     filter: Optional[str] = typer.Option(
         None, "--filter", "-f", help="--gtest_filter passed to every benchmark program."),
     type: BuildType = _tree_option(K_BENCH_TYPE, "the benchmarks run from"),
@@ -235,8 +240,8 @@ def bench(
                                  "--contenders")
     if scenario is not None:
         raise typer.Exit(bench_svc.bench_scenario(scenario, contenders, list(ctx.args), type,
-                                                  _surroundings(ctx), distributed))
-    raise typer.Exit(bench_svc.bench(distributed, filter, type, _surroundings(ctx)))
+                                                  _surroundings(ctx), distributed, runs_on))
+    raise typer.Exit(bench_svc.bench(distributed, filter, type, _surroundings(ctx), runs_on))
 
 
 @app.command(
@@ -262,6 +267,7 @@ def run(
         help="With --pick, also list the test and benchmark programs."),
     distributed: bool = typer.Option(
         False, "--distributed", help="Run from the tree built with --distributed."),
+    runs_on: Optional[Purpose] = runs_on_option("run"),
     type: BuildType = _tree_option(K_DEFAULT_TYPE, "the executable is run from"),
     asan: bool = typer.Option(
         False, "--asan",
@@ -271,7 +277,7 @@ def run(
     raise typer.Exit(
         run_svc.run(target=target, sort=pick or sort, distributed=distributed,
                     build_type=_tree_type(type, asan), app_args=list(ctx.args),
-                    list_all=list_all, surroundings=_surroundings(ctx))
+                    list_all=list_all, surroundings=_surroundings(ctx), runs_on=runs_on)
     )
 
 
@@ -288,9 +294,10 @@ def package(
     build_dir: Optional[str] = typer.Option(
         None, "--build-dir", metavar="PATH",
         help="The built tree to install from, below the checkout. Defaults to the tree of --type."),
-    type: BuildType = _tree_option(K_DEFAULT_TYPE, "that is installed"),
+    type: BuildType = _tree_option(K_PACKAGE_TYPE, "that is installed"),
     distributed: bool = typer.Option(
         False, "--distributed", help="Install from the tree built with --distributed."),
+    runs_on: Optional[Purpose] = runs_on_option("package"),
     prefix: Optional[str] = typer.Option(
         None, "--prefix",
         help="Where to install; the directory is emptied first. Defaults to build/dist."),
@@ -310,7 +317,8 @@ def package(
     raise typer.Exit(
         packaging_svc.package(prefix=prefix, archive=not no_archive, force=force,
                               build_dir=build_dir, build_type=type,
-                              surroundings=_surroundings(ctx), distributed=distributed))
+                              surroundings=_surroundings(ctx), distributed=distributed,
+                              runs_on=runs_on))
 
 
 register_clean_command(
@@ -444,6 +452,8 @@ register_provision_commands(app, ModuleProvision(
     console=lambda: console,
     panel=K_DIAGNOSTICS,
     uses_base=True,
+    devices_command=f"{PROFILE.program} devices",
+    purpose_switch=K_PURPOSE_SWITCH,
 ))
 
 

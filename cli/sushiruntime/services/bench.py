@@ -9,6 +9,8 @@ See cli/README.md.
 
 from __future__ import annotations
 
+from sushicore.build_purpose import Purpose, choose_purpose
+
 from .build_trees import K_BENCH_TYPE, K_CMAKE_BUILD_TYPE, BuildType, build_tree
 from .graph_runtimes_bench import GraphRuntimesBench
 from .program_bench import K_PROGRAM_SCENARIOS, ProgramBench
@@ -24,14 +26,19 @@ K_SCENARIOS = (*K_PROGRAM_SCENARIOS, K_COMPARISON)
 
 def bench(distributed: bool = False, filter: str | None = None,
           build_type: BuildType = K_BENCH_TYPE,
-          surroundings: Surroundings | None = None) -> int:
-    """Run every benchmark program of the tree, or the benchmarks *filter* names."""
+          surroundings: Surroundings | None = None, runs_on: Purpose | None = None) -> int:
+    """Run every benchmark program of the tree, or the benchmarks *filter* names.
+
+    Args:
+        runs_on: The machines the tree was built for; the settings when None, else this machine.
+    """
     ws = surroundings or Surroundings()
     console = ws.console
     console.header("Project Bench")
     root = ws.root
     cfg = ws.cfg
-    build_dir = build_tree(root, build_type, distributed=distributed, toolchain=cfg.toolchain)
+    build_dir = build_tree(root, build_type, distributed=distributed, toolchain=cfg.toolchain,
+                           purpose=choose_purpose("bench", cfg.runs_on, runs_on))
     programs = sorted(p for p in (build_dir / "tests").glob("sr_*_benchmarks*")
                       if p.is_file() and p.suffix in ("", ".exe"))
     if not programs:
@@ -54,12 +61,13 @@ def bench(distributed: bool = False, filter: str | None = None,
 def bench_scenario(scenario: str, contenders: bool, options: list[str],
                    build_type: BuildType = K_BENCH_TYPE,
                    surroundings: Surroundings | None = None,
-                   distributed: bool = False) -> int:
+                   distributed: bool = False, runs_on: Purpose | None = None) -> int:
     """Run a scenario benchmark with *options*; 2 for a scenario applications/benchmarks lacks.
 
     Args:
         contenders: Also builds and runs the comparison's raw CUDA, Taskflow and Kokkos programs;
             2 with any other scenario.
+        runs_on: The machines the tree was built for; the settings when None, else this machine.
     """
     ws = surroundings or Surroundings()
     console = ws.console
@@ -70,7 +78,8 @@ def bench_scenario(scenario: str, contenders: bool, options: list[str],
     if contenders and scenario != K_COMPARISON:
         console.error(f"--contenders runs with {K_COMPARISON} only; {scenario} has none.")
         return 2
-    tree = build_tree(ws.root, build_type, distributed=distributed, toolchain=ws.cfg.toolchain)
+    tree = build_tree(ws.root, build_type, distributed=distributed, toolchain=ws.cfg.toolchain,
+                      purpose=choose_purpose("bench", ws.cfg.runs_on, runs_on))
     env = run_environment(ws.cfg, ws.root, tree)
     if scenario == K_COMPARISON:
         return GraphRuntimesBench(ws, tree, env, K_CMAKE_BUILD_TYPE[build_type],
