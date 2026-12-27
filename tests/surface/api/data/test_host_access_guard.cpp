@@ -101,10 +101,14 @@ namespace
     /** @brief Elements of every buffer the tests make. */
     constexpr std::size_t K_COUNT = 4;
 
-    /** @brief Returns the opening of the record of an access made on @p line of this file. */
+    /**
+     * @brief Returns the opening of the record of an access made on @p line of this file.
+     *
+     * icpx spells a call site's file without its folders and __FILE__ with them.
+     */
     std::string site(int line)
     {
-        return std::string(__FILE__) + ":" + std::to_string(line) + ": ";
+        return std::string(__builtin_FILE()) + ":" + std::to_string(line) + ": ";
     }
 
     /** @brief Returns the messages of the ERROR records seen so far. */

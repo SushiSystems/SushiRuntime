@@ -315,6 +315,7 @@ The file and line come from a defaulted `Detail::CallSite` parameter, and for `o
 `Detail::LocatedIndex`. A build with `NDEBUG` has neither parameter, makes no call, and lists no run. No
 class changes its layout in either build. A program and a library of different builds link and run, and
 report nothing.
+icpx gives the file without its folders; the other compilers give the path they were called with.
 
 The report compares whole buffers, so an access to a window the run does not touch is reported too. One step
 of a State's rule writes the next field, so the State is reported only when the run may take a second step.
