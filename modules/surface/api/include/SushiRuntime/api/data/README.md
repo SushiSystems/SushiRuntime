@@ -332,6 +332,9 @@ It does not see:
 A thread that a node's body starts is outside that body, so its accesses are reported although the body may
 wait for them.
 
+The check of a State reads the running graph's list of the States its steps advance, without a lock. While one
+thread records into a graph whose run is in flight, no other thread may access a State.
+
 ## source/context_memory.hpp
 
 A private header of `source/`.
