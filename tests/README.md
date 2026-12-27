@@ -84,8 +84,8 @@ the host, and a kernel recorded in one of them stops the build on the assertion 
 A test's size is its CTest label, taken from the prefix of its GoogleTest suite name, never from
 a folder. Every `sr_<tier>_tests` program and `sr_api_allocation_tests` registers the three
 prefixes; `cmake/SushiRuntimeTests.cmake` sets the label and the time limit per case. A suite with no
-size prefix would register no test, so `cmake/CheckTestSizes.cmake` fails the build of its
-program.
+size prefix would register no test, so `sushi_check_test_sizes()` of the sushicore package fails the
+build of its program.
 
 | Suite prefix | Label | The test may use | Time limit |
 | --- | --- | --- | --- |

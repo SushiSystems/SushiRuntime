@@ -150,22 +150,10 @@ endfunction()
 # sushiruntime_check_test_sizes(<target> <source>...)
 #
 # A suite with no size prefix would register no test, so the build of <target> refuses it; the
-# check reruns whenever one of the sources changes.
+# check reruns whenever one of the sources changes. SushiTestSizes hands the sources over in a
+# file, since a tier's list is longer than a Windows command line.
 function(sushiruntime_check_test_sizes target)
-    set(ARG_NAME ${target})
-    set(ARG_SOURCES ${ARGN})
-    set(stamp "${CMAKE_CURRENT_BINARY_DIR}/${ARG_NAME}_sizes.stamp")
-    # A list in one command argument would split, so the sources cross as one '|'-joined word.
-    list(JOIN ARG_SOURCES "|" joined_sources)
-    add_custom_command(
-        OUTPUT "${stamp}"
-        COMMAND ${CMAKE_COMMAND} "-DSOURCES=${joined_sources}" "-DSTAMP=${stamp}"
-            -P "${PROJECT_SOURCE_DIR}/cmake/CheckTestSizes.cmake"
-        DEPENDS ${ARG_SOURCES} "${PROJECT_SOURCE_DIR}/cmake/CheckTestSizes.cmake"
-        COMMENT "Checking the test sizes of ${ARG_NAME}"
-        VERBATIM)
-    add_custom_target(${ARG_NAME}_sizes DEPENDS "${stamp}")
-    add_dependencies(${ARG_NAME} ${ARG_NAME}_sizes)
+    sushi_check_test_sizes(${target} SOURCES ${ARGN} SUITE_REGEX "^(Small|Medium|Large)_")
 endfunction()
 
 # sushiruntime_scan_test_sources(<patterns_var> <declared_var> <source>...)
