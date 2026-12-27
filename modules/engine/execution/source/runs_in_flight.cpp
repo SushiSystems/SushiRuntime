@@ -88,7 +88,7 @@ namespace SushiRuntime
         std::optional<WriterInFlight> RunsInFlight::first_conflict(const HostTouch& touch,
                                                                    ExecutionEngine& engine)
         {
-            if (count_.load(std::memory_order_acquire) == 0)
+            if (is_empty())
                 return std::nullopt;
 
             const std::lock_guard<std::mutex> lock(mutex_);

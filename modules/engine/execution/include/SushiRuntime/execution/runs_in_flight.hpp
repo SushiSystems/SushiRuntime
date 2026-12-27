@@ -133,6 +133,12 @@ namespace SushiRuntime
                 /** @brief Drops every plan add_submitted() listed. */
                 void remove_submitted() noexcept;
 
+                /** @brief Returns whether no run is listed; takes no lock. */
+                [[nodiscard]] bool is_empty() const noexcept
+                {
+                    return count_.load(std::memory_order_acquire) == 0;
+                }
+
                 /**
                  * @brief Returns the writer a host access of the calling thread meets.
                  * @param engine The engine the submitted run is on.

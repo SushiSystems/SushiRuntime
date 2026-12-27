@@ -63,14 +63,19 @@ namespace SushiRuntime
         void report_access_during_run(const ContextHandle& context, const HostAccess& access,
                                       CallSite site) noexcept
         {
-            // The graph orders what a node's own body touches.
-            if (!context || access.count == 0 || Internal::Graph::RunWorkScope::is_open())
-                return;
             using Internal::Execution::HostTouch;
             using Internal::Execution::RuntimeContext;
-            const Result<void> checked = translate_exceptions([&context, &access, site]()
+            if (!context || access.count == 0)
+                return;
+            // A loop over a buffer comes here once per element, nearly always with no run listed.
+            RuntimeContext& runtime = Internal::ContextAccess::context(context);
+            if (runtime.runs_in_flight().is_empty())
+                return;
+            // The graph orders what a node's own body touches.
+            if (Internal::Graph::RunWorkScope::is_open())
+                return;
+            const Result<void> checked = translate_exceptions([&runtime, &access, site]()
             {
-                RuntimeContext& runtime = Internal::ContextAccess::context(context);
                 const std::optional<Internal::Execution::WriterInFlight> writer =
                     runtime.runs_in_flight().first_conflict(
                         HostTouch{access.buffer, access.state_view, site.file, site.line},
