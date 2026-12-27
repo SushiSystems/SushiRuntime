@@ -558,7 +558,7 @@ choice that holds as the stack grows, with SushiAI's inference profile as the go
 | # | Decision | Why |
 | --- | --- | --- |
 | D1 | (a) A foundation module `profile`, the only includer of SushiProfiler below `surface`, holding `SR_PROFILE_LEVEL` and the `SR_ZONE` family; a surface module `profiling` holding the device source, the contributor and the registration function | One job per module, shaped as `log` is |
-| D2 | (a) SushiProfiler v0.2.0 ships a shared library; the runtime and every host link it | One collector per process; SushiProfiler's `docs/agent/2026_10_26_CLIENT_CONTRACT/SPEC.md` |
+| D2 | (a) SushiProfiler v0.2.0 ships a shared library; the runtime and every host link it | One collector per process; SushiProfiler's `docs/design/PROFILER/CAPTURE_AND_SESSION.md` |
 | D3 | (a) A `RunObserver` interface declared in `report`; a runtime fans a run out to any number of observers, added with `Runtime::add_run_observer`; the runtime hands it a `RunObservation` (layer, node table, records, per-device pairings, drop counts) on every run while it is attached, when the run's device work completes; no period is read | The runtime depends on its own abstraction, never on SushiProfiler or on a host remembering to pass reports |
 | D4 | (b) A `std::shared_ptr<const NodeTable>` built once per plan, shared by every report of it | Strings copied once per plan, not per run |
 | D5 | (a) `device_index` and `submit_thread`, 48 bytes | Both are known where the record is made; without them a span has no track and no launching zone |
