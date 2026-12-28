@@ -68,6 +68,12 @@ namespace
                 return {};
             }
 
+            /** @brief Replays no recording. */
+            RecordingFacts recording() const override
+            {
+                return {};
+            }
+
             /** @brief Records no failure. */
             std::string failure() const override
             {

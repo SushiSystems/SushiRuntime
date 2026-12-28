@@ -34,6 +34,8 @@
 #include <optional>
 #include <string>
 
+#include "recording_facts.hpp"
+
 namespace GraphRuntimes
 {
     /** @brief Says whether a sample ran to completion. */
@@ -69,6 +71,9 @@ namespace GraphRuntimes
 
             /** @brief Returns the path the last sample took, as the runtime reported it. */
             [[nodiscard]] virtual std::string ran_path() const = 0;
+
+            /** @brief Returns what the runtime said of the recording the last sample replayed. */
+            [[nodiscard]] virtual RecordingFacts recording() const = 0;
 
             /** @brief Returns what made the last call fail, or an empty string. */
             [[nodiscard]] virtual std::string failure() const = 0;

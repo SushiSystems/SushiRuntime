@@ -95,6 +95,7 @@ namespace GraphRuntimes
                 }
                 result.statistics = summarize(std::move(samples));
                 result.ran_path = runner->ran_path();
+                result.recording = runner->recording();
                 result.verified = runner->output_is_expected();
                 if (!result.verified)
                     result.note = "output differs from the oracle " + runner->failure();
@@ -109,11 +110,13 @@ namespace GraphRuntimes
         /** @brief Prints one row on one line of standard output. */
         void print_row(const CaseLabel& label, const RowResult& result)
         {
-            std::printf("%-12s %-9s %-9s %-7s %-6s %-10s %8zu  median %10.3f  IQR %10.3f-%-10.3f"
-                        " p95 %10.3f %s %s%s\n",
+            const std::string layout = label.replay ? layout_name(label.replay->layout) : "none";
+            std::printf("%-12s %-9s %-9s %-7s %-6s %-10s %8zu %-10s  median %10.3f"
+                        "  IQR %10.3f-%-10.3f p95 %10.3f %s %s%s\n",
                         label.runtime.c_str(), label.path.c_str(), result.ran_path.c_str(),
                         label.variant.c_str(), call_shape_name(label.shape),
                         workload_name(label.workload.workload), label.workload.size,
+                        layout.c_str(),
                         result.statistics.median, result.statistics.lower_quartile,
                         result.statistics.upper_quartile, result.statistics.p95,
                         time_unit(label.workload.workload), result.verified ? "" : "UNVERIFIED ",

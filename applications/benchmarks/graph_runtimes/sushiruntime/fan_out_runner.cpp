@@ -52,7 +52,8 @@ namespace GraphRuntimes
             public:
                 /** @brief Places the input, the branch outputs and the sum, and records. */
                 explicit FanOutRunner(const RowSetup& setup)
-                    : session_(setup.path, setup.memory, setup.device), shape_(setup.shape),
+                    : session_(setup.path, setup.memory, setup.device, setup.replay),
+                      shape_(setup.shape),
                       workload_(setup.workload)
                 {
                     const std::size_t width = workload_.size;
@@ -93,6 +94,11 @@ namespace GraphRuntimes
                 std::string ran_path() const override
                 {
                     return session_.ran_path();
+                }
+
+                RecordingFacts recording() const override
+                {
+                    return session_.recording();
                 }
 
                 std::string failure() const override

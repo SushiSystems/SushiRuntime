@@ -46,6 +46,8 @@
 
 #include "call_shape.hpp"
 #include "memory_kind.hpp"
+#include "recording_facts.hpp"
+#include "replay_choice.hpp"
 #include "runtime_path.hpp"
 #include "workload_runner.hpp"
 
@@ -61,8 +63,10 @@ namespace GraphRuntimes
             /**
              * @brief Creates the runtime for @p path on the devices of kind @p device alone, with
              *        arrays placed on the first of them as @p memory says.
+             * @param replay What a replay asks of its recording; another path reads none of it.
              */
-            GraphSession(RuntimePath path, MemoryKind memory, SushiRuntime::DeviceKind device);
+            GraphSession(RuntimePath path, MemoryKind memory, SushiRuntime::DeviceKind device,
+                         const ReplayChoice& replay = {});
 
             /** @brief Returns whether the runtime and its graph exist and nothing has failed. */
             [[nodiscard]] bool is_ready() const noexcept;
@@ -127,6 +131,9 @@ namespace GraphRuntimes
 
             /** @brief Returns the layer the last run took, by its name. */
             [[nodiscard]] std::string ran_path() const;
+
+            /** @brief Returns what the last run's report says of the recording it replayed. */
+            [[nodiscard]] RecordingFacts recording() const;
 
             /** @brief Returns the first failure recorded, or an empty string. */
             [[nodiscard]] const std::string& failure() const noexcept;

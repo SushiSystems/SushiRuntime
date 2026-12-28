@@ -52,7 +52,8 @@ namespace GraphRuntimes
             public:
                 /** @brief Places the counters. */
                 RebuildRunner(const RowSetup& setup, RebuildVariant variant)
-                    : session_(setup.path, setup.memory, setup.device), workload_(setup.workload),
+                    : session_(setup.path, setup.memory, setup.device, setup.replay),
+                      workload_(setup.workload),
                       variant_(variant)
                 {
                     std::optional<SushiRuntime::Buffer<std::int32_t>> values =
@@ -96,6 +97,11 @@ namespace GraphRuntimes
                 std::string ran_path() const override
                 {
                     return session_.ran_path();
+                }
+
+                RecordingFacts recording() const override
+                {
+                    return session_.recording();
                 }
 
                 std::string failure() const override

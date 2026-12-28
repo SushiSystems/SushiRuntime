@@ -33,19 +33,21 @@
 #include <string>
 
 #include "machine_facts.hpp"
+#include "recording_facts.hpp"
 #include "runner_case.hpp"
 #include "sample_statistics.hpp"
 
 namespace GraphRuntimes
 {
     /** @brief Version of the result file's columns; README.md lists every version. */
-    constexpr int K_RESULT_FORMAT_VERSION = 3;
+    constexpr int K_RESULT_FORMAT_VERSION = 4;
 
     /** @brief Holds what one measured row writes beside its label. */
     struct RowResult
     {
         SampleStatistics statistics; /**< The samples, in the workload's unit. */
         std::string ran_path;        /**< The path the runtime reported for the last sample. */
+        RecordingFacts recording;    /**< What it said of the recording it replayed. */
         std::string device;          /**< The device and its driver, as the runtime names them. */
         std::string runtime_version; /**< The runtime's version. */
         double sleep_100us = 0.0;    /**< Median length, in us, of a 100 us sleep before the row. */

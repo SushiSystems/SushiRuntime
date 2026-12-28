@@ -40,7 +40,7 @@ namespace GraphRuntimes
     /**
      * @brief Lists every workload shape on each of the three layers, in both call shapes, the
      *        rebuild workload in its reuse and rebuild variants, and on the replay its record
-     *        variant.
+     *        variant; a replay row comes once per layout the options select.
      */
     class SushiRuntimeCatalog final : public CaseCatalog
     {

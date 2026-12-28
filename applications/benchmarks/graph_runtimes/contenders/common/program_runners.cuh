@@ -96,6 +96,11 @@ namespace GraphRuntimes
                 return Backend::K_PATH;
             }
 
+            RecordingFacts recording() const override
+            {
+                return {};
+            }
+
             std::string failure() const override
             {
                 return program_.failure() + backend_.failure();
@@ -149,6 +154,11 @@ namespace GraphRuntimes
             std::string ran_path() const override
             {
                 return Backend::K_PATH;
+            }
+
+            RecordingFacts recording() const override
+            {
+                return {};
             }
 
             std::string failure() const override

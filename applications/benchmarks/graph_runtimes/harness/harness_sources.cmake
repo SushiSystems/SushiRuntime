@@ -8,6 +8,7 @@
 set(GRAPH_RUNTIMES_HARNESS_SOURCES
     "${CMAKE_CURRENT_LIST_DIR}/benchmark_driver.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/csv_report.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/replay_choice.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/row_arguments.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/row_plan.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/run_options.cpp"

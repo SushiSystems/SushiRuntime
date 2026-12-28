@@ -27,6 +27,7 @@
  * @author Mustafa Garip
  */
 
+#include <algorithm>
 #include <cstddef>
 #include <filesystem>
 #include <fstream>
@@ -96,7 +97,7 @@ TEST(Medium_CsvReport, ANewFileStartsWithItsVersionAndColumns)
 
     const std::vector<std::string> lines = lines_of(path);
     ASSERT_EQ(lines.size(), 9u);
-    EXPECT_EQ(lines[0], "# format_version: 3");
+    EXPECT_EQ(lines[0], "# format_version: 4");
     EXPECT_EQ(lines[2], "# processor: cpu");
     EXPECT_EQ(lines[5], "# driver_model: WDDM");
     EXPECT_EQ(lines[7].rfind("runtime,runtime_version,build_type,sycl_runtime,device,", 0), 0u);
@@ -118,6 +119,24 @@ TEST(Medium_CsvReport, EachRowNamesTheBuildAndTheSyclRuntimeOfItsProgram)
     ASSERT_EQ(lines.size(), 10u);
     EXPECT_EQ(lines[8].rfind(",,Release,DPC++ 8.0.0,", 0), 0u);
     EXPECT_EQ(lines[9].rfind(",,RelWithDebInfo,none,", 0), 0u);
+    std::filesystem::remove(path);
+}
+
+/** @brief Tests that a row has one field per column, also when it names a replay. */
+TEST(Medium_CsvReport, AReplayRowHasOneFieldPerColumn)
+{
+    const std::filesystem::path path = fresh_file("columns");
+    const CsvReport report(path.string(), stated_program(), &stated_machine);
+    CaseLabel label;
+    label.replay = ReplayChoice{{ReplayLayoutKind::Lanes, 4}, 32};
+
+    ASSERT_TRUE(report.append(label, result_noting("")));
+
+    const std::vector<std::string> lines = lines_of(path);
+    ASSERT_EQ(lines.size(), 9u);
+    EXPECT_EQ(std::count(lines[8].begin(), lines[8].end(), ','),
+              std::count(lines[7].begin(), lines[7].end(), ','));
+    EXPECT_NE(lines[8].find(",lanes_4,32,none,"), std::string::npos) << lines[8];
     std::filesystem::remove(path);
 }
 

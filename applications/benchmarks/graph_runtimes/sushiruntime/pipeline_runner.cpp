@@ -51,7 +51,8 @@ namespace GraphRuntimes
             public:
                 /** @brief Places x, the zero input and the two stage arrays, and records. */
                 explicit PipelineRunner(const RowSetup& setup)
-                    : session_(setup.path, setup.memory, setup.device), shape_(setup.shape),
+                    : session_(setup.path, setup.memory, setup.device, setup.replay),
+                      shape_(setup.shape),
                       workload_(setup.workload)
                 {
                     const std::size_t n = workload_.size;
@@ -100,6 +101,11 @@ namespace GraphRuntimes
                 std::string ran_path() const override
                 {
                     return session_.ran_path();
+                }
+
+                RecordingFacts recording() const override
+                {
+                    return session_.recording();
                 }
 
                 std::string failure() const override

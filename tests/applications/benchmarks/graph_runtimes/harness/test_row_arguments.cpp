@@ -76,3 +76,19 @@ TEST(Small_RowArguments, TheLineParsesBackToItsRow)
     EXPECT_EQ(parsed.options.samples, 7u);
     EXPECT_EQ(parsed.options.warmups, 0u);
 }
+
+/** @brief Tests that the line of a replay row parses back to its layout and its launch nodes. */
+TEST(Small_RowArguments, AReplayLineParsesBackToItsRecording)
+{
+    CaseLabel label;
+    label.path = "replay";
+    label.variant = "none";
+    label.workload = {Workload::Wavefront, 16, 10};
+    label.replay = ReplayChoice{{ReplayLayoutKind::Lanes, 6}, 32};
+
+    const ParsedOptions parsed = parse_run_options(words_of(row_arguments(label, 7, 0)));
+
+    ASSERT_TRUE(parsed.error.empty());
+    EXPECT_EQ(parsed.options.layout, "lanes_6");
+    EXPECT_EQ(parsed.options.launch_nodes, 32u);
+}

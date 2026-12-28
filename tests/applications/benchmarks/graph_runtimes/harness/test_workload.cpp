@@ -36,6 +36,16 @@
 
 using namespace GraphRuntimes;
 
+/** @brief Tests that the fan-out and the wavefront alone run nodes side by side. */
+TEST(Small_Workload, OnlyTheFanOutAndTheWavefrontRunNodesSideBySide)
+{
+    EXPECT_FALSE(runs_nodes_side_by_side(Workload::Chain));
+    EXPECT_TRUE(runs_nodes_side_by_side(Workload::FanOut));
+    EXPECT_TRUE(runs_nodes_side_by_side(Workload::Wavefront));
+    EXPECT_FALSE(runs_nodes_side_by_side(Workload::Rebuild));
+    EXPECT_FALSE(runs_nodes_side_by_side(Workload::Pipeline));
+}
+
 /** @brief Tests that every workload parses back from the name it is written with. */
 TEST(Small_Workload, EveryWorkloadParsesBackFromItsName)
 {

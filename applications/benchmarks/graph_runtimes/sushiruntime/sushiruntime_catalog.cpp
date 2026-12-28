@@ -42,6 +42,7 @@
 #include <SushiRuntime/core/version.hpp>
 #include <SushiRuntime/machine/device_description.hpp>
 
+#include "replay_choice.hpp"
 #include "row_plan.hpp"
 #include "workload_runners.hpp"
 #include "workload_table.hpp"
@@ -105,7 +106,21 @@ namespace GraphRuntimes
             label.shape = setup.shape;
             label.memory = setup.memory;
             label.workload = setup.workload;
+            if (setup.path == RuntimePath::Replay)
+                label.replay = setup.replay;
             return label;
+        }
+
+        /**
+         * @brief Returns the layouts the rows of @p path run @p workload with: those the options
+         *        select on the replay, and one row on a path that records nothing.
+         */
+        std::vector<ReplayLayout> layouts_of(RuntimePath path, Workload workload,
+                                             const RunOptions& options)
+        {
+            if (path != RuntimePath::Replay)
+                return {ReplayLayout{}};
+            return layouts_to_run(options.layout, workload);
         }
 
         /**
@@ -137,7 +152,12 @@ namespace GraphRuntimes
             setup.memory = options.memory;
             setup.shape = row.shape;
             setup.workload = row.workload;
-            rows.push_back({label_of(setup, row.variant), factory_of(setup, row.variant)});
+            for (const ReplayLayout& layout :
+                 layouts_of(setup.path, row.workload.workload, options))
+            {
+                setup.replay = ReplayChoice{layout, options.launch_nodes};
+                rows.push_back({label_of(setup, row.variant), factory_of(setup, row.variant)});
+            }
         }
         return rows;
     }

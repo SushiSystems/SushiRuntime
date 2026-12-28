@@ -31,10 +31,12 @@
 
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 
 #include "call_shape.hpp"
 #include "memory_kind.hpp"
+#include "replay_choice.hpp"
 #include "workload.hpp"
 #include "workload_runner.hpp"
 
@@ -49,6 +51,7 @@ namespace GraphRuntimes
         CallShape shape = CallShape::Steps;    /**< How a sample submits and waits. */
         MemoryKind memory = MemoryKind::Device; /**< Where the arrays live. */
         WorkloadShape workload;         /**< The workload, its size and its steps. */
+        std::optional<ReplayChoice> replay; /**< What a replay row asks of its recording. */
     };
 
     /** @brief Pairs a row's label with the factory of the runner that measures it. */

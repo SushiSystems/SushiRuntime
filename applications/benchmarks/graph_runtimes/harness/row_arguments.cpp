@@ -40,8 +40,11 @@ namespace GraphRuntimes
         out << "--workload " << workload_name(label.workload.workload) << " --size "
             << label.workload.size << " --steps " << label.workload.steps << " --path "
             << label.path << " --shape " << call_shape_name(label.shape) << " --variant "
-            << label.variant << " --memory " << memory_kind_name(label.memory) << " --samples "
-            << samples << " --warmup " << warmups;
+            << label.variant << " --memory " << memory_kind_name(label.memory);
+        if (label.replay)
+            out << " --layout " << layout_name(label.replay->layout) << " --launch-nodes "
+                << label.replay->launch_nodes;
+        out << " --samples " << samples << " --warmup " << warmups;
         return out.str();
     }
 } // namespace GraphRuntimes

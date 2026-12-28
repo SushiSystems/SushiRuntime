@@ -66,7 +66,8 @@ namespace GraphRuntimes
             public:
                 /** @brief Places the counters. */
                 explicit RecordRunner(const RowSetup& setup)
-                    : session_(setup.path, setup.memory, setup.device), workload_(setup.workload)
+                    : session_(setup.path, setup.memory, setup.device, setup.replay),
+                      workload_(setup.workload)
                 {
                     std::optional<SushiRuntime::Buffer<std::int32_t>> values =
                         session_.filled_buffer(std::vector<std::int32_t>(workload_.size + 1, 0));
@@ -110,6 +111,11 @@ namespace GraphRuntimes
                 std::string ran_path() const override
                 {
                     return session_.ran_path();
+                }
+
+                RecordingFacts recording() const override
+                {
+                    return session_.recording();
                 }
 
                 std::string failure() const override

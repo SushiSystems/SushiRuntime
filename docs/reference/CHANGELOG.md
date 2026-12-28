@@ -11,6 +11,10 @@
 - 2026-12-28 — execution: Changed the lane race to time bursts of submissions in a random order, to compare medians and to drop a slow candidate early (`lane_race.hpp`).
 - 2026-12-28 — execution: Added a watch over the race's winner, which runs the race again when its speed has moved by more than a quarter (`drift_watch.hpp`).
 - 2026-12-28 — execution: Fixed a graph whose captures change before every run recording a replay each time; it runs on the chain after four recordings that did not pay (`replay_payback.hpp`).
+- 2026-12-28 — benchmarks: Added `--layout` and `--launch-nodes` to `graph_runtimes`, which choose how a replay row is recorded (`applications/benchmarks/graph_runtimes/README.md`).
+- 2026-12-28 — benchmarks: Changed the result file of `graph_runtimes` to format 4, with nine columns on a row's recording (breaking) (`csv_report.cpp`).
+- 2026-12-28 — benchmarks: Changed the default `--warmup` of `graph_runtimes` to 30 runs, which leaves the lane race out of the samples (`run_options.hpp`).
+- 2026-12-28 — benchmarks: Added the raw CUDA path `graph_idle_ends`, the same graph between two idle kernels (`contenders/raw_cuda/`).
 
 ## v0.12.0 — 2026-12-28
 

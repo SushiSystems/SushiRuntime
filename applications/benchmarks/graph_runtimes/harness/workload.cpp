@@ -52,17 +52,20 @@ namespace GraphRuntimes
             const char* name;                   /**< Its name in options and the CSV. */
             bool per_node;                      /**< Whether rows report us per node. */
             bool rebuilds;                      /**< Whether rows rebuild per iteration. */
+            bool side_by_side;                  /**< Whether two of its nodes may run at once. */
             std::size_t size_count;             /**< Sizes the table runs by default. */
             TableSize sizes[K_MAX_TABLE_SIZES]; /**< The first size_count hold them. */
         };
 
         /** @brief Lists every workload, W1 to W5, in table order. */
         constexpr WorkloadFacts K_WORKLOADS[] = {
-            {Workload::Chain, "chain", true, false, 4, {{1, 100}, {16, 50}, {256, 10}, {1024, 5}}},
-            {Workload::FanOut, "fan_out", false, false, 3, {{16, 10}, {64, 10}, {256, 10}}},
-            {Workload::Wavefront, "wavefront", false, false, 2, {{8, 10}, {16, 10}}},
-            {Workload::Rebuild, "rebuild", true, true, 2, {{16, 10}, {256, 10}}},
-            {Workload::Pipeline, "pipeline", false, false, 1, {{std::size_t{1} << 20, 5}}},
+            {Workload::Chain, "chain", true, false, false, 4,
+             {{1, 100}, {16, 50}, {256, 10}, {1024, 5}}},
+            {Workload::FanOut, "fan_out", false, false, true, 3, {{16, 10}, {64, 10}, {256, 10}}},
+            {Workload::Wavefront, "wavefront", false, false, true, 2, {{8, 10}, {16, 10}}},
+            {Workload::Rebuild, "rebuild", true, true, false, 2, {{16, 10}, {256, 10}}},
+            {Workload::Pipeline, "pipeline", false, false, false, 1,
+             {{std::size_t{1} << 20, 5}}},
         };
     } // namespace
 
@@ -99,6 +102,11 @@ namespace GraphRuntimes
     bool rebuilds_every_iteration(Workload workload) noexcept
     {
         return row_of(K_WORKLOADS, workload).rebuilds;
+    }
+
+    bool runs_nodes_side_by_side(Workload workload) noexcept
+    {
+        return row_of(K_WORKLOADS, workload).side_by_side;
     }
 
     const char* time_unit(Workload workload) noexcept

@@ -82,6 +82,15 @@ namespace
                 return "fake";
             }
 
+            /** @brief States a recording of three lanes. */
+            RecordingFacts recording() const override
+            {
+                RecordingFacts facts;
+                facts.layout = "fixed-lanes";
+                facts.lanes = 3;
+                return facts;
+            }
+
             /** @brief Records no failure. */
             std::string failure() const override
             {
@@ -221,6 +230,18 @@ TEST(Small_BenchmarkDriver, ListingTheRowsMeasuresNone)
 
     EXPECT_EQ(run_benchmark("fake", {"--list-rows"}, catalog), 0);
     EXPECT_EQ(catalog.runners_made(), 0u);
+}
+
+/** @brief Tests that a row carries what its runner said of the recording it replayed. */
+TEST(Medium_BenchmarkDriver, ARowCarriesTheRecordingItsRunnerReplayed)
+{
+    FixedCatalog catalog({{"graph", true}});
+    const std::vector<std::string> arguments = quick_run("recorded");
+
+    ASSERT_EQ(run_benchmark("fake", arguments, catalog), 0);
+
+    const std::string row = last_line(arguments.back());
+    EXPECT_NE(row.find(",fixed-lanes,3,"), std::string::npos) << row;
 }
 
 /** @brief Tests that a runner which times its own part gives the row that time, not the clock's. */

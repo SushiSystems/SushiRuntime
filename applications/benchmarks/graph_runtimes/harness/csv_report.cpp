@@ -93,17 +93,25 @@ namespace GraphRuntimes
                 << "# driver_model: " << field(machine.driver_model) << "\n"
                 << "# power_scheme: " << field(machine.power_scheme) << "\n"
                 << "runtime,runtime_version,build_type,sycl_runtime,device,path,ran_path,variant,"
-                   "shape,memory,workload,size,steps,unit,median,lower_quartile,upper_quartile,p95,"
-                   "minimum,maximum,samples,sleep_100us_median_us,verified,note\n";
+                   "shape,memory,workload,size,steps,layout,launch_nodes,recorded_layout,lanes,"
+                   "edges,idle_kernels,launch_steps,predicted_step_us,measured_step_us,unit,median,"
+                   "lower_quartile,upper_quartile,p95,minimum,maximum,samples,"
+                   "sleep_100us_median_us,verified,note\n";
         }
         const SampleStatistics& s = result.statistics;
+        const RecordingFacts& r = result.recording;
         out << field(label.runtime) << ',' << field(result.runtime_version) << ','
             << field(program_.build_type) << ',' << field(program_.sycl_runtime) << ','
             << field(result.device) << ',' << field(label.path) << ','
             << field(result.ran_path) << ',' << field(label.variant) << ','
             << call_shape_name(label.shape) << ',' << memory_kind_name(label.memory) << ','
             << workload_name(label.workload.workload) << ',' << label.workload.size << ','
-            << label.workload.steps << ',' << time_unit(label.workload.workload) << ','
+            << label.workload.steps << ','
+            << (label.replay ? layout_name(label.replay->layout) : "none") << ','
+            << (label.replay ? label.replay->launch_nodes : 0) << ',' << field(r.layout) << ','
+            << r.lanes << ',' << r.edges << ',' << r.idle_kernels << ',' << r.launch_steps << ','
+            << number(r.predicted_step_us) << ',' << number(r.measured_step_us) << ','
+            << time_unit(label.workload.workload) << ','
             << number(s.median) << ',' << number(s.lower_quartile) << ','
             << number(s.upper_quartile) << ',' << number(s.p95) << ',' << number(s.minimum)
             << ',' << number(s.maximum) << ',' << s.count << ','

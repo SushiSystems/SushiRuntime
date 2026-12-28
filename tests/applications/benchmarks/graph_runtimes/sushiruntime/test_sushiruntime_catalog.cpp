@@ -83,6 +83,25 @@ TEST(Small_SushiRuntimeCatalog, ARebuildSizeGivesEveryLayerBothVariantsAndTheRep
     EXPECT_EQ(rows[6].label.variant, "record");
 }
 
+/**
+ * @brief Tests that every layout gives the replay of a wavefront a row each, and the others one.
+ */
+TEST(Small_SushiRuntimeCatalog, EveryLayoutGivesAReplayARowEach)
+{
+    SushiRuntimeCatalog catalog;
+    RunOptions options = one_size_of(Workload::Wavefront);
+    options.layout = "all";
+    options.launch_nodes = 32;
+
+    const std::vector<RunnerCase> rows = catalog.cases(options);
+
+    ASSERT_EQ(rows.size(), 4u + 2u * layouts_to_run("all", Workload::Wavefront).size());
+    EXPECT_FALSE(rows[3].label.replay.has_value());
+    ASSERT_TRUE(rows[5].label.replay.has_value());
+    EXPECT_EQ(layout_name(rows[5].label.replay->layout), "predicted");
+    EXPECT_EQ(rows[5].label.replay->launch_nodes, 32u);
+}
+
 /** @brief Tests that a row names the SYCL it was measured on. */
 TEST(Small_SushiRuntimeCatalog, TheSYCLRuntimeIsNamed)
 {

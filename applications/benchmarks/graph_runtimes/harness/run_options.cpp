@@ -32,6 +32,8 @@
 #include <cerrno>
 #include <cstdlib>
 
+#include "replay_choice.hpp"
+
 namespace GraphRuntimes
 {
     namespace
@@ -68,7 +70,7 @@ namespace GraphRuntimes
                 return {};
             }
             if (name == "--size" || name == "--steps" || name == "--samples" ||
-                name == "--warmup")
+                name == "--warmup" || name == "--launch-nodes")
             {
                 if (name != "--warmup" && !parse_count(value, count))
                     return name + " needs a positive count, not '" + value + "'";
@@ -80,6 +82,8 @@ namespace GraphRuntimes
                     options.steps = count;
                 else if (name == "--samples")
                     options.samples = count;
+                else if (name == "--launch-nodes")
+                    options.launch_nodes = count;
                 else
                     options.warmups = count;
                 return {};
@@ -90,6 +94,8 @@ namespace GraphRuntimes
                 options.variant = value;
             else if (name == "--shape" && (value == "steps" || value == "each" || value == "all"))
                 options.shape = value;
+            else if (name == "--layout" && (value == "all" || parse_layout(value)))
+                options.layout = value;
             else if (name == "--memory" && (value == "device" || value == "shared"))
                 options.memory = value == "device" ? MemoryKind::Device : MemoryKind::Shared;
             else if (name == "--csv")
@@ -123,8 +129,9 @@ namespace GraphRuntimes
         return "usage: " + program +
                " [--workload chain|fan_out|wavefront|rebuild|pipeline|all] [--size N]"
                " [--steps S] [--path NAME|all] [--shape steps|each|all]"
-               " [--variant none|reuse|rebuild|record|all] [--memory device|shared] [--samples N]"
-               " [--warmup N] [--csv FILE]\n"
+               " [--variant none|reuse|rebuild|record|all] [--memory device|shared]"
+               " [--layout raced|predicted|every_edge|one_lane|lanes_K|all] [--launch-nodes N]"
+               " [--samples N] [--warmup N] [--csv FILE]\n"
                "       " + program + " --list-rows [options]: one line of options per row\n";
     }
 

@@ -33,6 +33,7 @@
 
 #include <gtest/gtest.h>
 
+#include "chain_recording.hpp"
 #include "graph_session.hpp"
 
 using namespace GraphRuntimes;
@@ -50,6 +51,21 @@ TEST(Medium_GraphSession, AFilledBufferReadsBackItsValues)
 
     ASSERT_TRUE(read.has_value()) << session.failure();
     EXPECT_EQ(*read, (std::vector<std::int32_t>{4, 5, 6}));
+}
+
+/** @brief Tests that a run on the chain states no recording. */
+TEST(Medium_GraphSession, AChainedRunStatesNoRecording)
+{
+    GraphSession session(RuntimePath::Chain, MemoryKind::Device, SushiRuntime::DeviceKind::CPU);
+    const std::optional<SushiRuntime::Buffer<std::int32_t>> values =
+        session.filled_buffer(std::vector<std::int32_t>(3, 0));
+    ASSERT_TRUE(values.has_value()) << session.failure();
+    record_chain(session.graph(), *values, 2);
+
+    ASSERT_EQ(session.run(CallShape::Steps, 2), SampleStatus::Completed) << session.failure();
+
+    EXPECT_EQ(session.recording().layout, "none");
+    EXPECT_EQ(session.recording().launch_steps, 0u);
 }
 
 /** @brief Tests that a session keeps the first failure recorded and is no longer ready. */

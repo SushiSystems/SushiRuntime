@@ -15,6 +15,7 @@ rows are for.
 sr build --type release                                # builds sr_graph_runtimes
 sr bench graph_runtimes                                # every SushiRuntime row
 sr bench graph_runtimes -- --workload chain --size 16  # options go after --
+sr bench graph_runtimes -- --path replay --layout all  # one replay row per layout, an ablation
 sr bench graph_runtimes --contenders                   # also raw CUDA, Taskflow and Kokkos
 ```
 
@@ -32,12 +33,14 @@ is reported and skipped; raw CUDA always builds.
 | `--workload chain\|fan_out\|wavefront\|rebuild\|pipeline\|all` | `all` | The workloads to run |
 | `--size N` | the table's sizes | One size in place of the defaults below |
 | `--steps S` | the table's steps | Steps, or rebuild iterations, per sample |
-| `--path NAME\|all` | `all` | One path: `scheduler`, `chain`, `replay`, `stream` or `graph` |
+| `--path NAME\|all` | `all` | One path: `scheduler`, `chain`, `replay`, `stream`, `graph` or `graph_idle_ends` |
 | `--shape steps\|each\|all` | `all` | One call shape |
 | `--variant none\|reuse\|rebuild\|record\|all` | `all` | One W4 variant; every other row's is `none` |
 | `--memory device\|shared` | `device` | Device memory, or migrating memory |
+| `--layout raced\|predicted\|every_edge\|one_lane\|lanes_K\|all` | `raced` | How a replay row lays its recording out |
+| `--launch-nodes N` | 16 | Nodes one launch of a replay records at most |
 | `--samples N` | 15 | Timed samples per row |
-| `--warmup N` | 3 | Untimed samples before them |
+| `--warmup N` | 30 | Untimed samples before them; a race of three layouts needs 25 of one step |
 | `--csv FILE` | `build/default-release/graph_runtimes.csv` | The result file rows are appended to |
 | `--list-rows`, first | | Measures nothing; prints one line per row, the options that run that row alone |
 
@@ -70,12 +73,29 @@ A row is one runtime, one path, one call shape and one workload size.
 | `sushiruntime` | `replay` | `Graph::allow_replay(true)`: layer 2, one recorded command graph per step |
 | `raw_cuda` | `stream` | Every node launched in build order on one non-blocking stream |
 | `raw_cuda` | `graph` | Nodes and edges added with `cudaGraphAddKernelNode`, instantiated once |
+| `raw_cuda` | `graph_idle_ends` | The same graph between two kernels of one thread that do nothing: one before every root and one after every sink |
 | `taskflow` | `graph` | `tf::cudaGraph::kernel` and `cudaTask::precede`, run as a `tf::cudaGraphExec` on a `tf::cudaStream` |
 | `kokkos` | `stream` | Every node a `parallel_for` on one `Kokkos::Cuda` instance |
 | `kokkos` | `graph` | `Kokkos::Experimental::Graph` built with `then_parallel_for` and `when_all`, instantiated once |
 
 The `ran_path` column holds what ran: for SushiRuntime the layer `RunReport::layer` named, so a
 replay row that fell back to the chain says `chain`.
+
+A replay row also has a layout, which says what of the replay it measures:
+
+| Layout | What is recorded |
+| --- | --- |
+| `raced` | The runtime's default: the candidates of its cost model, raced on the row's own steps |
+| `predicted` | The candidate the cost model prices lowest, with no race |
+| `every_edge` | Every dependency of the plan as an edge, and nothing else |
+| `one_lane` | Every node after the one before it |
+| `lanes_K` | K lanes, for any K from 1 to 4096 |
+
+`--layout all` gives W2 and W3 a row for each of the first four and for 2, 4, 8 and 16 lanes. W1,
+W4 and W5 run one node at a time, so every layout records the same graph and `all` gives them the
+`raced` row alone. `raced` less `predicted` is what the race adds to the cost model; `predicted`
+less the best row is what the model misses. A race of three candidates ends within 25 runs, so the
+default `--warmup` of 30 leaves it out of the samples; `measured_step_us` is zero until it ends.
 
 A sample runs the shape's steps in one of two call shapes. `steps` submits every step and waits
 once: `Graph::run(steps)`, or S launches and one synchronize. `each` waits after every step:
@@ -86,7 +106,8 @@ SushiRuntime renames the last rule so its plan cache misses, raw CUDA, Taskflow 
 create, instantiate and destroy a graph. `reuse` may keep what was built: SushiRuntime records
 the same graph, which its plan cache reuses, and raw CUDA builds a new graph and updates the kept
 executable with `cudaGraphExecUpdate`, instantiating anew only when the update is refused.
-Taskflow and Kokkos offer no whole-graph update, so they have no `reuse` row.
+Taskflow and Kokkos offer no whole-graph update, so they have no `reuse` row. `graph_idle_ends` has
+no W4 row: a chain has one root and one sink already.
 
 SushiRuntime's replay has a third W4 variant, `record`. Each iteration renames the last rule and
 compiles the plan, untimed, then runs one step twice. The first run records and finalizes the
@@ -157,6 +178,11 @@ contender's append to the same file, so what differs between programs is a colum
 | `variant` | `reuse`, `rebuild` or `record` for W4, `none` otherwise |
 | `shape`, `memory` | The call shape and the memory kind |
 | `workload`, `size`, `steps` | The workload, its N, W, G or element count, and its steps per sample |
+| `layout`, `launch_nodes` | What a replay row asked of its recording; `none` and 0 on every other path |
+| `recorded_layout` | The layout of the recording the last sample replayed, as `SushiRuntime::name_of(RecordedLayout)` names it, or `none` |
+| `lanes`, `edges`, `idle_kernels` | That recording's lanes, its edges between the plan's nodes in one step, and the idle kernels at its ends |
+| `launch_steps` | The steps one launch of it runs |
+| `predicted_step_us`, `measured_step_us` | A step's time as the cost model prices it and as the race measured it, or 0 |
 | `unit` | `us_per_node` or `us_per_step` |
 | `median`, `lower_quartile`, `upper_quartile`, `p95`, `minimum`, `maximum` | The samples, in the unit |
 | `samples` | The count of timed samples |
@@ -171,7 +197,8 @@ A comma, a quote or a line break inside a text field is written as a space, so n
 | --- | --- |
 | 1 | As 2, without `driver_model`, `build_type` and `sycl_runtime` in the header |
 | 2 | As 3, with `build_type` and `sycl_runtime` in the header, naming the program that started the file, and not in each row |
-| 3 | Current; written by every program |
+| 3 | As 4, without the nine columns from `layout` to `measured_step_us` |
+| 4 | Current; written by every program |
 
 ## Layout
 

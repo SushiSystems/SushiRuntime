@@ -21,6 +21,8 @@ sushiruntime_add_test_program(NAME sr_graph_runtimes_tests MODULE graph_runtimes
         "${CMAKE_CURRENT_SOURCE_DIR}/harness/test_machine_facts.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/harness/test_memory_kind.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/harness/test_rebuild_variant.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/harness/test_recording_facts.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/harness/test_replay_choice.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/harness/test_row_arguments.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/harness/test_row_plan.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/harness/test_run_options.cpp"

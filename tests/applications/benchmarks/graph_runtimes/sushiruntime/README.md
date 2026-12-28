@@ -12,6 +12,7 @@ The file checks that one step of a recorded chain of four nodes leaves four in t
 | Test | What it proves |
 | --- | --- |
 | `AFilledBufferReadsBackItsValues` | A buffer filled from the host reads back the same values. |
+| `AChainedRunStatesNoRecording` | A run on the chain names no layout and no steps per launch. |
 | `TheFirstFailureIsKept` | A second failure does not replace the first, and a failed session is not ready. |
 
 ## test_runtime_path.cpp
@@ -20,8 +21,9 @@ The file checks that the rows run the scheduler, the chain and the replay, in th
 
 ## test_sushiruntime_catalog.cpp
 
-The file checks that one chain size gives every layer both call shapes, and one rebuild size
-gives every layer a reuse and a rebuild row.
+The file checks that one chain size gives every layer both call shapes, one rebuild size gives
+every layer a reuse and a rebuild row, and `--layout all` gives the replay of a wavefront a row per
+layout with the launch nodes asked for.
 
 ## test_workload_runners.cpp
 

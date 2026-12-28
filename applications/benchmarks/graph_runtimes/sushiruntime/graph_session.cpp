@@ -35,20 +35,37 @@
 #include <SushiRuntime/api/runtime/runtime_config.hpp>
 #include <SushiRuntime/machine/device_description.hpp>
 #include <SushiRuntime/machine/device_kind.hpp>
+#include <SushiRuntime/machine/replay_lanes.hpp>
+#include <SushiRuntime/report/replay_statistics.hpp>
 
 namespace GraphRuntimes
 {
     namespace
     {
+        /** @brief Returns how the runtime is asked to lay out a replay of kind @p kind. */
+        SushiRuntime::ReplayLanes lanes_of(ReplayLayoutKind kind) noexcept
+        {
+            if (kind == ReplayLayoutKind::OneLane)
+                return SushiRuntime::ReplayLanes::Single;
+            if (kind == ReplayLayoutKind::EveryEdge)
+                return SushiRuntime::ReplayLanes::EveryEdge;
+            return SushiRuntime::ReplayLanes::Costed;
+        }
+
         /** @brief Returns the configuration that puts a graph on @p path, on @p device alone. */
-        SushiRuntime::RuntimeConfig config_for(RuntimePath path,
-                                               SushiRuntime::DeviceKind device) noexcept
+        SushiRuntime::RuntimeConfig config_for(RuntimePath path, SushiRuntime::DeviceKind device,
+                                               const ReplayChoice& replay)
         {
             SushiRuntime::RuntimeConfig config;
             config.devices.include_cpu = device == SushiRuntime::DeviceKind::CPU;
             config.devices.include_gpu = device == SushiRuntime::DeviceKind::GPU;
             config.devices.include_accelerator = device == SushiRuntime::DeviceKind::Accelerator;
             config.force_scheduler = path == RuntimePath::Scheduler;
+            config.replay_lanes = lanes_of(replay.layout.kind);
+            config.replay_race = replay.layout.kind == ReplayLayoutKind::Raced;
+            config.replay_lane_count =
+                replay.layout.kind == ReplayLayoutKind::Lanes ? replay.layout.lanes : 0;
+            config.replay_launch_nodes = replay.launch_nodes;
             return config;
         }
 
@@ -90,11 +107,11 @@ namespace GraphRuntimes
     } // namespace
 
     GraphSession::GraphSession(RuntimePath path, MemoryKind memory,
-                               SushiRuntime::DeviceKind device)
+                               SushiRuntime::DeviceKind device, const ReplayChoice& replay)
         : residency_(residency_of(memory))
     {
         SushiRuntime::Result<SushiRuntime::Runtime> created =
-            SushiRuntime::Runtime::create(config_for(path, device));
+            SushiRuntime::Runtime::create(config_for(path, device, replay));
         if (!created)
         {
             fail(created.error().message);
@@ -142,6 +159,20 @@ namespace GraphRuntimes
     std::string GraphSession::ran_path() const
     {
         return layer_name(report_.layer);
+    }
+
+    RecordingFacts GraphSession::recording() const
+    {
+        const SushiRuntime::ReplayStatistics& replayed = report_.replay;
+        RecordingFacts facts;
+        facts.layout = SushiRuntime::name_of(replayed.layout);
+        facts.lanes = replayed.lanes;
+        facts.edges = replayed.edges;
+        facts.idle_kernels = replayed.idle_kernels;
+        facts.launch_steps = replayed.steps_per_launch;
+        facts.predicted_step_us = replayed.predicted_step_us;
+        facts.measured_step_us = replayed.measured_step_us;
+        return facts;
     }
 
     const std::string& GraphSession::failure() const noexcept

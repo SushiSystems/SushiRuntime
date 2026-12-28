@@ -80,6 +80,9 @@ namespace GraphRuntimes
      */
     [[nodiscard]] bool rebuilds_every_iteration(Workload workload) noexcept;
 
+    /** @brief Returns whether two nodes of @p workload may run at once, so its layout matters. */
+    [[nodiscard]] bool runs_nodes_side_by_side(Workload workload) noexcept;
+
     /** @brief Returns the unit a row of @p workload reports its time in. */
     [[nodiscard]] const char* time_unit(Workload workload) noexcept;
 

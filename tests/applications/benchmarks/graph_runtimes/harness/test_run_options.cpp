@@ -44,7 +44,9 @@ TEST(Small_RunOptions, NoOptionRunsEveryWorkload)
     ASSERT_TRUE(parsed.error.empty());
     EXPECT_EQ(parsed.options.workloads, every_workload());
     EXPECT_EQ(parsed.options.samples, 15u);
-    EXPECT_EQ(parsed.options.warmups, 3u);
+    EXPECT_EQ(parsed.options.warmups, 30u);
+    EXPECT_EQ(parsed.options.layout, "raced");
+    EXPECT_EQ(parsed.options.launch_nodes, 16u);
 }
 
 /** @brief Tests that --workload keeps the one workload it names. */
@@ -62,6 +64,8 @@ TEST(Small_RunOptions, ARefusedCommandLineSaysWhy)
     EXPECT_FALSE(parse_run_options({"--samples", "0"}).error.empty());
     EXPECT_FALSE(parse_run_options({"--memory", "host"}).error.empty());
     EXPECT_FALSE(parse_run_options({"--size"}).error.empty());
+    EXPECT_FALSE(parse_run_options({"--layout", "lanes_0"}).error.empty());
+    EXPECT_FALSE(parse_run_options({"--launch-nodes", "0"}).error.empty());
 }
 
 /** @brief Tests that no warm-up at all is a count the command line accepts. */

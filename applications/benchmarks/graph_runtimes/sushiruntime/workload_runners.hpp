@@ -37,6 +37,7 @@
 #include "call_shape.hpp"
 #include "memory_kind.hpp"
 #include "rebuild_variant.hpp"
+#include "replay_choice.hpp"
 #include "runtime_path.hpp"
 #include "workload.hpp"
 #include "workload_runner.hpp"
@@ -50,6 +51,7 @@ namespace GraphRuntimes
         MemoryKind memory = MemoryKind::Device; /**< Where the arrays live. */
         CallShape shape = CallShape::Steps;     /**< How a sample submits and waits. */
         WorkloadShape workload;                 /**< The workload, its size and its steps. */
+        ReplayChoice replay;                    /**< What a replay asks of its recording. */
         /** @brief The kind of device the runtime drives; it drives no other kind. */
         SushiRuntime::DeviceKind device = SushiRuntime::DeviceKind::GPU;
     };

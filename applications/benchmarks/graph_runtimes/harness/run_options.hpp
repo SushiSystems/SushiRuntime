@@ -49,9 +49,11 @@ namespace GraphRuntimes
         std::string path = "all";           /**< One path, such as replay or graph, or all. */
         std::string shape = "all";          /**< steps, each, or all. */
         std::string variant = "all";        /**< none, reuse, rebuild, record, or all. */
+        std::string layout = "raced";       /**< The layout of the replay rows, or all of them. */
+        std::size_t launch_nodes = 16;      /**< Nodes one launch of a replay records at most. */
         MemoryKind memory = MemoryKind::Device; /**< Where every row's arrays live. */
         std::size_t samples = 15;           /**< Timed samples per row. */
-        std::size_t warmups = 3;            /**< Untimed samples before them. */
+        std::size_t warmups = 30;           /**< Untimed samples before them. */
         std::string csv = "graph_runtimes.csv"; /**< The result file rows are appended to. */
     };
 

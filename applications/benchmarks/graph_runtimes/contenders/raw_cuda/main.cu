@@ -38,6 +38,7 @@
 #include "contender_catalog.hpp"
 #include "cuda_device_name.cuh"
 #include "cuda_graph_backend.cuh"
+#include "cuda_idle_ends_backend.cuh"
 #include "cuda_stream_backend.cuh"
 #include "program_runners.cuh"
 
@@ -66,6 +67,7 @@ int main(int argc, char** argv)
          {{RebuildVariant::Reuse, &make_rebuild_runner<CudaGraphBackend, RebuildVariant::Reuse>},
           {RebuildVariant::Rebuild,
            &make_rebuild_runner<CudaGraphBackend, RebuildVariant::Rebuild>}}});
+    paths.push_back({"graph_idle_ends", &make_step_runner<CudaIdleEndsBackend>, {}});
     ContenderCatalog catalog("raw_cuda", runtime_version(), std::move(paths), &cuda_device_name);
     const std::vector<std::string> arguments(argv + 1, argv + argc);
     return run_benchmark("raw_cuda_graph_runtimes", arguments, catalog);

@@ -59,7 +59,7 @@ namespace GraphRuntimes
     /** @brief Names one path a contender offers and the factories of its rows. */
     struct ContenderPath
     {
-        std::string name;          /**< stream or graph. */
+        std::string name;          /**< Such as stream or graph. */
         ContenderFactory stepped;  /**< Rows of every workload but rebuild, in both shapes. */
         std::vector<std::pair<RebuildVariant, ContenderFactory>> rebuilds; /**< Rebuild rows. */
     };
