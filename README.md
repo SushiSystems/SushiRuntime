@@ -52,7 +52,7 @@ installed package.
 
 ## Status
 
-SushiRuntime is at 0.11.0, below 1.0.0, so a MINOR release may break its public interface. The
+SushiRuntime is at 0.12.0, below 1.0.0, so a MINOR release may break its public interface. The
 graph, the scheduler, the memory tiers and the hardware discovery work on the three SYCL
 toolchains its releases are tested on; a fourth, SushiSYCL, can be chosen with `sr toolchain sushisycl`. Offload to other machines is optional (`sr build --distributed`) and has the
 limits that [the backlog](docs/backlog/README.md) lists. What is left is in
@@ -67,12 +67,12 @@ command that reruns them.
 
 | Workload | SushiRuntime | Raw CUDA Graph | Taskflow 4.1.0 | Kokkos Graph 5.3.99 |
 | --- | ---: | ---: | ---: | ---: |
-| One-node step, 100 steps in one run (us per step) | 1.19 (replay, 16 steps a launch) | 4.48 | 4.67 | 4.85 |
-| 256-node dependent chain (us per node) | 0.98 (replay) | 1.02 | 1.02 | 1.12 |
-| 256 branches and a join (us per step) | 257.4 (replay) | 999.5 | 987.2 | 1013.2 |
-| 16 × 16 wavefront (us per step) | 56.1 (replay) | 57.4 | 57.3 | 64.6 |
-| 256-node chain built and run every time (us per node) | 1.26 (replay, reused plan) | 2.46 (1.32 updated) | 2.54 | 3.39 |
-| 16-stage AXPY pipeline over 2^20 floats (us per step) | 239.3 (replay) | 234.6 | 233.9 | 232.8 |
+| One-node step, 100 steps in one run (us per step), in two sessions | 1.23, 1.23 (replay, 16 steps a launch) | 9.32, 4.48 | 4.41, 5.34 | 10.18, 4.81 |
+| 256-node dependent chain (us per node) | 1.03 (replay) | 1.02 | 1.03 | 1.11 |
+| 256 branches and a join (us per step) | 269.9 (replay) | 999.2 | 1005.8 | 1001.9 |
+| 16 × 16 wavefront (us per step) | 57.3 (replay) | 57.0 | 57.2 | 64.4 |
+| 256-node chain built and run every time (us per node) | 1.31 (replay, reused plan) | 2.52 (1.33 updated) | 2.56 | 3.40 |
+| 16-stage AXPY pipeline over 2^20 floats (us per step) | 231.5 (replay) | 232.2 | 232.7 | 240.7 |
 
 ## Documentation
 
