@@ -2,115 +2,121 @@
 
 **Describes:** `applications/benchmarks/graph_runtimes/`
 
-SushiRuntime against raw CUDA, Taskflow and Kokkos on five GPU workloads, on Windows. Every number
-below is one row of one CSV, written on 2026-12-28 by the comparison that lives in the repository:
+SushiRuntime against raw CUDA, Taskflow and Kokkos on five GPU workloads, on Windows. The program
+that compares them is part of this repository, and the numbers in the tables come from the CSV files
+it wrote on 2026-12-29:
 
 ```bash
 export SR_SYCL_TOOLCHAIN=sushisycl SR_SUSHISYCL_ROOT=<SushiSYCL package>
 sr build --type release
-sr bench graph_runtimes --contenders -- --csv graph_runtimes.csv
+for round in 1 2 3 4 5; do
+    sr bench graph_runtimes --contenders -- --csv graph_runtimes.csv
+done
 ```
 
-The CSV is kept as
-[`results/rtx_3080_ti_windows.csv`](../../applications/benchmarks/graph_runtimes/results/rtx_3080_ti_windows.csv),
-with each row's 95th percentile, minimum, maximum and the sleep it met. The comparison's
-[README](../../applications/benchmarks/graph_runtimes/README.md) holds the harness, the code each
-contender runs, the CSV's columns and the options that run one workload or one size.
-[Steps per launch and recording cost](#steps-per-launch-and-recording-cost) adds sizes the default
-table does not run, from a CSV of their own.
+| File in `applications/benchmarks/graph_runtimes/results/` | Holds |
+| --- | --- |
+| [`rtx_3080_ti_windows.csv`](../../applications/benchmarks/graph_runtimes/results/rtx_3080_ti_windows.csv) | The comparison, five rounds of 210 rows; the tables of W1 to W5 show it |
+| [`rtx_3080_ti_windows_dpcpp.csv`](../../applications/benchmarks/graph_runtimes/results/rtx_3080_ti_windows_dpcpp.csv) | SushiRuntime's replay and chain built with DPC++, five rounds, each right after a round of the comparison |
+| [`rtx_3080_ti_windows_layouts.csv`](../../applications/benchmarks/graph_runtimes/results/rtx_3080_ti_windows_layouts.csv) | The replay of W2 and W3 in eight layouts, three rounds |
+| [`rtx_3080_ti_windows_launch_nodes.csv`](../../applications/benchmarks/graph_runtimes/results/rtx_3080_ti_windows_launch_nodes.csv) | The replay of W1 at N = 1 with 1 to 128 nodes a launch, three rounds |
+| [`rtx_3080_ti_windows_steps_per_launch.csv`](../../applications/benchmarks/graph_runtimes/results/rtx_3080_ti_windows_steps_per_launch.csv) | The replay of W1 at N = 1, 4 and 16, five rounds, and what a recording costs at six sizes |
+
+A row also holds its 95th percentile, its minimum and maximum, the sleep it met and what the replay
+recorded. The comparison's [README](../../applications/benchmarks/graph_runtimes/README.md) has the
+harness, the code each contender runs, the CSV's columns and the options that run one workload or
+one size.
 
 ## Test bed
 
 | Component | Configuration |
 | --- | --- |
-| GPU | NVIDIA GeForce RTX 3080 Ti (SM 8.6, 80 SMs), driver CUDA 13.5 under WDDM, hardware-accelerated GPU scheduling on |
+| GPU | NVIDIA GeForce RTX 3080 Ti (SM 8.6, 80 SMs), driver CUDA 13.5 under WDDM, hardware-accelerated GPU scheduling on, power limit 350 W |
 | CPU | AMD Ryzen 5 7600X, 12 logical processors |
 | Host OS | Windows 10 IoT Enterprise LTSC 2021, build 19044, power scheme High performance |
-| SushiRuntime | 0.12.0, Release (`-O3 -DNDEBUG`), SushiSYCL at `1895c2f` with clang++ 23.1.1, CUDA backend for SM 8.6 |
+| SushiRuntime | commit `d72f03da`, which the rows call 0.12.0, Release (`-O3 -DNDEBUG`), CUDA backend for SM 8.6 |
+| SYCL toolchain | SushiSYCL at `1895c2f` over DPC++ 7.2.1 (clang++ 23.1.1); DPC++ alone for [one table](#the-sycl-library-under-the-runtime) |
 | Raw CUDA | CUDA 12.6 runtime; nvcc 12.6.20 with MSVC 19.44 as host compiler, Release, C++20, `native` architecture |
 | Taskflow | 4.1.0 (`4d760c4`), its CUDA graph interface, compiled as raw CUDA is |
 | Kokkos | 5.3.99 (`b037a50`), static Release build with the CUDA backend for SM 8.6, compiled as raw CUDA is |
 
 ## Method
 
-Each row runs in a process of its own. The program lists the rows its options select and the CLI
-starts it once per row, so every row begins on a new CUDA context in the GPU's P2 state; the
-comparison's README gives the clock trace that made this the rule. A row builds its arrays, and its
-graph on a graph path, untimed. It then runs three warm-up samples and times 15 with
-`std::chrono::steady_clock`, each sample ending with the device idle. Last, it reads the output back
-and checks it against an oracle computed on the host. All 182 rows passed.
+Each row runs five times, once a round and each time in a process of its own. The program lists the
+rows its options select and the CLI starts it once per row, so every row begins on a new CUDA
+context in the GPU's P2 state; the comparison's README gives the clock trace that made this the
+rule. A process builds its arrays, and its graph on a graph path, untimed. It then runs 30 warm-up
+samples, in which a replay also settles on a layout, and times 15 with `std::chrono::steady_clock`,
+each sample ending with the device idle. Last, it reads the output back and checks it against an
+oracle computed on the host. All 1611 processes passed.
 
-A cell gives the median and, in parentheses, the lower and upper quartile. Lower is better in every
-table.
+A cell gives the median of the five processes' medians and, in parentheses, the lowest and the
+highest of them. Lower is better in every table.
 
-The same build ran the whole comparison again right after, kept as
-[`results/rtx_3080_ti_windows_second_run.csv`](../../applications/benchmarks/graph_runtimes/results/rtx_3080_ti_windows_second_run.csv).
-Between the two runs the median row moved by 0.2% on a graph path, 1.3% on a CUDA stream or the
-chain layer and 3.1% on the scheduler; one row in ten moved by more than 2.4%, 6.3% and 47.1%. A gap
-between two rows narrower than that is not a ranking. An editor ran on the machine during both runs.
-
-Some short rows of the contenders came out up to twice as slow in one of the runs. The tables hold
-the first run, where that hit raw CUDA Graph and Kokkos Graph on W1 at N = 1 in `run(steps)` (9.32 and
-10.18 us, 4.48 and 4.81 in the second run) and Kokkos on W2 at W = 16 (192.9 us on a stream and
-123.9 on a graph, 94.5 and 75.0 in the second). No ratio below is taken from those four rows.
+Half of the processes lie within 0.2% of their row's median on a graph path, 0.6% on a CUDA stream
+or the chain layer and 3.0% on the scheduler; one in ten lies further off than 1.7%, 5.5% and 34.7%.
+A gap between two rows narrower than that is not a ranking. Two things move a process. The core
+clock is not locked, which takes administrator rights. `nvidia-smi`, read five times a second beside
+the rounds, caught 985 processes at work: 969 at 1665 MHz, and 16 at 210 to 1755. And the GPU draws
+the desktop, whose windows stayed open.
 
 A sample runs its steps in one of two call shapes. In `run(steps)`, SushiRuntime calls
 `Graph::run(steps)` once, and a contender launches every step and synchronizes once. In `run(1)`,
-SushiRuntime calls `Graph::run(1)` per step, and a contender launches and synchronizes per step.
-The second shape adds a host round trip per step that every runtime pays: at N = 1 it costs Taskflow
-and the two CUDA streams between 4.5 and 5.5 us.
+SushiRuntime calls `Graph::run(1)` per step, and a contender launches and synchronizes per step, so
+every runtime pays a round trip to the device per step.
 
 The SushiRuntime rows name their layer: replay is layer 2 (`Graph::allow_replay(true)`), chain is
 layer 1, the default, and scheduler is layer 0 (`RuntimeConfig::force_scheduler`). Each row ran on
 the layer it asked for. The scheduler's workers sleep when idle, and on Windows a sleep lasts until
-the system tick; the rows met a 100 us sleep that lasted 15.6 to 24.3 ms, which is why the
+the system tick; the rows met a 100 us sleep that lasted 6.9 to 25.2 ms, which is why the
 scheduler's quartiles are the widest.
 
-The page held the numbers of SushiRuntime 0.8.1 built with Intel LLVM until this run. Release and
-toolchain changed together, so a difference from those numbers belongs to neither alone.
+*Raw CUDA Graph between idle kernels* is the raw CUDA graph with two more kernels of one thread that
+do nothing, one before every root and one after every sink. [W2](#w2-fork-join-fan-out) says what
+they are for.
 
 ## W1: dependent chain
 
-N single-item kernels, kernel k setting `v[k+1] = v[k] + 1`, with 100, 50, 10 and 5 steps per
-sample at N = 1, 16, 256 and 1024. Microseconds per node.
+N single-item kernels, kernel k setting `v[k+1] = v[k] + 1`, with 100, 50, 10 and 5 steps per sample
+at N = 1, 16, 256 and 1024. Microseconds per node.
 
 One `run(steps)` per sample:
 
 | Runtime | N = 1 | N = 16 | N = 256 | N = 1024 |
 | --- | ---: | ---: | ---: | ---: |
-| SushiRuntime replay (layer 2) | 1.23 (1.22–1.23) | 1.14 (1.14–1.14) | 1.03 (1.02–1.03) | 1.03 (1.03–1.03) |
-| Raw CUDA Graph | 9.32 (9.04–9.74) | 1.14 (1.13–1.15) | 1.02 (1.02–1.02) | 1.03 (1.03–1.03) |
-| Taskflow CUDA Graph | 4.41 (4.15–4.80) | 1.14 (1.13–1.15) | 1.03 (1.02–1.03) | 1.03 (1.03–1.03) |
-| Kokkos Graph | 10.18 (6.53–11.75) | 1.25 (1.24–1.25) | 1.11 (1.11–1.11) | 1.13 (1.13–1.13) |
-| SushiRuntime chain (layer 1) | 5.22 (4.97–5.31) | 4.60 (4.47–4.82) | 4.91 (4.82–4.95) | 4.88 (4.80–5.00) |
-| Raw CUDA Stream | 5.07 (5.00–5.27) | 4.95 (4.88–5.05) | 4.84 (4.68–5.02) | 4.68 (4.65–4.73) |
-| Kokkos CUDA Stream | 5.26 (5.20–5.61) | 5.34 (5.28–5.43) | 5.36 (5.33–5.43) | 5.45 (5.42–5.46) |
-| SushiRuntime scheduler (layer 0) | 17.92 (17.70–18.07) | 6.66 (6.63–18.64) | 5.84 (5.75–5.92) | 5.84 (5.76–5.96) |
+| SushiRuntime replay (layer 2) | 1.22 (1.20–1.39) | 1.13 (1.12–1.14) | 1.02 (1.01–1.02) | 1.02 (1.02–1.03) |
+| Raw CUDA Graph | 4.47 (4.37–4.58) | 1.13 (1.12–1.14) | 1.02 (1.01–1.02) | 1.02 (0.97–1.03) |
+| Raw CUDA Graph between idle kernels | 6.02 (5.76–6.11) | 1.22 (1.20–1.22) | 1.02 (1.02–1.02) | 1.02 (1.02–1.03) |
+| Taskflow CUDA Graph | 4.41 (4.27–4.72) | 1.13 (1.12–1.14) | 1.02 (1.01–1.02) | 1.02 (1.01–1.03) |
+| Kokkos Graph | 4.63 (4.56–4.91) | 1.24 (1.23–1.24) | 1.12 (1.12–1.12) | 1.13 (1.11–1.13) |
+| SushiRuntime chain (layer 1) | 4.86 (4.80–5.26) | 4.98 (4.68–5.02) | 4.74 (4.68–4.97) | 4.77 (4.73–5.03) |
+| Raw CUDA Stream | 5.05 (4.99–5.10) | 4.99 (4.67–5.02) | 4.63 (4.63–4.99) | 4.97 (4.61–5.00) |
+| Kokkos CUDA Stream | 5.52 (5.34–5.70) | 5.45 (5.33–5.48) | 5.38 (4.95–5.52) | 5.23 (4.97–5.43) |
+| SushiRuntime scheduler (layer 0) | 16.55 (16.50–17.73) | 6.66 (6.57–8.21) | 6.01 (5.88–6.79) | 6.72 (5.85–7.82) |
 
 `run(1)` per step:
 
 | Runtime | N = 1 | N = 16 | N = 256 | N = 1024 |
 | --- | ---: | ---: | ---: | ---: |
-| SushiRuntime replay (layer 2) | 9.13 (8.85–9.24) | 1.50 (1.50–1.50) | 1.05 (1.05–1.05) | 1.03 (1.03–1.03) |
-| Raw CUDA Graph | 9.85 (9.81–9.96) | 1.47 (1.46–1.48) | 1.04 (1.04–1.04) | 1.03 (1.03–1.03) |
-| Taskflow CUDA Graph | 9.95 (9.75–10.05) | 1.47 (1.46–1.47) | 1.05 (1.05–1.05) | 1.03 (1.03–1.03) |
-| Kokkos Graph | 9.79 (9.66–9.84) | 1.61 (1.57–1.80) | 1.13 (1.13–1.13) | 1.13 (1.13–1.13) |
-| SushiRuntime chain (layer 1) | 9.88 (9.63–10.09) | 5.40 (5.37–5.48) | 4.91 (4.90–4.98) | 4.96 (4.90–4.99) |
-| Raw CUDA Stream | 10.12 (9.82–10.36) | 5.32 (5.20–5.61) | 5.01 (4.97–5.03) | 4.97 (4.90–5.06) |
-| Kokkos CUDA Stream | 9.78 (9.32–9.93) | 5.79 (5.77–5.83) | 5.37 (5.29–5.45) | 5.06 (4.94–5.12) |
-| SushiRuntime scheduler (layer 0) | 35.76 (35.38–36.81) | 8.00 (7.90–8.40) | 5.93 (5.84–6.15) | 5.89 (5.81–6.47) |
+| SushiRuntime replay (layer 2) | 9.19 (8.29–9.65) | 1.49 (1.48–1.50) | 1.04 (1.04–1.04) | 1.02 (0.99–1.03) |
+| Raw CUDA Graph | 9.79 (9.77–9.92) | 1.46 (1.46–1.47) | 1.04 (1.03–1.04) | 1.02 (0.97–1.02) |
+| Raw CUDA Graph between idle kernels | 9.42 (9.35–9.44) | 1.54 (1.53–1.54) | 1.04 (1.04–1.04) | 1.02 (0.98–1.03) |
+| Taskflow CUDA Graph | 9.79 (7.37–9.94) | 1.46 (1.46–1.46) | 1.04 (1.03–1.04) | 1.02 (0.97–1.02) |
+| Kokkos Graph | 9.96 (9.76–10.07) | 1.57 (1.56–1.57) | 1.14 (1.14–1.14) | 1.13 (1.03–1.14) |
+| SushiRuntime chain (layer 1) | 9.81 (9.68–10.11) | 5.39 (5.36–5.40) | 4.96 (4.74–5.02) | 4.71 (4.66–5.00) |
+| Raw CUDA Stream | 9.19 (7.98–9.72) | 5.21 (5.18–5.25) | 4.65 (4.64–5.01) | 4.63 (4.61–4.98) |
+| Kokkos CUDA Stream | 9.78 (9.73–9.90) | 5.77 (5.75–5.79) | 5.45 (4.97–5.46) | 5.36 (4.92–5.47) |
+| SushiRuntime scheduler (layer 0) | 36.27 (33.48–36.31) | 8.04 (7.92–8.22) | 5.97 (5.81–7.45) | 5.81 (5.65–6.56) |
 
-In `run(steps)` a one-node step costs 1.23 us on SushiRuntime's replay, against 4.41 us on Taskflow
-and, in the second run, 4.48 on raw CUDA Graph and 4.81 on Kokkos Graph.
-[Phase 18](#steps-per-launch-and-recording-cost) records 16 steps into one launch, while a contender
-launches one graph per step, as the workload defines it. In `run(1)` every runtime launches per step,
-and the four sit between 9.13 us (SushiRuntime's replay) and 9.95 us (Taskflow). From N = 16 the
-replay ties raw CUDA Graph and Taskflow, 2% above them at most, and is 7 to 9% below Kokkos Graph: at
-N = 256 in `run(steps)` a node costs 1.03 us against 1.02, 1.03 and 1.11.
+In `run(steps)` a one-node step costs 1.20 to 1.39 us on SushiRuntime's replay and 4.27 to 4.91 us
+on the three graph runtimes, over all processes. The replay [records 16 steps into one
+launch](#steps-per-launch-and-recording-cost), while a contender launches one graph per step, as the
+workload defines it. In `run(1)` every runtime launches per step, and the replay's 8.29 to 9.65 us
+lie within the contenders' 7.37 to 10.07.
 
-Without a graph, SushiRuntime's chain layer runs a node at N = 256 and 1024 within 5% of raw CUDA
-Stream, above it in `run(steps)` and below it in `run(1)`, and 2 to 14% below Kokkos CUDA Stream from
-N = 16.
+From N = 16 a node costs the replay 1.00 to 1.02 times what it costs raw CUDA Graph and Taskflow,
+and 0.90 to 0.95 times what it costs Kokkos Graph. Without a graph, the chain layer runs a node at N
+= 256 and 1024 in 0.96 to 1.07 times raw CUDA Stream's time.
 
 ## W2: fork-join fan-out
 
@@ -121,105 +127,116 @@ One `run(steps)` per sample:
 
 | Runtime | W = 16 | W = 64 | W = 256 |
 | --- | ---: | ---: | ---: |
-| SushiRuntime replay (layer 2) | 20.1 (20.0–20.1) | 70.0 (70.0–70.0) | 269.9 (269.9–270.0) |
-| Raw CUDA Graph | 70.0 (68.2–70.5) | 260.0 (256.5–270.5) | 999.2 (993.0–1007.0) |
-| Taskflow CUDA Graph | 70.7 (70.1–72.3) | 261.0 (257.9–264.9) | 1005.8 (994.8–1014.1) |
-| Kokkos Graph | 69.8 (68.0–70.4) | 254.8 (251.3–262.9) | 1001.9 (994.5–1019.7) |
-| SushiRuntime chain (layer 1) | 85.9 (82.5–99.5) | 324.5 (321.4–325.6) | 1285.8 (1272.8–1294.9) |
-| Raw CUDA Stream | 88.3 (85.6–107.0) | 323.7 (318.5–328.4) | 1298.8 (1292.6–1301.3) |
-| Kokkos CUDA Stream | 192.9 (189.8–196.2) | 341.3 (339.7–344.0) | 1391.6 (1388.5–1395.1) |
-| SushiRuntime scheduler (layer 0) | 123.8 (120.4–180.9) | 413.1 (399.3–519.6) | 2220.1 (1853.0–2416.9) |
+| SushiRuntime replay (layer 2) | 9.3 (9.1–9.3) | 16.9 (16.8–17.6) | 47.9 (47.8–47.9) |
+| Raw CUDA Graph | 68.7 (67.2–69.7) | 253.5 (250.0–258.6) | 1001.7 (996.3–1010.7) |
+| Raw CUDA Graph between idle kernels | 9.7 (9.7–12.4) | 18.1 (18.1–18.1) | 51.8 (51.7–52.0) |
+| Taskflow CUDA Graph | 69.2 (66.9–69.8) | 256.0 (253.7–258.1) | 997.4 (995.2–1003.0) |
+| Kokkos Graph | 69.5 (67.0–70.7) | 256.9 (253.9–259.0) | 999.0 (995.8–1006.7) |
+| SushiRuntime chain (layer 1) | 84.9 (83.1–88.3) | 324.9 (311.9–327.4) | 1220.4 (1210.5–1297.3) |
+| Raw CUDA Stream | 84.2 (84.2–87.0) | 325.8 (322.0–327.1) | 1190.7 (1185.0–1284.4) |
+| Kokkos CUDA Stream | 93.5 (91.3–95.7) | 355.5 (335.1–357.6) | 1404.5 (1391.3–1406.9) |
+| SushiRuntime scheduler (layer 0) | 214.6 (116.7–217.3) | 505.4 (406.1–743.7) | 2313.4 (1932.3–2538.1) |
 
 `run(1)` per step:
 
 | Runtime | W = 16 | W = 64 | W = 256 |
 | --- | ---: | ---: | ---: |
-| SushiRuntime replay (layer 2) | 25.6 (25.5–25.6) | 75.8 (75.8–75.8) | 275.9 (275.9–275.9) |
-| Raw CUDA Graph | 74.8 (73.7–77.0) | 259.2 (250.8–265.1) | 995.1 (991.6–1009.5) |
-| Taskflow CUDA Graph | 74.3 (72.3–76.0) | 255.6 (251.7–259.7) | 1005.4 (993.2–1012.6) |
-| Kokkos Graph | 123.9 (71.6–131.4) | 261.9 (258.6–263.9) | 997.2 (985.5–1006.6) |
-| SushiRuntime chain (layer 1) | 92.9 (91.6–95.7) | 326.5 (323.1–332.3) | 1284.0 (1238.5–1298.8) |
-| Raw CUDA Stream | 87.8 (86.4–88.8) | 324.2 (320.0–329.6) | 1294.0 (1284.9–1296.8) |
-| Kokkos CUDA Stream | 98.9 (97.7–99.7) | 348.6 (345.9–352.1) | 1408.3 (1391.3–1418.5) |
-| SushiRuntime scheduler (layer 0) | 263.3 (260.3–266.3) | 764.7 (502.2–794.9) | 2238.9 (1977.1–2593.3) |
+| SushiRuntime replay (layer 2) | 15.9 (15.2–16.8) | 23.0 (22.8–23.5) | 53.9 (53.8–54.0) |
+| Raw CUDA Graph | 75.8 (71.7–80.8) | 262.8 (254.8–263.9) | 1002.4 (989.5–1005.9) |
+| Raw CUDA Graph between idle kernels | 16.7 (15.7–16.8) | 23.4 (23.2–23.4) | 57.0 (56.9–57.1) |
+| Taskflow CUDA Graph | 75.4 (73.5–76.4) | 257.4 (254.3–260.1) | 996.4 (992.0–1014.2) |
+| Kokkos Graph | 76.2 (73.9–76.5) | 260.6 (255.9–263.4) | 1002.8 (996.4–1004.5) |
+| SushiRuntime chain (layer 1) | 93.1 (92.1–94.1) | 331.4 (324.7–337.7) | 1249.3 (1215.5–1297.1) |
+| Raw CUDA Stream | 88.1 (87.7–88.5) | 328.6 (309.7–330.6) | 1199.9 (1195.2–1293.1) |
+| Kokkos CUDA Stream | 99.2 (98.9–100.0) | 356.9 (354.6–362.6) | 1415.4 (1302.6–1424.7) |
+| SushiRuntime scheduler (layer 0) | 136.5 (132.5–255.3) | 426.9 (420.0–783.0) | 1967.2 (1859.9–2150.1) |
 
-SushiRuntime's replay runs W2 3.5 to 3.7 times faster than all three graph runtimes in
-`run(steps)`, and 2.9 to 3.6 times in `run(1)`: 269.9 us at W = 256 against 999.2 to 1005.8. The
-contenders record the DAG as it is written, W branches into one join, and pay 3.89 to 3.91 us per
-node at W = 256 in `run(steps)`. An edge between lanes costs more on this card than a node does, so
-the [costed planner](../design/GRAPH_REPLAY/README.md) records W2 on one lane: a chain of W + 1 nodes
-that replays at W1's rate, 1.05 to 1.18 us per node.
+The contenders record the graph as the workload states it, W roots into one join, and on this driver
+a launch takes about 4 us for every root after the first. At W = 256 that is 1002 us a step on raw
+CUDA Graph, 997 on Taskflow and 999 on Kokkos Graph. SushiRuntime's replay puts one kernel that does
+nothing before the branches, which leaves the graph one root, and takes 47.9 us: 7 to 21 times less
+than the three over the sizes in `run(steps)`, 5 to 19 times in `run(1)`.
+
+Nothing about that kernel belongs to SushiRuntime. Added by hand to the raw CUDA graph, with one
+more after the join, it brings the step to 51.8 us, and the replay takes 0.92 to 0.98 times as long
+as that graph. What the runtime adds is that it finds the layout by itself, from a price it probes
+on the device. [ROOTS_AND_SINKS.md](../design/GRAPH_REPLAY/ROOTS_AND_SINKS.md) measures what a root
+costs, and [Layouts of a replay](#layouts-of-a-replay) shows the other ways to record W2.
 
 ## W3: 2-D wavefront
 
-A G × G grid in which cell (r, c) sets its 4096 floats to the larger of its top and left
-neighbours plus one, ten steps per sample. Microseconds per step.
+A G × G grid in which cell (r, c) sets its 4096 floats to the larger of its top and left neighbours
+plus one, ten steps per sample. Microseconds per step.
 
 One `run(steps)` per sample:
 
 | Runtime | 8 × 8 | 16 × 16 |
 | --- | ---: | ---: |
-| SushiRuntime replay (layer 2) | 22.6 (22.5–22.7) | 57.3 (57.2–57.4) |
-| Raw CUDA Graph | 22.1 (22.0–22.3) | 57.0 (57.0–57.1) |
-| Taskflow CUDA Graph | 21.9 (21.9–22.0) | 57.2 (57.1–57.2) |
-| Kokkos Graph | 23.9 (23.9–24.0) | 64.4 (64.3–64.5) |
-| SushiRuntime chain (layer 1) | 332.1 (328.1–338.5) | 1310.5 (1307.0–1336.0) |
-| Raw CUDA Stream | 320.5 (311.6–325.1) | 1298.8 (1293.0–1315.3) |
-| Kokkos CUDA Stream | 339.8 (331.1–343.9) | 1368.1 (1362.5–1374.9) |
-| SushiRuntime scheduler (layer 0) | 759.1 (502.8–781.6) | 1677.1 (1588.9–2527.0) |
+| SushiRuntime replay (layer 2) | 22.4 (22.3–22.6) | 57.5 (57.3–57.6) |
+| Raw CUDA Graph | 21.9 (21.8–21.9) | 57.1 (57.1–57.3) |
+| Raw CUDA Graph between idle kernels | 23.6 (23.5–23.9) | 58.7 (58.5–58.8) |
+| Taskflow CUDA Graph | 21.9 (21.9–21.9) | 57.1 (57.1–57.3) |
+| Kokkos Graph | 23.9 (23.9–24.0) | 64.5 (64.4–64.5) |
+| SushiRuntime chain (layer 1) | 323.2 (320.6–327.0) | 1222.8 (1210.5–1288.8) |
+| Raw CUDA Stream | 322.3 (297.5–331.1) | 1278.3 (1192.2–1284.2) |
+| Kokkos CUDA Stream | 344.5 (343.1–349.6) | 1376.1 (1317.4–1377.5) |
+| SushiRuntime scheduler (layer 0) | 501.9 (384.8–763.1) | 1973.1 (1515.3–3077.0) |
 
 `run(1)` per step:
 
 | Runtime | 8 × 8 | 16 × 16 |
 | --- | ---: | ---: |
-| SushiRuntime replay (layer 2) | 28.6 (28.4–28.9) | 63.2 (63.2–63.2) |
-| Raw CUDA Graph | 32.1 (31.9–32.9) | 62.3 (62.2–62.7) |
-| Taskflow CUDA Graph | 27.1 (27.0–27.1) | 62.3 (62.2–62.6) |
-| Kokkos Graph | 29.2 (29.2–29.3) | 69.7 (69.6–69.9) |
-| SushiRuntime chain (layer 1) | 336.9 (329.3–339.6) | 1299.5 (1295.3–1302.4) |
-| Raw CUDA Stream | 328.1 (325.7–330.9) | 1301.7 (1292.8–1308.1) |
-| Kokkos CUDA Stream | 354.0 (349.6–358.1) | 1385.5 (1378.6–1387.8) |
-| SushiRuntime scheduler (layer 0) | 417.4 (413.0–540.2) | 3097.6 (2489.9–3404.2) |
+| SushiRuntime replay (layer 2) | 28.1 (28.1–28.6) | 63.4 (63.2–63.4) |
+| Raw CUDA Graph | 26.9 (26.8–31.6) | 62.3 (62.2–62.4) |
+| Raw CUDA Graph between idle kernels | 28.6 (28.6–28.7) | 63.8 (63.7–63.9) |
+| Taskflow CUDA Graph | 27.0 (26.8–27.0) | 62.3 (62.1–62.4) |
+| Kokkos Graph | 29.2 (29.0–29.2) | 69.7 (69.5–69.9) |
+| SushiRuntime chain (layer 1) | 327.0 (312.2–328.8) | 1221.2 (1206.0–1293.9) |
+| Raw CUDA Stream | 313.8 (304.8–325.4) | 1279.9 (1196.3–1290.7) |
+| Kokkos CUDA Stream | 353.0 (349.6–354.2) | 1382.2 (1335.3–1389.8) |
+| SushiRuntime scheduler (layer 0) | 427.1 (404.3–529.6) | 2080.3 (1726.4–2484.2) |
 
-SushiRuntime's replay ties raw CUDA Graph and Taskflow on W3 and is 9 to 11% faster than Kokkos Graph
-at 16 × 16. In `run(steps)` it runs an 8 × 8 step in 22.6 us and a 16 × 16 step in 57.3, against
-raw CUDA Graph's 22.1 and 57.0, Taskflow's 21.9 and 57.2 and Kokkos Graph's 23.9 and 64.4. In `run(1)`
-it is 1% above raw CUDA Graph and Taskflow at 16 × 16 and 6% above Taskflow at 8 × 8. A cell
-depends on two neighbours, so a graph that keeps every dependency runs the cells of a diagonal at
-once, 0.22 us per cell at 16 × 16. The replay times plans of one lane, of a few lanes and with
-every edge on its first steps and keeps the fastest ([LANE_RACE.md](../design/GRAPH_REPLAY/LANE_RACE.md)).
-A CUDA stream runs the cells in order, and the replay is 11.5 to 23.9 times faster than one.
+A wavefront has one root and one sink, so there is no launch cost to remove, and the replay records
+every dependency as an edge, as the contenders do. It takes 1.01 to 1.02 times as long as raw CUDA
+Graph and Taskflow at 16 × 16 and 1.02 to 1.04 times at 8 × 8, over both call shapes, and 0.89 to
+0.96 times as long as Kokkos Graph. A CUDA stream runs the cells in order, and the replay is 11 to
+22 times faster than one.
 
 ## W4: rebuild
 
-W1's chain recorded, built and run once, from nothing, every iteration, ten iterations per sample
-in the `run(1)` shape. `rebuild` builds from nothing each time. `reuse` may keep what was built:
-SushiRuntime's plan cache, and raw CUDA's `cudaGraphExecUpdate` on the kept executable. Taskflow
-and Kokkos have no whole-graph update, so they have no `reuse` row. Microseconds per node.
+W1's chain recorded, built and run once, from nothing, every iteration, ten iterations per sample in
+the `run(1)` shape. `rebuild` builds from nothing each time. `update` records the same graph with
+other values in its kernels, and `reuse` the very same graph; both may keep what was built.
+Microseconds per node.
 
 | Runtime | N = 16 | N = 256 |
 | --- | ---: | ---: |
-| SushiRuntime replay (layer 2), rebuild | 5.41 (5.39–5.43) | 3.96 (3.94–3.97) |
-| SushiRuntime replay (layer 2), reuse | 1.79 (1.79–1.79) | 1.31 (1.31–1.34) |
-| Raw CUDA Graph, rebuild | 3.03 (3.03–3.04) | 2.52 (2.50–2.53) |
-| Raw CUDA Graph, reuse | 1.76 (1.75–1.77) | 1.33 (1.33–1.33) |
-| Taskflow CUDA Graph, rebuild | 3.12 (3.11–3.15) | 2.56 (2.55–2.57) |
-| Kokkos Graph, rebuild | 4.07 (4.06–4.11) | 3.40 (3.39–3.41) |
-| SushiRuntime chain (layer 1), rebuild | 6.03 (5.92–6.10) | 5.86 (5.80–5.88) |
-| SushiRuntime chain (layer 1), reuse | 5.66 (5.59–5.72) | 5.32 (5.27–5.33) |
-| SushiRuntime scheduler (layer 0), rebuild | 12.94 (12.72–13.11) | 19.65 (16.31–24.04) |
-| SushiRuntime scheduler (layer 0), reuse | 8.25 (8.10–16.60) | 6.39 (6.23–7.48) |
+| SushiRuntime replay (layer 2), rebuild | 5.95 (5.92–6.09) | 3.92 (3.90–3.98) |
+| SushiRuntime replay (layer 2), update | 2.66 (2.64–2.73) | 1.94 (1.94–1.95) |
+| SushiRuntime replay (layer 2), reuse | 1.77 (1.75–1.81) | 1.30 (1.29–1.30) |
+| Raw CUDA Graph, rebuild | 3.06 (3.05–3.06) | 2.50 (2.49–2.51) |
+| Raw CUDA Graph, update | 1.91 (1.90–1.91) | 1.43 (1.42–1.43) |
+| Raw CUDA Graph, reuse | 1.76 (1.75–1.77) | 1.33 (1.33–1.34) |
+| Taskflow CUDA Graph, rebuild | 3.10 (3.08–3.10) | 2.54 (2.53–2.54) |
+| Kokkos Graph, rebuild | 4.05 (4.03–4.11) | 3.40 (3.38–3.41) |
+| SushiRuntime chain (layer 1), rebuild | 5.81 (5.74–5.85) | 5.76 (5.64–5.95) |
+| SushiRuntime chain (layer 1), update | 5.61 (5.57–5.63) | 5.27 (5.20–6.08) |
+| SushiRuntime chain (layer 1), reuse | 5.56 (5.54–5.65) | 5.21 (4.91–5.23) |
+| SushiRuntime scheduler (layer 0), rebuild | 14.46 (12.85–29.23) | 14.81 (12.67–19.92) |
+| SushiRuntime scheduler (layer 0), update | 8.64 (8.13–15.83) | 6.43 (6.22–6.90) |
+| SushiRuntime scheduler (layer 0), reuse | 8.16 (8.06–8.36) | 6.44 (6.25–7.81) |
 
-All four graph runtimes build, record and run a chain of 256 nodes for less than a CUDA stream pays to
-launch it: 2.52 us per node on raw CUDA Graph, 2.56 on Taskflow, 3.40 on Kokkos Graph and 3.96 on
-SushiRuntime's replay, against 4.84 for raw CUDA Stream on W1. A rebuild on the replay is the slowest of
-the four, 1.6 times raw CUDA Graph at N = 256 and 1.8 times at N = 16. A reused plan keeps its
-recording when its nodes capture what was recorded (GRAPH_REPLAY phase 19), so the replay runs W4 in
-1.31 us per node at N = 256 and 1.79 at N = 16, where raw CUDA Graph's `cudaGraphExecUpdate` takes
-1.33 and 1.76. W4's `record` variant, in the same CSV, times the recording and finalize alone:
-2.53 us per node at N = 16 and 1.86 at N = 256.
-[Where a replayed rebuild spends its time](../design/GRAPH_REPLAY/REPLAY_COST_MODEL.md#where-a-replayed-rebuild-spends-its-time)
-splits a rebuild into zones, measured with Intel LLVM.
+The three variants ask different work of the runtimes. Under `reuse` SushiRuntime compares what the
+kernels captured, finds nothing changed and keeps the recording, while raw CUDA builds the graph and
+passes it to `cudaGraphExecUpdate` all the same; the replay takes 0.97 to 1.01 times as long. Under
+`update` both have to update, and SushiRuntime loses: 2.66 and 1.94 us per node against 1.91 and
+1.43, 1.36 to 1.39 times as long. Under `rebuild` it is the slowest of the four graph runtimes, 1.56
+to 1.94 times raw CUDA Graph, 1.54 to 1.92 times Taskflow and 1.15 to 1.47 times Kokkos Graph.
+Taskflow and Kokkos have no whole-graph update, so a changed capture costs them the rebuild, and the
+replay's `update` takes 0.76 to 0.86 and 0.57 to 0.66 times as long as that. [Where a replayed
+rebuild spends its
+time](../design/GRAPH_REPLAY/REPLAY_COST_MODEL.md#where-a-replayed-rebuild-spends-its-time) splits a
+rebuild into zones, measured with Intel LLVM.
 
 ## W5: compute pipeline
 
@@ -230,91 +247,166 @@ One `run(steps)` per sample:
 
 | Runtime | 2^20 floats |
 | --- | ---: |
-| SushiRuntime replay (layer 2) | 231.5 (231.2–233.6) |
-| Raw CUDA Graph | 232.2 (232.0–233.0) |
-| Taskflow CUDA Graph | 232.7 (231.9–234.1) |
-| Kokkos Graph | 240.7 (240.1–241.3) |
-| SushiRuntime chain (layer 1) | 259.6 (259.1–260.8) |
-| Raw CUDA Stream | 261.1 (260.3–262.6) |
-| Kokkos CUDA Stream | 270.9 (269.6–272.4) |
-| SushiRuntime scheduler (layer 0) | 319.1 (317.9–321.8) |
+| SushiRuntime replay (layer 2) | 231.9 (231.0–236.4) |
+| Raw CUDA Graph | 233.1 (232.8–237.2) |
+| Raw CUDA Graph between idle kernels | 234.3 (233.9–237.9) |
+| Taskflow CUDA Graph | 233.1 (232.6–237.0) |
+| Kokkos Graph | 231.6 (230.9–234.5) |
+| SushiRuntime chain (layer 1) | 261.1 (260.0–264.6) |
+| Raw CUDA Stream | 260.9 (259.4–265.3) |
+| Kokkos CUDA Stream | 261.7 (258.8–263.9) |
+| SushiRuntime scheduler (layer 0) | 330.2 (320.3–405.5) |
 
 `run(1)` per step:
 
 | Runtime | 2^20 floats |
 | --- | ---: |
-| SushiRuntime replay (layer 2) | 237.7 (237.3–239.3) |
-| Raw CUDA Graph | 237.6 (236.9–238.8) |
-| Taskflow CUDA Graph | 237.4 (237.0–238.3) |
-| Kokkos Graph | 246.2 (245.4–247.4) |
-| SushiRuntime chain (layer 1) | 263.1 (262.2–263.5) |
-| Raw CUDA Stream | 264.0 (263.5–265.4) |
-| Kokkos CUDA Stream | 274.8 (273.9–280.3) |
-| SushiRuntime scheduler (layer 0) | 336.2 (335.0–338.2) |
+| SushiRuntime replay (layer 2) | 237.1 (236.5–242.3) |
+| Raw CUDA Graph | 237.8 (237.1–241.4) |
+| Raw CUDA Graph between idle kernels | 239.0 (238.7–242.9) |
+| Taskflow CUDA Graph | 237.6 (237.2–241.7) |
+| Kokkos Graph | 236.1 (235.9–239.4) |
+| SushiRuntime chain (layer 1) | 268.6 (263.8–273.8) |
+| Raw CUDA Stream | 264.2 (263.4–267.2) |
+| Kokkos CUDA Stream | 265.0 (264.0–269.4) |
+| SushiRuntime scheduler (layer 0) | 344.0 (339.1–463.3) |
 
-W5 is bound by memory. A step moves 201 MB, and SushiRuntime's replay moves it in 231.5 us, 870
-GB/s against the card's rated 912. The four graph runtimes sit between 231.5 us (SushiRuntime's
-replay) and 240.7 us (Kokkos Graph), 4% apart, and the chain layer and the two CUDA streams between
-259.6 and 270.9 us.
-The kernels differ: SushiRuntime's is compiled by SushiSYCL and launched over a
-`sycl::range`, so the SYCL implementation picks its work-group size, as Kokkos picks its own; raw
-CUDA and Taskflow launch 256-thread blocks.
+W5 is bound by memory. A step moves 201 MB, and SushiRuntime's replay moves it in 231.9 us, 868 GB/s
+against the card's rated 912. The graph rows lie between 231.6 and 234.3 us, 1% apart, and the chain
+layer and the two CUDA streams between 260.9 and 261.7. The kernels differ: SushiRuntime's is
+compiled by SushiSYCL and launched over a `sycl::range`, so the SYCL implementation picks its
+work-group size, as Kokkos picks its own; raw CUDA and Taskflow launch 256-thread blocks.
+
+## Layouts of a replay
+
+A replay can record one plan in many ways that leave the same bytes. The cost model prices them and
+a [race](../design/GRAPH_REPLAY/LANE_RACE.md) on the plan's own steps checks the price. `--layout`
+fixes the choice, which gives an ablation of it:
+
+```bash
+sr bench graph_runtimes -- --path replay --layout all --csv layouts.csv
+```
+
+*Every edge* records each dependency and nothing else, as the contenders do; K lanes record K chains
+with the edges between them; *predicted* takes the layout priced lowest, with no race. Microseconds
+per step in `run(steps)`, the median of three rounds and their range:
+
+| Layout | W2, W = 16 | W2, W = 64 | W2, W = 256 | W3, 8 × 8 | W3, 16 × 16 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Raced, the default | 9.2 (9.1–9.4) | 16.9 (16.9–16.9) | 47.9 (47.9–47.9) | 22.6 (22.6–22.7) | 57.3 (57.3–57.5) |
+| Predicted, no race | 9.4 (9.4–9.4) | 17.6 (17.6–17.7) | 52.3 (52.2–52.3) | 22.1 (22.1–22.2) | 57.4 (57.3–57.5) |
+| Every edge | 70.3 (68.4–70.6) | 255.7 (254.6–258.4) | 997.7 (994.7–1001.4) | 22.3 (22.3–22.3) | 57.4 (57.4–57.6) |
+| One lane | 19.8 (19.8–21.6) | 69.1 (69.1–69.1) | 267.2 (267.2–267.2) | 73.0 (73.0–73.0) | 286.0 (286.0–286.6) |
+| 2 lanes | 12.4 (12.4–12.4) | 42.0 (42.0–42.1) | 160.5 (160.5–160.6) | 40.6 (40.6–40.6) | 155.2 (155.1–156.2) |
+| 4 lanes | 8.9 (8.9–8.9) | 21.8 (21.8–21.8) | 81.5 (81.4–81.5) | 28.5 (28.5–28.5) | 91.3 (91.2–91.3) |
+| 8 lanes | 9.4 (9.4–9.4) | 17.7 (17.6–17.7) | 52.3 (52.2–52.3) | 26.5 (25.3–26.5) | 68.2 (68.2–68.3) |
+| 16 lanes | 9.3 (9.2–9.3) | 16.9 (16.8–16.9) | 47.9 (47.9–47.9) | 26.5 (26.3–26.6) | 63.6 (63.6–63.8) |
+
+On W2 the default records an idle kernel before the branches and takes 47.9 us at W = 256, where
+every edge without it takes 998 and one lane, which needs no planner, 267. The model alone picks
+eight lanes there and is 9% slower; the race corrects it. On W3 every edge is the fastest layout at
+both sizes, and the best lane count takes 1.11 times as long or more. Over the five columns the
+model's pick is at most 9.3% slower than the fastest layout measured and the race's at most 2.5%. No
+fixed number of lanes beats the race's pick by more than 2.5%, so on these two workloads the gain
+comes from the idle kernel and from keeping every edge, and little of it from choosing a number of
+lanes between one and all.
 
 ## Steps per launch and recording cost
 
-[GRAPH_REPLAY phase 18](../design/GRAPH_REPLAY/REPLAY_COST_MODEL.md) records up to 16 nodes of a
-replayed plan's steps into one launch, so a `run(steps)` of a one-node plan launches 16 steps at a
-time. The rows below add sizes the default table does not run. SushiRuntime alone ran them, on the
-test bed right after the two comparisons and with the same build, as
-[`results/rtx_3080_ti_windows_steps_per_launch.csv`](../../applications/benchmarks/graph_runtimes/results/rtx_3080_ti_windows_steps_per_launch.csv)
-holds them.
+A `run(steps)` records several steps into one launch, up to 16 nodes ([GRAPH_REPLAY phase
+18](../design/GRAPH_REPLAY/REPLAY_COST_MODEL.md)). `--launch-nodes` moves that limit. W1 at N = 1 on
+the replay, 100 steps per sample, median of three rounds:
 
-W1 on the replay, one `run(steps)` per sample, five runs of 15 samples each. The cells give the
-median of the five medians and their range. Microseconds per node, which at N = 1 is per step.
+| Nodes a launch | 1 | 2 | 4 | 8 | 16 | 32 | 64 | 128 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Steps a launch | 1 | 2 | 4 | 8 | 16 | 32 | 64 | 1 |
+| Microseconds a step | 4.70 | 2.83 | 1.77 | 1.32 | 1.21 | 1.16 | 2.30 | 4.83 |
 
-| N | Steps per launch | Median (range) |
+Sixteen nodes, the default, bring a one-node step from 4.70 us to 1.21, and 32 bring it to 1.16,
+another 4%. A sample of 100 steps fills one launch of 64 and runs the other 36 one by one, and it
+never fills one of 128, so those two columns lose what the batching gained.
+
+At more nodes a step, fewer steps fit. Five rounds, microseconds per node:
+
+| N | Steps a launch | Median (range) |
 | ---: | ---: | ---: |
-| 1 | 16 | 1.23 (1.22–1.42) |
-| 4 | 4 | 1.15 (1.14–1.19) |
-| 16 | 1 | 1.14 (1.14–1.15) |
+| 1 | 16 | 1.21 (1.21–1.40) |
+| 4 | 4 | 1.13 (1.12–1.14) |
+| 16 | 1 | 1.12 (1.12–1.13) |
 
-Every row verified. From N = 16 the plan launches one step at a time, as in W1's table, and `run(1)`
-launches one step at a time at every N.
+W4's `record` variant builds a new plan every iteration, untimed, and times its first replayed step,
+which records and finalizes the command graph, less its second. Ten iterations per sample,
+microseconds per node with the quartiles in parentheses, on the two SYCL libraries of the [next
+section](#the-sycl-library-under-the-runtime):
 
-W4's `record` variant builds a new plan every iteration, untimed, and times its first replayed
-step, which records and finalizes the command graph, less its second. Ten iterations per sample,
-microseconds per node:
+| N | SushiSYCL | One recording | DPC++ | One recording |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 13.59 (13.43–13.97) | 14 us | 17.59 (17.52–18.73) | 18 us |
+| 4 | 6.21 (6.05–6.38) | 25 us | 9.44 (9.37–9.60) | 38 us |
+| 16 | 2.87 (2.85–2.89) | 46 us | 5.74 (5.71–5.80) | 92 us |
+| 64 | 2.01 (2.00–2.03) | 129 us | 5.70 (5.67–5.71) | 365 us |
+| 256 | 1.80 (1.79–1.81) | 460 us | 8.34 (8.33–8.35) | 2.1 ms |
+| 1024 | 1.82 (1.81–1.84) | 1.9 ms | 20.35 (20.26–20.40) | 20.8 ms |
 
-| N | Median (quartiles) | One recording |
-| ---: | ---: | ---: |
-| 1 | 9.08 (8.50–9.35) | 9 us |
-| 4 | 5.05 (4.96–5.13) | 20 us |
-| 16 | 2.52 (2.51–2.53) | 40 us |
-| 64 | 2.01 (2.00–2.02) | 129 us |
-| 256 | 1.88 (1.87–1.88) | 481 us |
-| 1024 | 2.00 (1.98–2.07) | 2.0 ms |
+With SushiSYCL a node costs 1.80 to 2.01 us from 64 nodes on. With DPC++ it costs least at 64 nodes,
+5.70 us, and 20.35 at 1024. A recording has paid for itself once the replay has saved its cost
+against the chain layer. By the W1 rows of the next table that takes one step at 16, 256 and 1024
+nodes with SushiSYCL, and 2, 2 and 4 with DPC++.
 
-A recording costs about 2 us per node from 64 nodes to 1024, so its time grows with the node count.
-Phase 18's 16-node launch costs 40 us once per plan.
+## The SYCL library under the runtime
+
+SushiRuntime builds with several SYCL toolchains, and the contenders use none. This table holds the
+rows of two builds of the same commit, one with SushiSYCL and one with DPC++ (libsycl 8.0.0 compiler
+20251229), in `run(steps)`; W4 is in `run(1)`:
+
+| Workload | Replay, SushiSYCL | Replay, DPC++ | Chain, SushiSYCL | Chain, DPC++ |
+| --- | ---: | ---: | ---: | ---: |
+| W1, N = 1 | 1.22 (1.20–1.39) | 1.19 (1.17–1.20) | 4.86 (4.80–5.26) | 6.25 (6.02–7.67) |
+| W1, N = 16 | 1.13 (1.12–1.14) | 1.09 (1.08–1.09) | 4.98 (4.68–5.02) | 6.28 (6.19–6.36) |
+| W1, N = 256 | 1.02 (1.01–1.02) | 0.98 (0.98–0.98) | 4.74 (4.68–4.97) | 6.21 (6.07–6.30) |
+| W1, N = 1024 | 1.02 (1.02–1.03) | 0.98 (0.98–0.99) | 4.77 (4.73–5.03) | 6.19 (6.17–6.35) |
+| W2, W = 16 | 9.3 (9.1–9.3) | 9.0 (8.9–9.2) | 84.9 (83.1–88.3) | 103.9 (100.2–109.9) |
+| W2, W = 64 | 16.9 (16.8–17.6) | 16.5 (16.4–16.6) | 324.9 (311.9–327.4) | 406.9 (404.0–412.1) |
+| W2, W = 256 | 47.9 (47.8–47.9) | 47.2 (47.2–47.2) | 1220.4 (1210.5–1297.3) | 1593.9 (1574.2–1616.4) |
+| W3, 8 × 8 | 22.4 (22.3–22.6) | 22.0 (22.0–22.1) | 323.2 (320.6–327.0) | 437.1 (419.2–476.5) |
+| W3, 16 × 16 | 57.5 (57.3–57.6) | 56.1 (56.0–56.1) | 1222.8 (1210.5–1288.8) | 1786.8 (1779.5–1818.5) |
+| W4, reuse, N = 16 | 1.77 (1.75–1.81) | 1.75 (1.74–1.75) | 5.56 (5.54–5.65) | 6.69 (6.58–6.79) |
+| W4, reuse, N = 256 | 1.30 (1.29–1.30) | 1.26 (1.26–1.26) | 5.21 (4.91–5.23) | 6.55 (6.40–6.65) |
+| W4, update, N = 16 | 2.66 (2.64–2.73) | 4.54 (4.50–4.60) | 5.61 (5.57–5.63) | 6.67 (6.60–6.88) |
+| W4, update, N = 256 | 1.94 (1.94–1.95) | 3.92 (3.90–3.94) | 5.27 (5.20–6.08) | 6.49 (6.37–6.57) |
+| W4, rebuild, N = 16 | 5.95 (5.92–6.09) | 9.61 (9.47–9.64) | 5.81 (5.74–5.85) | 7.17 (7.15–7.39) |
+| W4, rebuild, N = 256 | 3.92 (3.90–3.98) | 11.18 (10.68–11.29) | 5.76 (5.64–5.95) | 7.55 (7.42–7.58) |
+| W5, 2^20 floats | 231.9 (231.0–236.4) | 236.1 (235.9–238.6) | 261.1 (260.0–264.6) | 266.3 (264.8–267.1) |
+
+A replayed step takes about as long on both. DPC++ runs it in 0.96 to 0.99 times SushiSYCL's time on
+W1 to W3 and under `reuse`, and in 1.02 times on W5, so what a replay gains over the contenders
+comes from what the runtime recorded and not from the SYCL library.
+
+The library counts where the host has work at every step. On the chain layer, which submits each
+kernel through it, DPC++ takes 1.19 to 1.46 times as long on W1 to W4. A replay's `update` takes
+1.71 to 2.02 times as long and its `rebuild` 1.61 to 2.85. With DPC++ an `update` is therefore
+slower than a rebuild on Taskflow or Kokkos Graph, 1.12 to 1.54 times.
 
 ## Where SushiRuntime stands
 
-Each ratio divides SushiRuntime's median by the contender's, over the sizes and both call shapes;
-below 1 SushiRuntime is faster. W1, W2, W3 and W5 compare SushiRuntime's replay with each graph.
-W4 compares SushiRuntime's fastest row, the replay on a reused plan, with the contender's
-rebuild.
+Each cell divides the median of SushiRuntime's replay by the contender's and gives the range over
+the sizes and both call shapes; below 1 SushiRuntime is faster. Taskflow and Kokkos have no
+whole-graph update, so the first two W4 rows divide by their rebuild.
 
-| Workload | Against Taskflow | Against Kokkos Graph |
-| --- | ---: | ---: |
-| W1, N = 1 | 0.28 to 0.92 | 0.93 in `run(1)` |
-| W1, N = 16 to 1024 | 1.00 to 1.02 | 0.91 to 0.93 |
-| W2 | 0.27 to 0.34 | 0.27 to 0.29 |
-| W3 | 1.00 to 1.05 | 0.89 to 0.98 |
-| W4 | 0.51 to 0.57 | 0.39 to 0.44 |
-| W5 | 1.00 | 0.96 to 0.97 |
+| Workload | Against raw CUDA Graph | Against Taskflow | Against Kokkos Graph |
+| --- | ---: | ---: | ---: |
+| W1, N = 1, `run(steps)` | 0.27 | 0.28 | 0.26 |
+| W1, N = 1, `run(1)` | 0.94 | 0.94 | 0.92 |
+| W1, N = 16 to 1024 | 1.00 to 1.02 | 1.00 to 1.02 | 0.90 to 0.95 |
+| W2 | 0.05 to 0.21 | 0.05 to 0.21 | 0.05 to 0.21 |
+| W3 | 1.01 to 1.04 | 1.01 to 1.04 | 0.89 to 0.96 |
+| W4, nothing changed | 0.97 to 1.01 | 0.51 to 0.57 | 0.38 to 0.44 |
+| W4, captures changed | 1.36 to 1.39 | 0.76 to 0.86 | 0.57 to 0.66 |
+| W4, rebuilt | 1.56 to 1.94 | 1.54 to 1.92 | 1.15 to 1.47 |
+| W5 | 1.00 | 0.99 to 1.00 | 1.00 |
 
-The scheduler, layer 0, is slower than SushiRuntime's own chain layer on every row, 1.19 to 3.62
-times. [REPLAY_COST_MODEL.md](../design/GRAPH_REPLAY/REPLAY_COST_MODEL.md#windows) says why its idle
+The scheduler, layer 0, is slower than SushiRuntime's own chain layer on every row, 1.20 to 4 times.
+[REPLAY_COST_MODEL.md](../design/GRAPH_REPLAY/REPLAY_COST_MODEL.md#windows) says why its idle
 workers sleep.
 
 ## Reproducing built-in benchmarks

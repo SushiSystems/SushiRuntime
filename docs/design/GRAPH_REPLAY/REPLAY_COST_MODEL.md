@@ -215,9 +215,11 @@ When `L` exceeds a step's device time, a replay pays `L` every step. Recording k
 into one graph pays it once per k steps. The factor is `k = floor(B / N)` for a node budget `B`,
 `RuntimeConfig::replay_launch_nodes`, 16 by default; a plan whose k is under two launches one step
 at a time. Ekelund et al. measure their best batch at about 100 nodes on an A100; 16 bounds what
-recording the launch of a short-lived plan costs, and a run of many steps may ask for more. GRAPH_REPLAY's ruling against unrolling came from the finalize time of a large
-unrolled graph, and W4's `record` variant bears it out: a recording costs about 5 us per node from
-16 to 64 nodes, 8.06 at 256 and 20.1 at 1024. A 16-node launch costs 79 us, once per plan.
+recording the launch of a short-lived plan costs, and a run of many steps may ask for more.
+GRAPH_REPLAY's ruling against unrolling came from the finalize time of a large unrolled graph. W4's
+`record` variant shows that time with DPC++: 5.74 us per node at 16 nodes, 5.70 at 64, 8.34 at
+256 and 20.35 at 1024. With SushiSYCL the same nodes cost 2.87, 2.01, 1.80 and 1.82. A 16-node
+launch costs 92 us on the one and 46 on the other, once per plan.
 
 The budget alone sets k. A term `ceil(L / predicted step time)` needs `L` and the step's device
 time, which phase 17's probe gives and nothing measures yet. With `L / t_node` about 4.3 on the
@@ -257,9 +259,9 @@ N = 1 and from 1.89 to 1.09 us per node at N = 4; N = 16, one step per launch, s
 
 ## Phase 19: a recording that survives plan reuse
 
-Recording and finalizing a reused plan's command graph again at its next replayed run costs 8.06 us
-per node at N = 256 in W4's `record` rows. On W4 the CUDA graph runtimes instantiate every
-iteration; a reused plan need not.
+Recording and finalizing a reused plan's command graph again at its next replayed run costs 8.34 us
+per node at N = 256 in W4's `record` rows with DPC++ and 1.80 with SushiSYCL. On W4 the CUDA graph
+runtimes instantiate every iteration; a reused plan need not.
 
 1. A reuse keeps the recordings and marks the chain plan as rebound; the next replayed run settles
    them under the zone `chain.settle` before it submits.

@@ -60,19 +60,23 @@ limits that [the backlog](docs/backlog/README.md) lists. What is left is in
 
 ## Performance
 
-Medians on an NVIDIA GeForce RTX 3080 Ti under Windows 10 (driver CUDA 13.5, Release builds), each
-row in a process of its own; lower is better. The SushiRuntime column names the layer that ran.
-[docs/reference/BENCHMARKS.md](docs/reference/BENCHMARKS.md) has every row, with quartiles, and the
-command that reruns them.
+Medians of five processes a row on an NVIDIA GeForce RTX 3080 Ti under Windows 10 (driver CUDA
+13.5, Release builds); lower is better. The SushiRuntime column names the layer that ran.
+[docs/reference/BENCHMARKS.md](docs/reference/BENCHMARKS.md) has every row with its spread, and the
+commands that rerun them.
 
 | Workload | SushiRuntime | Raw CUDA Graph | Taskflow 4.1.0 | Kokkos Graph 5.3.99 |
 | --- | ---: | ---: | ---: | ---: |
-| One-node step, 100 steps in one run (us per step), in two sessions | 1.23, 1.23 (replay, 16 steps a launch) | 9.32, 4.48 | 4.41, 5.34 | 10.18, 4.81 |
-| 256-node dependent chain (us per node) | 1.03 (replay) | 1.02 | 1.03 | 1.11 |
-| 256 branches and a join (us per step) | 269.9 (replay) | 999.2 | 1005.8 | 1001.9 |
-| 16 × 16 wavefront (us per step) | 57.3 (replay) | 57.0 | 57.2 | 64.4 |
-| 256-node chain built and run every time (us per node) | 1.31 (replay, reused plan) | 2.52 (1.33 updated) | 2.56 | 3.40 |
-| 16-stage AXPY pipeline over 2^20 floats (us per step) | 231.5 (replay) | 232.2 | 232.7 | 240.7 |
+| One-node step, 100 steps in one run (us per step) | 1.22 (replay, 16 steps a launch) | 4.47 | 4.41 | 4.63 |
+| 256-node dependent chain (us per node) | 1.02 (replay) | 1.02 | 1.02 | 1.12 |
+| 256 branches and a join (us per step) | 47.9 (replay) | 1001.7 | 997.4 | 999.0 |
+| 16 × 16 wavefront (us per step) | 57.5 (replay) | 57.1 | 57.1 | 64.5 |
+| 256-node chain rebuilt every time (us per node) | 3.92 (replay) | 2.50 | 2.54 | 3.40 |
+| The same, only its captures changed (us per node) | 1.94 (replay) | 1.43 | no update | no update |
+| 16-stage AXPY pipeline over 2^20 floats (us per step) | 231.9 (replay) | 233.1 | 233.1 | 231.6 |
+
+The third row's gain is one kernel that does nothing, which the replay records before the branches.
+Added by hand to the raw CUDA graph, with one more after the join, it brings that graph to 51.8 us.
 
 ## Documentation
 
