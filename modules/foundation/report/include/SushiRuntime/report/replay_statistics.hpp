@@ -78,7 +78,7 @@ namespace SushiRuntime
             /** @brief Idle kernels recorded at the ends of the graph, two at most. */
             std::size_t idle_kernels = 0;
             std::size_t steps_per_launch = 0; /**< Steps of the plan one submission runs. */
-            /** @brief Step time the cost model predicted, or zero for no prediction. */
+            /** @brief Step time the cost model predicts for one step a launch, or zero for none. */
             double predicted_step_us = 0.0;
             /** @brief Median step time the lane race measured, or zero for no race. */
             double measured_step_us = 0.0;

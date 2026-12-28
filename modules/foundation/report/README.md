@@ -36,7 +36,8 @@ thread, which submitted no device work. It holds no timing. A run's timing leave
 
 `RunReport::replay` is the `ReplayStatistics` of the recording a replayed run submitted: its layout,
 lanes and edges, the idle kernels at its ends, the steps one launch runs, the step time the cost
-model predicted and the median one the lane race measured. A run on another layer leaves
+model predicts and the median one the lane race measured. The prediction is the price of one step a
+launch, so it is too high for a launch that runs several. A run on another layer leaves
 `RecordedLayout::None` and zeros. A time of zero says that nothing was predicted or that no race was
 decided. `name_of()` gives a layout the name a log line or a CSV column carries. A `RunBatch` leaves
 the defaults, since each of its graphs has a recording of its own.

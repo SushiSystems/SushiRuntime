@@ -186,7 +186,7 @@ contender's append to the same file, so what differs between programs is a colum
 | `recorded_layout` | The layout of the recording the last sample replayed, as `SushiRuntime::name_of(RecordedLayout)` names it, or `none` |
 | `lanes`, `edges`, `idle_kernels` | That recording's lanes, its edges between the plan's nodes in one step, and the idle kernels at its ends |
 | `launch_steps` | The steps one launch of it runs |
-| `predicted_step_us`, `measured_step_us` | A step's time as the cost model prices it and as the race measured it, or 0 |
+| `predicted_step_us`, `measured_step_us` | A step's time as the cost model prices it for one step a launch, and as the race measured it, or 0 |
 | `unit` | `us_per_node` or `us_per_step` |
 | `median`, `lower_quartile`, `upper_quartile`, `p95`, `minimum`, `maximum` | The samples, in the unit |
 | `samples` | The count of timed samples |
