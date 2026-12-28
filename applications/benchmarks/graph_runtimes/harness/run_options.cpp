@@ -129,7 +129,7 @@ namespace GraphRuntimes
         return "usage: " + program +
                " [--workload chain|fan_out|wavefront|rebuild|pipeline|all] [--size N]"
                " [--steps S] [--path NAME|all] [--shape steps|each|all]"
-               " [--variant none|reuse|rebuild|record|all] [--memory device|shared]"
+               " [--variant none|reuse|update|rebuild|record|all] [--memory device|shared]"
                " [--layout raced|predicted|every_edge|one_lane|lanes_K|all] [--launch-nodes N]"
                " [--samples N] [--warmup N] [--csv FILE]\n"
                "       " + program + " --list-rows [options]: one line of options per row\n";

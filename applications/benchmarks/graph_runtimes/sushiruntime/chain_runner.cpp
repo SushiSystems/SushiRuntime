@@ -59,7 +59,7 @@ namespace GraphRuntimes
                     if (!values)
                         return;
                     values_ = std::move(*values);
-                    record_chain(session_.graph(), values_, nodes);
+                    record_chain(session_.graph(), values_, nodes, K_CHAIN_INCREMENT);
                 }
 
                 SampleStatus run_sample() override
@@ -77,7 +77,7 @@ namespace GraphRuntimes
                     const std::size_t nodes = workload_.size;
                     const std::optional<std::vector<std::int32_t>> tail =
                         session_.read_back(values_, {nodes, 1});
-                    return tail && (*tail)[0] == expected_chain_tail(nodes);
+                    return tail && (*tail)[0] == expected_chain_tail(nodes, K_CHAIN_INCREMENT);
                 }
 
                 std::string ran_path() const override

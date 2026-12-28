@@ -33,9 +33,9 @@
 
 namespace GraphRuntimes
 {
-    std::int32_t expected_chain_tail(std::size_t nodes) noexcept
+    std::int32_t expected_chain_tail(std::size_t nodes, std::int32_t increment) noexcept
     {
-        return static_cast<std::int32_t>(nodes);
+        return static_cast<std::int32_t>(nodes) * increment;
     }
 
     std::int32_t fan_out_input(std::size_t index) noexcept

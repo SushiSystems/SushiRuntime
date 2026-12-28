@@ -65,22 +65,23 @@ TEST(Small_SushiRuntimeCatalog, AChainSizeGivesEveryLayerBothShapes)
 }
 
 /**
- * @brief Tests that one rebuild size gives each layer a reuse and a rebuild row, and the replay
- *        a record row.
+ * @brief Tests that one rebuild size gives each layer a reuse, an update and a rebuild row, and
+ *        the replay a record row.
  */
-TEST(Small_SushiRuntimeCatalog, ARebuildSizeGivesEveryLayerBothVariantsAndTheReplayARecord)
+TEST(Small_SushiRuntimeCatalog, ARebuildSizeGivesEveryLayerThreeVariantsAndTheReplayARecord)
 {
     SushiRuntimeCatalog catalog;
 
     const std::vector<RunnerCase> rows = catalog.cases(one_size_of(Workload::Rebuild));
 
-    ASSERT_EQ(rows.size(), 7u);
+    ASSERT_EQ(rows.size(), 10u);
     EXPECT_EQ(rows[0].label.variant, "reuse");
-    EXPECT_EQ(rows[1].label.variant, "rebuild");
-    EXPECT_EQ(rows[1].label.shape, CallShape::Each);
-    EXPECT_EQ(rows[4].label.path, "replay");
+    EXPECT_EQ(rows[1].label.variant, "update");
+    EXPECT_EQ(rows[2].label.variant, "rebuild");
+    EXPECT_EQ(rows[2].label.shape, CallShape::Each);
     EXPECT_EQ(rows[6].label.path, "replay");
-    EXPECT_EQ(rows[6].label.variant, "record");
+    EXPECT_EQ(rows[9].label.path, "replay");
+    EXPECT_EQ(rows[9].label.variant, "record");
 }
 
 /**

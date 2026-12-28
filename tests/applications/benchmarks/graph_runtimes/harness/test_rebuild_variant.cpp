@@ -39,6 +39,23 @@ using namespace GraphRuntimes;
 TEST(Small_RebuildVariant, EachVariantHasItsColumnName)
 {
     EXPECT_EQ(std::string(rebuild_variant_name(RebuildVariant::Reuse)), "reuse");
+    EXPECT_EQ(std::string(rebuild_variant_name(RebuildVariant::Update)), "update");
     EXPECT_EQ(std::string(rebuild_variant_name(RebuildVariant::Rebuild)), "rebuild");
     EXPECT_EQ(std::string(rebuild_variant_name(RebuildVariant::Record)), "record");
+}
+
+/** @brief Tests that no iteration of an update adds what the one before it added. */
+TEST(Small_RebuildVariant, AnUpdateAddsAnotherValueEveryIteration)
+{
+    EXPECT_NE(chain_increment(RebuildVariant::Update, 0),
+              chain_increment(RebuildVariant::Update, 1));
+    EXPECT_NE(chain_increment(RebuildVariant::Update, 1),
+              chain_increment(RebuildVariant::Update, 2));
+}
+
+/** @brief Tests that a reuse adds one in every iteration, so its captures never change. */
+TEST(Small_RebuildVariant, AReuseAddsTheSameValueEveryIteration)
+{
+    EXPECT_EQ(chain_increment(RebuildVariant::Reuse, 0), 1);
+    EXPECT_EQ(chain_increment(RebuildVariant::Reuse, 1), 1);
 }

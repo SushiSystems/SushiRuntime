@@ -115,8 +115,8 @@ namespace GraphRuntimes
 
     /**
      * @brief Runs the rebuild workload: every iteration builds the chain anew on a graph
-     *        backend, from nothing for Rebuild or by updating the executable for Reuse, then
-     *        launches it and waits.
+     *        backend, from nothing for Rebuild or by updating the executable for Reuse and
+     *        Update, then launches it and waits.
      */
     template <class Backend, RebuildVariant Variant>
     class RebuildRunner final : public WorkloadRunner
@@ -135,6 +135,7 @@ namespace GraphRuntimes
                     return SampleStatus::Failed;
                 for (std::size_t i = 0; i < iterations_; ++i)
                 {
+                    program_.set_increment(chain_increment(Variant, iteration_++));
                     if (!rebuild() || !backend_.run_step(program_) || !backend_.wait())
                         return SampleStatus::Failed;
                 }
@@ -170,15 +171,16 @@ namespace GraphRuntimes
             /** @brief Builds the executable of this iteration. */
             bool rebuild()
             {
-                if constexpr (Variant == RebuildVariant::Reuse)
-                    return backend_.refresh(program_);
-                else
+                if constexpr (Variant == RebuildVariant::Rebuild)
                     return backend_.prepare(program_);
+                else
+                    return backend_.refresh(program_);
             }
 
             ChainProgram program_;   /**< The counters and the chain. */
             Backend backend_;        /**< Who builds and runs it. */
             std::size_t iterations_; /**< Iterations per sample. */
+            std::size_t iteration_ = 0; /**< Iterations run so far. */
     };
 
     /** @brief Pairs a stepped workload with the maker of its runner. */

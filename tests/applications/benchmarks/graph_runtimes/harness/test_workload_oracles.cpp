@@ -33,10 +33,11 @@
 
 using namespace GraphRuntimes;
 
-/** @brief Tests that a chain of N increments ends at N. */
-TEST(Small_WorkloadOracles, AChainEndsAtItsLength)
+/** @brief Tests that a chain of N kernels ends at N times what each of them adds. */
+TEST(Small_WorkloadOracles, AChainEndsAtItsLengthTimesItsIncrement)
 {
-    EXPECT_EQ(expected_chain_tail(256), 256);
+    EXPECT_EQ(expected_chain_tail(256, 1), 256);
+    EXPECT_EQ(expected_chain_tail(256, 2), 512);
 }
 
 /** @brief Tests that sixteen branches, each its index plus one, join to 1 + 2 + ... + 16. */

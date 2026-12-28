@@ -29,7 +29,10 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
+
+#include "workload_oracles.hpp"
 
 namespace GraphRuntimes
 {
@@ -40,6 +43,7 @@ namespace GraphRuntimes
     enum class RebuildVariant : std::uint8_t
     {
         Reuse,   /**< The same graph is recorded; a runtime may keep its plan or executable. */
+        Update,  /**< As Reuse, but every kernel captures another value than the time before. */
         Rebuild, /**< The plan or executable is built from nothing every iteration. */
         Record   /**< As Rebuild; the first replayed step is timed against the second. */
     };
@@ -51,11 +55,24 @@ namespace GraphRuntimes
         {
             case RebuildVariant::Reuse:
                 return "reuse";
+            case RebuildVariant::Update:
+                return "update";
             case RebuildVariant::Rebuild:
                 return "rebuild";
             case RebuildVariant::Record:
                 break;
         }
         return "record";
+    }
+
+    /**
+     * @brief Returns what every kernel of the chain adds in @p iteration: one, and under Update
+     *        one and two in turn.
+     */
+    [[nodiscard]] inline std::int32_t chain_increment(RebuildVariant variant,
+                                                      std::size_t iteration) noexcept
+    {
+        const bool raised = variant == RebuildVariant::Update && iteration % 2 == 1;
+        return raised ? K_CHAIN_INCREMENT + 1 : K_CHAIN_INCREMENT;
     }
 } // namespace GraphRuntimes

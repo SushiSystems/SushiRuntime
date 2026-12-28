@@ -92,6 +92,12 @@ namespace GraphRuntimes
                     values_.assign(memory, std::vector<std::int32_t>(nodes_ + 1, 0), failure_));
             }
 
+            /** @brief Sets what every kernel of the steps built from now on adds. */
+            void set_increment(std::int32_t increment) noexcept
+            {
+                increment_ = increment;
+            }
+
             /** @brief Builds one step: the chain. */
             template <class Builder>
             void build(Builder& builder) const
@@ -100,22 +106,23 @@ namespace GraphRuntimes
                 std::int32_t* values = values_.data();
                 for (std::size_t k = 0; k < nodes_; ++k)
                 {
-                    const AddOne body{values + k, values + k + 1};
+                    const AddIncrement body{values + k, values + k + 1, increment_};
                     last = builder.add(1, body, &last, k == 0 ? 0 : 1);
                 }
             }
 
-            /** @brief Returns whether the last counter equals N. */
+            /** @brief Returns whether the last counter equals N increments. */
             [[nodiscard]] bool output_is_expected()
             {
                 const std::optional<std::vector<std::int32_t>> tail =
                     values_.download(nodes_, 1, failure_);
-                return tail && (*tail)[0] == expected_chain_tail(nodes_);
+                return tail && (*tail)[0] == expected_chain_tail(nodes_, increment_);
             }
 
         private:
             std::size_t nodes_;                    /**< N. */
             DeviceArray<std::int32_t> values_;     /**< The N + 1 counters. */
+            std::int32_t increment_ = K_CHAIN_INCREMENT; /**< What a kernel adds. */
     };
 
     /** @brief W2: W single-item branches into one single-item join that sums them. */

@@ -71,7 +71,8 @@ namespace GraphRuntimes
                             return SampleStatus::Failed;
                         SushiRuntime::Graph& graph = session_.graph();
                         graph.clear();
-                        record_chain(graph, values_, workload_.size);
+                        increment_ = chain_increment(variant_, iteration_);
+                        record_chain(graph, values_, workload_.size, increment_);
                         if (variant_ == RebuildVariant::Rebuild)
                             graph.name(iteration_ % 2 == 0 ? "even" : "odd");
                         ++iteration_;
@@ -91,7 +92,7 @@ namespace GraphRuntimes
                     const std::size_t nodes = workload_.size;
                     const std::optional<std::vector<std::int32_t>> tail =
                         session_.read_back(values_, {nodes, 1});
-                    return tail && (*tail)[0] == expected_chain_tail(nodes);
+                    return tail && (*tail)[0] == expected_chain_tail(nodes, increment_);
                 }
 
                 std::string ran_path() const override
@@ -115,6 +116,8 @@ namespace GraphRuntimes
                 RebuildVariant variant_;                    /**< Whether the plan may be kept. */
                 SushiRuntime::Buffer<std::int32_t> values_; /**< The N + 1 counters. */
                 std::size_t iteration_ = 0;                 /**< Iterations run so far. */
+                /** @brief What the last one's kernels add. */
+                std::int32_t increment_ = K_CHAIN_INCREMENT;
         };
     } // namespace
 

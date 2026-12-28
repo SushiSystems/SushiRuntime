@@ -65,6 +65,8 @@ int main(int argc, char** argv)
         {"graph",
          &make_step_runner<CudaGraphBackend>,
          {{RebuildVariant::Reuse, &make_rebuild_runner<CudaGraphBackend, RebuildVariant::Reuse>},
+          {RebuildVariant::Update,
+           &make_rebuild_runner<CudaGraphBackend, RebuildVariant::Update>},
           {RebuildVariant::Rebuild,
            &make_rebuild_runner<CudaGraphBackend, RebuildVariant::Rebuild>}}});
     paths.push_back({"graph_idle_ends", &make_step_runner<CudaIdleEndsBackend>, {}});

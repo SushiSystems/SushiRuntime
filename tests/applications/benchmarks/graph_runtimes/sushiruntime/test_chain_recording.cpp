@@ -45,7 +45,7 @@ TEST(Medium_ChainRecording, OneStepOfFourNodesEndsAtFour)
     const std::optional<SushiRuntime::Buffer<std::int32_t>> values =
         session.filled_buffer(std::vector<std::int32_t>(5, 0));
     ASSERT_TRUE(values.has_value()) << session.failure();
-    record_chain(session.graph(), *values, 4);
+    record_chain(session.graph(), *values, 4, 1);
 
     ASSERT_EQ(session.run(CallShape::Steps, 1), SampleStatus::Completed) << session.failure();
     const std::optional<std::vector<std::int32_t>> tail = session.read_back(*values, {4, 1});

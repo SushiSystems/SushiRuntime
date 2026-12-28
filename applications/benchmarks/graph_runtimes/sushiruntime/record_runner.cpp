@@ -105,7 +105,7 @@ namespace GraphRuntimes
                     const std::size_t nodes = workload_.size;
                     const std::optional<std::vector<std::int32_t>> tail =
                         session_.read_back(values_, {nodes, 1});
-                    return tail && (*tail)[0] == expected_chain_tail(nodes);
+                    return tail && (*tail)[0] == expected_chain_tail(nodes, K_CHAIN_INCREMENT);
                 }
 
                 std::string ran_path() const override
@@ -135,7 +135,7 @@ namespace GraphRuntimes
                         return false;
                     SushiRuntime::Graph& graph = session_.graph();
                     graph.clear();
-                    record_chain(graph, values_, workload_.size);
+                    record_chain(graph, values_, workload_.size, K_CHAIN_INCREMENT);
                     graph.name(iteration_ % 2 == 0 ? "even" : "odd");
                     ++iteration_;
                     const SushiRuntime::Result<void> compiled = graph.compile();

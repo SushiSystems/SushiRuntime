@@ -34,7 +34,7 @@
 namespace GraphRuntimes
 {
     void record_chain(SushiRuntime::Graph& graph, const SushiRuntime::Buffer<std::int32_t>& values,
-                      std::size_t nodes)
+                      std::size_t nodes, std::int32_t increment)
     {
         std::int32_t* base = values.data();
         for (std::size_t k = 0; k < nodes; ++k)
@@ -43,7 +43,7 @@ namespace GraphRuntimes
             std::int32_t* out = base + k + 1;
             graph.add(std::size_t{1}, SushiRuntime::Reads(values.region({k, 1})),
                       SushiRuntime::Writes(values.region({k + 1, 1})),
-                      [in, out](std::size_t) { out[0] = in[0] + 1; });
+                      [in, out, increment](std::size_t) { out[0] = in[0] + increment; });
         }
     }
 } // namespace GraphRuntimes

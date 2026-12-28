@@ -39,9 +39,9 @@ namespace GraphRuntimes
 {
     /**
      * @brief Records @p nodes single-item kernels, the k-th setting element k + 1 of @p values
-     *        to element k plus one, each on its own one-element region.
+     *        to element k plus @p increment, each on its own one-element region.
      * @pre @p values holds nodes + 1 elements.
      */
     void record_chain(SushiRuntime::Graph& graph, const SushiRuntime::Buffer<std::int32_t>& values,
-                      std::size_t nodes);
+                      std::size_t nodes, std::int32_t increment);
 } // namespace GraphRuntimes

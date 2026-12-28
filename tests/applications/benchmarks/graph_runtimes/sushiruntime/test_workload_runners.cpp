@@ -83,15 +83,18 @@ TEST(Medium_WorkloadRunners, TheChainMatchesItsOracleOnTheOtherLayers)
     expect_oracle(*replayed);
 }
 
-/** @brief Tests both rebuild variants against the chain's oracle. */
-TEST(Medium_WorkloadRunners, BothRebuildVariantsMatchTheirOracle)
+/** @brief Tests the reuse, update and rebuild variants against the chain's oracle. */
+TEST(Medium_WorkloadRunners, EachRebuildVariantMatchesItsOracle)
 {
     const std::unique_ptr<WorkloadRunner> reused = make_rebuild_runner(
         cpu_row(RuntimePath::Chain, Workload::Rebuild, 4), RebuildVariant::Reuse);
+    const std::unique_ptr<WorkloadRunner> updated = make_rebuild_runner(
+        cpu_row(RuntimePath::Chain, Workload::Rebuild, 4), RebuildVariant::Update);
     const std::unique_ptr<WorkloadRunner> rebuilt = make_rebuild_runner(
         cpu_row(RuntimePath::Chain, Workload::Rebuild, 4), RebuildVariant::Rebuild);
 
     expect_oracle(*reused);
+    expect_oracle(*updated);
     expect_oracle(*rebuilt);
 }
 

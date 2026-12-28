@@ -36,7 +36,21 @@
 
 namespace GraphRuntimes
 {
-    /** @brief Sets out[0] to in[0] plus one: a chain node and a fan-out branch. */
+    /** @brief Sets out[0] to in[0] plus increment: a chain node. */
+    struct AddIncrement
+    {
+        const std::int32_t* in; /**< The element read. */
+        std::int32_t* out;      /**< The element written. */
+        std::int32_t increment; /**< The value added. */
+
+        /** @brief Runs the body; the index is unused, the launch has one item. */
+        __host__ __device__ void operator()(std::size_t) const
+        {
+            out[0] = in[0] + increment;
+        }
+    };
+
+    /** @brief Sets out[0] to in[0] plus one: a fan-out branch. */
     struct AddOne
     {
         const std::int32_t* in; /**< The element read. */

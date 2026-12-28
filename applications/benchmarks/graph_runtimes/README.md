@@ -35,7 +35,7 @@ is reported and skipped; raw CUDA always builds.
 | `--steps S` | the table's steps | Steps, or rebuild iterations, per sample |
 | `--path NAME\|all` | `all` | One path: `scheduler`, `chain`, `replay`, `stream`, `graph` or `graph_idle_ends` |
 | `--shape steps\|each\|all` | `all` | One call shape |
-| `--variant none\|reuse\|rebuild\|record\|all` | `all` | One W4 variant; every other row's is `none` |
+| `--variant none\|reuse\|update\|rebuild\|record\|all` | `all` | One W4 variant; every other row's is `none` |
 | `--memory device\|shared` | `device` | Device memory, or migrating memory |
 | `--layout raced\|predicted\|every_edge\|one_lane\|lanes_K\|all` | `raced` | How a replay row lays its recording out |
 | `--launch-nodes N` | 16 | Nodes one launch of a replay records at most |
@@ -101,15 +101,19 @@ A sample runs the shape's steps in one of two call shapes. `steps` submits every
 once: `Graph::run(steps)`, or S launches and one synchronize. `each` waits after every step:
 S calls of `Graph::run(1)`, or a launch and a synchronize S times.
 
-W4 waits after every iteration and has two variants. `rebuild` builds from nothing each time:
+W4 waits after every iteration and has three variants. `rebuild` builds from nothing each time:
 SushiRuntime renames the last rule so its plan cache misses, raw CUDA, Taskflow and Kokkos
-create, instantiate and destroy a graph. `reuse` may keep what was built: SushiRuntime records
-the same graph, which its plan cache reuses, and raw CUDA builds a new graph and updates the kept
-executable with `cudaGraphExecUpdate`, instantiating anew only when the update is refused.
-Taskflow and Kokkos offer no whole-graph update, so they have no `reuse` row. `graph_idle_ends` has
-no W4 row: a chain has one root and one sink already.
+create, instantiate and destroy a graph. The other two may keep what was built. `reuse` records the
+same graph every time, and `update` the same graph whose kernels add another value than the time
+before. SushiRuntime's plan cache reuses the plan in both; its replay compares what the kernels
+captured, so it keeps the command graph under `reuse` and has to update it under `update`. Raw CUDA
+does the same in both: it builds a new graph and updates the kept executable with
+`cudaGraphExecUpdate`, instantiating anew only when the update is refused. So `update` compares two
+updates, and `reuse` a comparison of captures with an update. Taskflow and Kokkos offer no
+whole-graph update, so they have neither row. `graph_idle_ends` has no W4 row: a chain has one root
+and one sink already.
 
-SushiRuntime's replay has a third W4 variant, `record`. Each iteration renames the last rule and
+SushiRuntime's replay has a fourth W4 variant, `record`. Each iteration renames the last rule and
 compiles the plan, untimed, then runs one step twice. The first run records and finalizes the
 command graph and replays it; the second only replays. The row reports the first less the second,
 per node: what a recording of N nodes costs.
@@ -175,7 +179,7 @@ contender's append to the same file, so what differs between programs is a colum
 | `build_type`, `sycl_runtime` | The CMake configuration the row's program was built in, and the SYCL implementation it runs on as `SushiRuntime::sycl_toolchain()` names it, or `none` for a contender |
 | `device` | The GPU and its driver, as the runtime names them |
 | `path`, `ran_path` | The path asked for, and the path that ran |
-| `variant` | `reuse`, `rebuild` or `record` for W4, `none` otherwise |
+| `variant` | `reuse`, `update`, `rebuild` or `record` for W4, `none` otherwise |
 | `shape`, `memory` | The call shape and the memory kind |
 | `workload`, `size`, `steps` | The workload, its N, W, G or element count, and its steps per sample |
 | `layout`, `launch_nodes` | What a replay row asked of its recording; `none` and 0 on every other path |

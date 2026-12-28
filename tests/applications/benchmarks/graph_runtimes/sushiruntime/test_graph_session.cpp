@@ -60,7 +60,7 @@ TEST(Medium_GraphSession, AChainedRunStatesNoRecording)
     const std::optional<SushiRuntime::Buffer<std::int32_t>> values =
         session.filled_buffer(std::vector<std::int32_t>(3, 0));
     ASSERT_TRUE(values.has_value()) << session.failure();
-    record_chain(session.graph(), *values, 2);
+    record_chain(session.graph(), *values, 2, 1);
 
     ASSERT_EQ(session.run(CallShape::Steps, 2), SampleStatus::Completed) << session.failure();
 

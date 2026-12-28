@@ -35,8 +35,15 @@
 
 namespace GraphRuntimes
 {
-    /** @brief Returns the value the last buffer of a chain of @p nodes holds after any step. */
-    [[nodiscard]] std::int32_t expected_chain_tail(std::size_t nodes) noexcept;
+    /** @brief What a chain's kernel adds to the value before it, outside W4's update rows. */
+    constexpr std::int32_t K_CHAIN_INCREMENT = 1;
+
+    /**
+     * @brief Returns the value the last buffer of a chain of @p nodes holds after a step whose
+     *        kernels each add @p increment.
+     */
+    [[nodiscard]] std::int32_t expected_chain_tail(std::size_t nodes,
+                                                   std::int32_t increment) noexcept;
 
     /** @brief Returns the input element @p index of the fan-out workload. */
     [[nodiscard]] std::int32_t fan_out_input(std::size_t index) noexcept;

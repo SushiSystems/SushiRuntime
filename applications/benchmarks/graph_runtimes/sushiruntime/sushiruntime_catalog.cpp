@@ -124,16 +124,17 @@ namespace GraphRuntimes
         }
 
         /**
-         * @brief Returns the layers SushiRuntime's rows run on, each with the reuse and rebuild
-         *        variants, and the replay, which alone records, with the record variant too.
+         * @brief Returns the layers SushiRuntime's rows run on, each with the reuse, update and
+         *        rebuild variants, and the replay, which alone records, with the record variant
+         *        too.
          */
         std::vector<PathRows> runtime_paths()
         {
             std::vector<PathRows> paths;
             for (const RuntimePath path : K_RUNTIME_PATHS)
             {
-                std::vector<RebuildVariant> rebuilds{RebuildVariant::Reuse,
-                                                     RebuildVariant::Rebuild};
+                std::vector<RebuildVariant> rebuilds{
+                    RebuildVariant::Reuse, RebuildVariant::Update, RebuildVariant::Rebuild};
                 if (path == RuntimePath::Replay)
                     rebuilds.push_back(RebuildVariant::Record);
                 paths.push_back({runtime_path_name(path), std::move(rebuilds)});

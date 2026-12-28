@@ -15,6 +15,7 @@
 - 2026-12-28 — benchmarks: Changed the result file of `graph_runtimes` to format 4, with nine columns on a row's recording (breaking) (`csv_report.cpp`).
 - 2026-12-28 — benchmarks: Changed the default `--warmup` of `graph_runtimes` to 30 runs, which leaves the lane race out of the samples (`run_options.hpp`).
 - 2026-12-28 — benchmarks: Added the raw CUDA path `graph_idle_ends`, the same graph between two idle kernels (`contenders/raw_cuda/`).
+- 2026-12-28 — benchmarks: Added the W4 variant `update`, a reuse whose kernels captured another value, on SushiRuntime and raw CUDA (`rebuild_variant.hpp`).
 
 ## v0.12.0 — 2026-12-28
 

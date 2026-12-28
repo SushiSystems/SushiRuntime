@@ -31,4 +31,4 @@ layout with the launch nodes asked for.
 | --- | --- |
 | `EachSteppedWorkloadMatchesItsOracle` | The chain, fan-out, wavefront and pipeline runners leave their oracle after two samples on the chain layer. |
 | `TheChainMatchesItsOracleOnTheOtherLayers` | The chain runner leaves its oracle on the scheduler and on the replay. |
-| `BothRebuildVariantsMatchTheirOracle` | The reuse and rebuild runners leave the chain's oracle. |
+| `EachRebuildVariantMatchesItsOracle` | The reuse, update and rebuild runners leave the chain's oracle. |
