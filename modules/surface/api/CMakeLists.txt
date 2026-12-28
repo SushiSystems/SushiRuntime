@@ -20,6 +20,7 @@ sushiruntime_add_module(
         graph_partition.cpp
         host_access_guard.cpp
         host_write_watch.cpp
+        in_order_batch_run.cpp
         interop.cpp
         late_window.cpp
         layer_choice.cpp
@@ -32,7 +33,9 @@ sushiruntime_add_module(
         recorder.cpp
         region_coherence.cpp
         region_composer.cpp
+        replay_submitter.cpp
         runtime.cpp
+        scheduled_batch_run.cpp
         step_machinery.cpp
         step_run.cpp
         sycl_toolchain.cpp

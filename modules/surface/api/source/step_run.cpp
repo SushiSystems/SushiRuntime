@@ -59,10 +59,12 @@
 
 #include <SushiRuntime/engine_handles/plan_access.hpp>
 #include "batch_steps.hpp"
+#include "in_order_batch_run.hpp"
 #include "layer_choice.hpp"
 #include "layer_steps.hpp"
 #include "partition_measure.hpp"
 #include "run_report_builder.hpp"
+#include "scheduled_batch_run.hpp"
 
 namespace SushiRuntime
 {
@@ -74,6 +76,7 @@ namespace SushiRuntime
             using Internal::Execution::ExecutionMetrics;
             using Internal::Execution::K_LISTS_RUNS_IN_FLIGHT;
             using Internal::Execution::PlanInFlight;
+            using Internal::Execution::RunEnd;
             using Internal::Execution::RunsInFlight;
             using Internal::Execution::RuntimeContext;
             using Internal::Graph::CompiledGraph;
@@ -164,15 +167,29 @@ namespace SushiRuntime
                 return static_cast<const StepMachinery*>(steps)->advances(view);
             }
 
+            /** @brief Returns whether the run submitted to the engine at @p engine ended. */
+            [[maybe_unused]] bool engine_run_ended(void* engine)
+            {
+                return static_cast<ExecutionEngine*>(engine)->run_finished();
+            }
+
+            /** @brief Returns whether the BatchRun at @p run ended. */
+            [[maybe_unused]] bool batch_run_ended(void* run)
+            {
+                return static_cast<BatchRun*>(run)->has_ended();
+            }
+
             /**
              * @brief Names the plan of a run for the check of the host accesses made during it.
              * @param repeats Whether the run may take a second step of the plan.
+             * @param ended Tells whether a submitted run has ended; left out for a driven run.
              */
-            PlanInFlight plan_in_flight(const StepTarget& target, bool repeats) noexcept
+            PlanInFlight plan_in_flight(const StepTarget& target, bool repeats,
+                                        RunEnd ended = {}) noexcept
             {
                 return PlanInFlight{engine_plan(target.plan),
                                     Internal::Execution::StateAdvances{target.steps, &advances_state},
-                                    repeats};
+                                    repeats, ended};
             }
 
             /** @brief Lists a blocking run in flight while it lives, in a build that lists runs. */
@@ -226,11 +243,30 @@ namespace SushiRuntime
                     RunsInFlight& runs_;
             };
 
-            /** @brief Waits for the submitted run and drops it from the list. */
-            Result<void> complete_submitted(RuntimeContext& context)
+            /**
+             * @brief Returns the run of a batch on the layers its entries allow, not started yet.
+             */
+            std::unique_ptr<BatchRun> make_batch_run(RuntimeContext& context,
+                                                     std::vector<BatchStep>& batch)
             {
-                const SubmittedRunEnd ended(context.runs_in_flight());
-                return context.execution_engine().complete();
+                if (choose_batch_layers(batch, context))
+                    return std::make_unique<InOrderBatchRun>(context);
+                return std::make_unique<ScheduledBatchRun>(context.execution_engine());
+            }
+
+            /**
+             * @brief Writes the steps each layer of a batch ran, and the layer of the batch, which
+             *        is a replay only when every step was replayed.
+             */
+            void report_batch_layers(const std::vector<BatchStep>& batch, RunReport& report)
+            {
+                report.layer = batch.front().layer;
+                for (const BatchStep& entry : batch)
+                {
+                    add_layer_steps(report.layer_steps, entry.layer, entry.started);
+                    if (entry.started != 0 && entry.layer != ExecutionLayer::Replay)
+                        report.layer = entry.layer;
+                }
             }
         } // namespace
 
@@ -283,6 +319,7 @@ namespace SushiRuntime
             fill_run_report(report, context, before, after, total_tasks);
             report.cancelled = engine.cancel_signal().is_cancelled();
             report.layer = layer;
+            add_layer_steps(report.layer_steps, layer, executed);
             report.replay = stepped->replay;
 
             // Only explicit transfers are counted; implicit USM migration is not.
@@ -337,7 +374,8 @@ namespace SushiRuntime
             Result<void> submitted = engine.submit_observed(plan);
             if constexpr (K_LISTS_RUNS_IN_FLIGHT)
                 if (submitted)
-                    context.runs_in_flight().add_submitted(plan_in_flight(target, false));
+                    context.runs_in_flight().add_submitted(
+                        plan_in_flight(target, false, RunEnd{&engine, &engine_run_ended}));
             return submitted;
         }
 
@@ -365,6 +403,7 @@ namespace SushiRuntime
                                transfers.device_to_host() - state.device_to_host_before);
 
             report.layer = state.layer;
+            add_layer_steps(report.layer_steps, state.layer, 1);
             engine.write_run_values();
             const double step_seconds = static_cast<double>(engine.clock().now_ns() - state.submitted_ns) * 1e-9;
             measure_partitioned_run(context.partitioning().profiles(), target.partition, *engine_plan(target.plan), 1,
@@ -396,6 +435,7 @@ namespace SushiRuntime
                 entry.failure.reset();
                 entry.started = 0;
                 entry.first_ns = 0;
+                entry.previous = i == 0 ? nullptr : &batch[i - 1];
                 entry.follows_itself = false;
                 for (std::size_t j = 0; j < i; ++j)
                     if (batch[j].target.owner == entry.target.owner)
@@ -407,20 +447,16 @@ namespace SushiRuntime
                     "RunBatch::run_async(): the active execution engine cannot start a run "
                     "without blocking; run each graph with run()."));
 
-            std::vector<Internal::Execution::SequenceEntry> sequence;
-            sequence.reserve(batch.size());
-            for (BatchStep& entry : batch)
+            for (const BatchStep& entry : batch)
             {
-                CompiledGraph& plan = *engine_plan(entry.target.plan);
                 const StepMachinery& steps = *entry.target.steps;
                 // A step that failed returned before it read its records.
                 discard_faults(steps);
                 steps.resync();
                 // A batch is not timed, so no observer is handed a part of it.
-                plan.profiling = false;
-                sequence.push_back(Internal::Execution::SequenceEntry{
-                    plan, entry.steps, Internal::Execution::StepPrelude{&entry, &prepare_batch_step}});
+                engine_plan(entry.target.plan)->profiling = false;
             }
+            state.run = make_batch_run(context, batch);
             engine.reset_cancellation();
             state.before = counters_of(engine.metrics());
             const Internal::Observability::TransferCounters& transfers = context.transfers();
@@ -428,14 +464,15 @@ namespace SushiRuntime
             state.host_to_device_before = transfers.host_to_device();
             if constexpr (K_LISTS_RUNS_IN_FLIGHT)
                 context.runs_in_flight().reserve(batch.size());
-            Result<void> submitted = engine.submit_sequence(sequence);
-            if (!submitted)
+            Result<void> started = state.run->start(batch);
+            if (!started)
                 clear_batch_counts(batch);
             else if constexpr (K_LISTS_RUNS_IN_FLIGHT)
                 for (const BatchStep& entry : batch)
                     context.runs_in_flight().add_submitted(
-                        plan_in_flight(entry.target, entry.steps > 1 || entry.follows_itself));
-            return submitted;
+                        plan_in_flight(entry.target, entry.steps > 1 || entry.follows_itself,
+                                       RunEnd{state.run.get(), &batch_run_ended}));
+            return started;
         }
 
         Result<void> finish_batch(std::vector<BatchStep>& batch, const BatchRunState& state,
@@ -444,7 +481,11 @@ namespace SushiRuntime
             RuntimeContext& context = Internal::ContextAccess::context(*batch.front().target.context);
             SR_ZONE(context.profile_collector(), "run.finish_batch");
             ExecutionEngine& engine = context.execution_engine();
-            const Result<void> completed = complete_submitted(context);
+            const Result<void> completed = [&context, &state]()
+            {
+                const SubmittedRunEnd ended(context.runs_in_flight());
+                return state.run->finish();
+            }();
             const std::uint64_t ended_ns = engine.clock().now_ns();
             clear_batch_counts(batch);
             if (!completed)
@@ -480,7 +521,7 @@ namespace SushiRuntime
             const ExecutionMetrics after = engine.metrics();
             fill_run_report(report, context, before, after, total_tasks);
             report.cancelled = engine.cancel_signal().is_cancelled();
-            report.layer = ExecutionLayer::Scheduler;
+            report_batch_layers(batch, report);
             const Internal::Observability::TransferCounters& transfers = context.transfers();
             write_run_counters(context.profile_collector(), before, after, total_tasks,
                                transfers.host_to_device() - state.host_to_device_before,
@@ -515,7 +556,9 @@ namespace SushiRuntime
 
         Result<void> complete_step(const ContextHandle& context)
         {
-            return complete_submitted(Internal::ContextAccess::context(context));
+            RuntimeContext& runtime = Internal::ContextAccess::context(context);
+            const SubmittedRunEnd ended(runtime.runs_in_flight());
+            return runtime.execution_engine().complete();
         }
 
         bool step_finished(const ContextHandle& context)

@@ -13,6 +13,7 @@ sushiruntime_add_module_tests(
         test_error_translation.cpp
         test_event_wait.cpp
         test_host_join.cpp
+        test_queue_marker.cpp
         test_sycl_compat.cpp
         test_toolchain_version.cpp
     BENCHMARK_SOURCES

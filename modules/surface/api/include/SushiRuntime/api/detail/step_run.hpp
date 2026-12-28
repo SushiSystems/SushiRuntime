@@ -33,9 +33,11 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <vector>
 
+#include <SushiRuntime/api/detail/batch_run.hpp>
 #include <SushiRuntime/api/detail/before_step_hooks.hpp>
 #include <SushiRuntime/api/detail/plan.hpp>
 #include <SushiRuntime/api/detail/step_machinery.hpp>
@@ -123,8 +125,11 @@ namespace SushiRuntime
         {
             StepTarget target{};                /**< The graph's plan, hooks and checks. */
             std::size_t steps = 1;              /**< Steps the graph runs; at least 1. */
-            std::vector<LateCountValue> counts; /**< Host counts written before each of its steps. */
+            /** @brief Host counts its steps, and no others, resolve. */
+            std::vector<LateCountValue> counts;
+            const BatchStep* previous = nullptr; /**< The entry before it; null for the first. */
             bool follows_itself = false;        /**< Whether an earlier entry runs the same graph. */
+            ExecutionLayer layer = ExecutionLayer::Scheduler; /**< The layer its steps run on. */
             std::optional<Error> failure;       /**< What a step's hooks threw; set while the batch runs. */
             std::atomic<std::uint32_t>* in_flight = nullptr; /**< The graph's count of runs cancel() reads. */
             std::size_t started = 0;            /**< Steps of the entry that started. */
@@ -137,6 +142,7 @@ namespace SushiRuntime
          */
         struct BatchRunState
         {
+            std::unique_ptr<BatchRun> run;         /**< The pending run; null before a start. */
             RunCounters before{};                  /**< Scheduler counters at submit. */
             std::size_t device_to_host_before = 0; /**< Transfer counter at submit. */
             std::size_t host_to_device_before = 0; /**< Transfer counter at submit. */
@@ -179,18 +185,19 @@ namespace SushiRuntime
                                                                 RunReport& report);
 
         /**
-         * @brief Starts every step of a batch, in list order, as one pending run of the engine.
+         * @brief Starts every step of a batch, in list order, as one pending run: on one in-order
+         *        queue where every plan allows it, else on the engine.
          * @pre batch is not empty, every graph's plan is built, and batch stays where it is until
          *      finish_batch() returns.
-         * @return Nothing, or why the batch did not start: InvalidArgument for graphs of two
-         *         runtimes or an entry value for a device count, Unsupported for an engine that
-         *         cannot start a run without blocking, or what the engine refused.
+         * @return Nothing, or InvalidArgument for graphs of two runtimes or a value for a device
+         *         count, Unsupported for an engine that only blocks, or what the engine refused.
          */
         [[nodiscard]] SUSHIRUNTIME_API Result<void> submit_batch(std::vector<BatchStep>& batch,
                                                                  BatchRunState& state);
 
         /**
          * @brief Waits for a started batch, advances each graph's States and fills the report.
+         * @param state What submit_batch() wrote.
          * @param report The report to fill; the caller has reset it.
          * @return Nothing, or the first failure of the batch; no State advances then.
          */

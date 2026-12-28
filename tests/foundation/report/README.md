@@ -17,8 +17,8 @@ every tick stops allocating after the first run.
 
 ### `ResetZeroesTheOutcomeAndTheCounts`
 
-`reset()` returns success, cancellation, the task count, the layer, the replay statistics and the
-distributed count to their constructed values.
+`reset()` returns success, cancellation, the task count, the layer, the steps of each layer, the
+replay statistics and the distributed count to their constructed values.
 
 ## test_replay_statistics.cpp
 
@@ -36,6 +36,10 @@ suite is `Small_PartitionReport`.
 ## compile_dispatch_width.cpp
 
 Includes `dispatch_width.hpp` alone, so the build fails if the header misses an include. It holds no test.
+
+## compile_layer_steps.cpp
+
+Includes `layer_steps.hpp` alone, so the build fails if the header misses an include. It holds no test.
 
 ## compile_transfer_observer.cpp
 

@@ -34,15 +34,12 @@
 
 #include <gtest/gtest.h>
 
-#include <SushiRuntime/core/cancel_signal.hpp>
-#include <SushiRuntime/core/result.hpp>
 #include <SushiRuntime/graph/compiled_graph.hpp>
 #include <SushiRuntime/graph/task_graph.hpp>
 #include <SushiRuntime/region/buffer_region.hpp>
 #include <SushiRuntime/task/node.hpp>
 #include <SushiRuntime/task/task_work.hpp>
 
-#include <SushiRuntime/execution/execution_engine.hpp>
 #include <SushiRuntime/execution/runs_in_flight.hpp>
 
 #include "support/handle_table.hpp"
@@ -53,38 +50,11 @@ using namespace SushiRuntime::Internal::Graph;
 
 namespace
 {
-    /** @brief An engine that runs nothing and says of its submitted run what the test sets. */
-    class StatedEngine final : public ExecutionEngine
+    /** @brief Returns the bool at @p owner, which a test sets when the submitted run has ended. */
+    bool stated_end(void* owner)
     {
-        public:
-            /** @brief Runs nothing. */
-            Result<void> execute(CompiledGraph&) override { return {}; }
-
-            /** @brief Submits nothing. */
-            Result<void> submit(CompiledGraph&) override { return {}; }
-
-            /** @brief Waits for nothing. */
-            Result<void> complete() override { return {}; }
-
-            /** @brief Returns what the test set. */
-            bool run_finished() override { return finished; }
-
-            /** @brief Stops nothing. */
-            void shutdown() override
-            {
-
-            }
-
-            /** @brief Returns a signal nobody raises. */
-            const Detail::CancelSignal& cancel_signal() const noexcept override { return signal_; }
-
-            /** @brief Whether the submitted run has ended. */
-            bool finished = false;
-
-        private:
-            /** @brief The signal. */
-            Detail::CancelSignal signal_;
-    };
+        return *static_cast<bool*>(owner);
+    }
 
     /** @brief Says that every State is stepped by the plan. */
     bool steps_every_state(const void*, const void*)
@@ -110,9 +80,10 @@ class Small_RunsInFlight : public ::testing::Test
             plan_.graph_id = 7;
         }
 
-        /** @brief Lists the plan as the submitted run. */
-        void submit(const PlanInFlight& run)
+        /** @brief Lists @p run as the submitted run, which ends when ended_ is set. */
+        void submit(PlanInFlight run)
         {
+            run.ended = RunEnd{&ended_, &stated_end};
             runs_.reserve(1);
             runs_.add_submitted(run);
         }
@@ -122,14 +93,13 @@ class Small_RunsInFlight : public ::testing::Test
                                                const void* state_view = nullptr)
         {
             return runs_.first_conflict(
-                HostTouch{TestSupport::region_at(&cell).base, state_view, "caller.cpp", line},
-                engine_);
+                HostTouch{TestSupport::region_at(&cell).base, state_view, "caller.cpp", line});
         }
 
         int written_ = 0;    /**< The cell the node writes. */
         int read_ = 0;       /**< The cell the node reads. */
         CompiledGraph plan_; /**< The plan. */
-        StatedEngine engine_; /**< The engine of the submitted run. */
+        bool ended_ = false; /**< Whether the submitted run has ended. */
         RunsInFlight runs_;  /**< The list under test. */
 };
 
@@ -168,11 +138,11 @@ TEST_F(Small_RunsInFlight, ACallSiteIsReturnedOncePerRun)
     EXPECT_TRUE(conflict(written_, 1).has_value());
 }
 
-/** @brief Tests that a submitted run the engine finished meets nothing. */
+/** @brief Tests that a submitted run that has ended meets nothing. */
 TEST_F(Small_RunsInFlight, AFinishedRunMeetsNothing)
 {
     submit(PlanInFlight{&plan_});
-    engine_.finished = true;
+    ended_ = true;
 
     EXPECT_FALSE(conflict(written_, 1).has_value());
 }

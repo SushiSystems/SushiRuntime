@@ -43,9 +43,12 @@ type of the engine is compiled into the library, from `source/`.
 | `plan_cache.cpp` | `PlanCache`: the build and the compiled plan of one recorder |
 | `region_composer.cpp` | `RegionComposer`: the sub-graph of each region and the stitched plan |
 | `step_run.cpp` | A run's bookkeeping: the report, its counters, the hand-over of its observation, an asynchronous step and a batch |
-| `layer_choice.cpp` | `choose_run_layer()`: the graph's run placement policy, then the scheduler, chain and replay rules |
-| `layer_steps.cpp` | `run_layer_steps()`: the step loop of each layer, the scheduler's, the in-order one and the replay's launches |
+| `layer_choice.cpp` | `choose_run_layer()`: the graph's run placement policy, then the scheduler, chain and replay rules; `choose_batch_layers()`: the same for a batch |
+| `layer_steps.cpp` | `run_layer_steps()`: the scheduler's step loop and the one every in-order layer shares |
+| `replay_submitter.cpp` | `ReplaySubmitter`: how many steps one launch of a recording runs |
 | `batch_steps.cpp` | `prepare_batch_step()`, which readies each step of a batch entry, and `clear_batch_counts()` |
+| `scheduled_batch_run.cpp` | `ScheduledBatchRun`: a batch as one sequence of the engine |
+| `in_order_batch_run.cpp` | `InOrderBatchRun`: a batch submitted from the calling thread to one in-order queue |
 | `host_access_guard.cpp` | `report_access_during_run()`, which a debug build calls on every host access of a `Buffer` or a `State` |
 | `graph_id.cpp` | The process-wide counter `GraphId` draws from |
 | `dispatch_device.cpp` | `dispatch_device()`, which a raw command group calls to plan its launch for its device |
@@ -66,7 +69,7 @@ handle to the context through `Internal::ContextAccess` of the `context_access` 
 A run entry is a template too, over the graph and over the stop test. It hands the library a
 `Detail::StepTarget` and a `Detail::StepPredicate`; `step_run.cpp` keeps the run's books and the
 loops run in `layer_steps.cpp`, which [source/step_layers.md](source/step_layers.md) describes with
-the layer choice and a batch's step prelude.
+the layer choice and the two ways a batch runs.
 
 ## fluent.hpp
 

@@ -23,7 +23,7 @@
 
 /**
  * @file batch_steps.cpp
- * @brief Implements the step prelude of a batch entry and the reset of a batch's counts.
+ * @brief Implements the step prelude of a batch entry and the reset of an entry's counts.
  * @see modules/surface/api/source/step_layers.md
  * @author Mustafa Garip
  */
@@ -41,9 +41,19 @@ namespace SushiRuntime
 {
     namespace Detail
     {
+        namespace
+        {
+            /** @brief Returns every count of an entry to its own source. */
+            void clear_counts(const BatchStep& entry) noexcept
+            {
+                for (const LateCountValue& count : entry.counts)
+                    clear_entry_count(count.count);
+            }
+        } // namespace
+
         void prepare_batch_step(void* owner, std::size_t step)
         {
-            // The hooks and providers run between two steps, on the thread that ended the last.
+            // Hooks and providers are work of the run, whose host accesses it orders itself.
             const Internal::Graph::RunWorkScope running;
             BatchStep& entry = *static_cast<BatchStep*>(owner);
             const StepTarget& target = entry.target;
@@ -58,6 +68,8 @@ namespace SushiRuntime
                 const StepTarget& named = entry.target;
                 if (step != 0 || entry.follows_itself)
                     named.steps->after_step();
+                if (step == 0 && entry.previous != nullptr)
+                    clear_counts(*entry.previous);
                 for (const LateCountValue& count : entry.counts)
                     write_entry_count(count.count, count.value);
                 named.hooks->run(step);
@@ -73,8 +85,7 @@ namespace SushiRuntime
         void clear_batch_counts(const std::vector<BatchStep>& batch) noexcept
         {
             for (const BatchStep& entry : batch)
-                for (const LateCountValue& count : entry.counts)
-                    clear_entry_count(count.count);
+                clear_counts(entry);
         }
     } // namespace Detail
 } // namespace SushiRuntime

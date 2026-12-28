@@ -41,10 +41,10 @@ namespace SushiRuntime
     {
         /**
          * @brief Readies one step of a batch entry: rearms its plan, advances the States the
-         *        step before wrote, writes the entry's counts and runs the graph's hooks.
-         *
-         * What a hook throws is kept on the entry and cancels the run, whose nodes are skipped.
+         *        step before wrote, writes the entry's counts and runs the graph's hooks. What a
+         *        hook or a provider throws is kept on the entry and cancels the run.
          * @param owner The BatchStep of the entry.
+         * @pre The counts of the entry before were resolved by every step of it that started.
          * @see modules/surface/api/include/SushiRuntime/api/graph/plumbing/README.md
          */
         void prepare_batch_step(void* owner, std::size_t step);

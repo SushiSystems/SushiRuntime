@@ -491,7 +491,7 @@ test makes a device or a context.
 
 ## test_runs_in_flight.cpp
 
-The file tests `RunsInFlight` on one compiled plan and an engine whose `run_finished()` the test sets. No test
+The file tests `RunsInFlight` on one compiled plan and a `RunEnd` whose answer the test sets. No test
 makes a device or a context.
 
 | Test | What it proves |
@@ -499,7 +499,7 @@ makes a device or a context.
 | `Small_RunsInFlight.AnAccessToAWrittenBufferMeetsTheNodeThatWritesIt` | The answer holds the plan's label and id and the writing node's name. |
 | `Small_RunsInFlight.AnAccessToAReadBufferMeetsNothing` | A region a node only reads is no conflict. |
 | `Small_RunsInFlight.ACallSiteIsReturnedOncePerRun` | A file and line is returned once per run, a second line is returned too, and the next run starts afresh. |
-| `Small_RunsInFlight.AFinishedRunMeetsNothing` | A submitted run the engine finished writes nothing more, waited for or not. |
+| `Small_RunsInFlight.AFinishedRunMeetsNothing` | A submitted run whose `RunEnd` answers true writes nothing more, waited for or not. |
 | `Small_RunsInFlight.ASteppedStateIsMetOnlyByARepeatingRun` | The current field of a State the plan steps is met only when the run may take a second step. |
 | `Medium_RunsInFlight.ADrivenRunIsMetOnlyFromAnotherThread` | The thread that drives a blocking run is never refused its own buffers. |
 

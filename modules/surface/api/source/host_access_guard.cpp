@@ -78,8 +78,7 @@ namespace SushiRuntime
             {
                 const std::optional<Internal::Execution::WriterInFlight> writer =
                     runtime.runs_in_flight().first_conflict(
-                        HostTouch{access.buffer, access.state_view, site.file, site.line},
-                        runtime.execution_engine());
+                        HostTouch{access.buffer, access.state_view, site.file, site.line});
                 if (!writer)
                     return;
                 SR_LOG_ERROR(K_API_LOG_CATEGORY,

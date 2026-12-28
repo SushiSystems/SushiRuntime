@@ -58,7 +58,7 @@ namespace SushiRuntime
 
             /** @brief Takes over other's batch, leaving it owning none. */
             BatchRunHandle(BatchRunHandle&& other) noexcept
-                : batch_(std::move(other.batch_)), state_(other.state_),
+                : batch_(std::move(other.batch_)), state_(std::move(other.state_)),
                   pending_(other.pending_), waitable_(other.waitable_)
             {
                 other.pending_ = false;
@@ -72,7 +72,7 @@ namespace SushiRuntime
                 {
                     settle();
                     batch_ = std::move(other.batch_);
-                    state_ = other.state_;
+                    state_ = std::move(other.state_);
                     pending_ = other.pending_;
                     waitable_ = other.waitable_;
                     other.pending_ = false;
@@ -96,7 +96,7 @@ namespace SushiRuntime
              */
             [[nodiscard]] bool ready() const
             {
-                return !pending_ || Detail::step_finished(*batch_.front().target.context);
+                return !pending_ || state_.run->has_ended();
             }
 
             /**
@@ -193,10 +193,10 @@ namespace SushiRuntime
                     Detail::log_dropped_outcome(outcome.error(), "the destruction of a BatchRunHandle");
             }
 
-            /** @brief The entries the engine walks; their addresses stay put while the batch is pending. */
+            /** @brief The entries of the batch; their addresses stay put while it is pending. */
             std::vector<Detail::BatchStep> batch_;
 
-            /** @brief What submit_batch() recorded when it started the batch. */
+            /** @brief The pending run and what submit_batch() recorded when it started it. */
             Detail::BatchRunState state_{};
 
             /** @brief Whether the batch was started and has not been waited for. */

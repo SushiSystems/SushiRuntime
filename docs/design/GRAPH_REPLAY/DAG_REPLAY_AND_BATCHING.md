@@ -65,13 +65,12 @@ words. That caused two penalties, which phase 11 removes:
 2. Multi-step `run(steps)` drained the entire GPU on the host between every step, eliminating
    back-to-back device pipelining.
 
-### 4. `RunBatch` bypasses Layer 1 and Layer 2
+### 4. `RunBatch` bypassed Layer 1 and Layer 2
 
-`RunBatch::run_async()` (`submit_batch()` and `finish_batch()` in
-`modules/surface/api/source/step_run.cpp`) calls `engine.submit_sequence(sequence)` and stamps
-`report.layer = ExecutionLayer::Scheduler` (`finish_batch()`). A multi-graph tick (`Head`, `Lean` repeated `S - 1` times, `Last`, `Tail`)
-therefore faces a bad choice: issue four separate blocking `Graph::run()` waits on Layer 1, or
-pack them into `RunBatch` and lose Layer 1 and Layer 2 altogether.
+`RunBatch::run_async()` handed every batch to `engine.submit_sequence(sequence)` and reported
+`ExecutionLayer::Scheduler`. A multi-graph tick (`Head`, `Lean` repeated `S - 1` times, `Last`,
+`Tail`) therefore faced a bad choice, which phase 13 removes: four separate blocking `Graph::run()`
+waits on Layer 1, or one `RunBatch` without Layer 1 and Layer 2.
 
 ## Architecture
 
@@ -155,23 +154,32 @@ pure device kernel behind an opaque `ExecutionMode::Host` wrapper.
 
 ### Chained and replayed `RunBatch` (phase 13)
 
-Extend `RunBatch` (`modules/surface/api/source/step_run.cpp`) so multi-graph sequences execute on
-the highest layer all constituent plans support instead of hardcoding `ExecutionLayer::Scheduler`:
+A batch runs on the highest layer its plans support (`choose_batch_layers()` in
+`modules/surface/api/source/layer_choice.cpp`):
 
-- **Classification:** Before submission, inspect every `BatchStep` plan. If all plans are
-  chainable on one device, profiling is off, and no step requires host-between-steps reads, run the
-  batch through a single device-timeline sequence driver:
-  - Each `BatchStep` whose graph opted into `allow_replay(true)` and recorded cleanly submits via
-    `queue.ext_oneapi_graph(exec)` (`ExecutionLayer::Replay`), repeated `entry.steps` times.
-  - Each remaining chainable `BatchStep` submits via `ChainRun` (`ExecutionLayer::Chain`) onto the
-    same device queue.
-  - All steps in the batch share **one** device timeline and **one** completion event or external
-    semaphore signal (`BB_1_VULKAN_INTEROP.md` phase 2b), with **zero** host waits between graphs
-    or substeps.
-- **Fallback:** If any plan in the batch is non-chainable (multi-device, native host node, or
-  host-read hazard), keep the existing `SchedulerExecutionEngine::submit_sequence` path unchanged.
-- **Report accuracy:** `RunReport::layer` reports `Replay` when every step replayed, `Chain` when
-  all steps ran on Chain/Replay, and `Scheduler` on fallback.
+- **In order.** When every plan runs as a chain on one device, no graph has a
+  `before_each_step()` hook and no partition times a step, `InOrderBatchRun` submits the whole batch
+  to the device's untimed in-order queue from the thread that calls `run_async()`. An entry whose
+  graph allows a replay and records cleanly submits its recording, several steps a launch when they
+  fit; the others submit their chain. The host waits nowhere between two graphs or two steps.
+- **Scheduled.** Any other batch keeps `SchedulerExecutionEngine::submit_sequence()`. A hook may
+  write what the next step's kernels read, so the host has to wait before it calls one; the pool's
+  threads can do that while the caller goes on, the calling thread cannot.
+- **An entry with counts of its own is chained,** also when its graph allows a replay. The
+  resolver of a `LateCount::fixed()` is recorded with the value it held, and one recording serves
+  every entry of the graph.
+- **One completion.** After the last step the run submits a queue marker, whose event answers
+  `BatchRunHandle::ready()`; no step carries an event for it. On AdaptiveCpp an event may advance
+  only while a thread waits, so batches stay on the scheduler there. The external semaphore of
+  `BB_1_VULKAN_INTEROP.md` phase 2b has no code in this repository, and a batch signals none.
+- **Report.** `RunReport::layer` is `Replay` when every step was replayed, `Chain` when some were
+  chained and `Scheduler` otherwise. `RunReport::layer_steps` counts the steps of each layer
+  (decision 2 below).
+
+Two things change for a caller whose batch now runs in order. `run_async()` returns once every step
+is submitted, where it returned after the first; a `cancel()` after that stops nothing. An
+asynchronous device error is found at `wait()`, by when the later steps have run. An error at
+submission still starts no later step.
 
 ## SOLID seams and boundaries
 
@@ -181,8 +189,11 @@ the highest layer all constituent plans support instead of hardcoding `Execution
 - **The words of a recording** belong to `WindowWords`, which each recording owns through its
   `ReplayExecutable`; step providers keep writing plain values into `LateBindings` and know of no
   words.
-- **`RunBatch` layer dispatch** reuses `ChainRun` and `ChainReplay` step submitters through one
-  internal sequence interface rather than duplicating submission loops inside `step_run.cpp`.
+- **`RunBatch` layer dispatch** goes through two interfaces of `modules/surface/api`.
+  `StepSubmitter` submits the steps of one plan, with a kind for `ChainRun`, `HostStepRun` and
+  `ChainReplay`, and a blocking run and a batch share it. `BatchRun` is the pending run of a batch,
+  with a kind for each path above, so `step_run.cpp`, the handle and the check of host accesses name
+  no layer.
 - **Cross-repo contract:** Phase 12 requires a matching update in `SushiBLAS`
   (`LAYERED_EXECUTION` phase 28: `GraphTaskSink::add_pair` / `TaskRecorder::record_pair`) so
   fixed-count `IndexOps::for_each` targets `Recorder`'s `SubmitForm::Fixed` command-group path

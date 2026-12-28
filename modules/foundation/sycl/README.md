@@ -45,6 +45,9 @@ calls the event's own wait.
 `host_join.hpp` defines `Internal::SYCL::submit_host_join()`. Every submission of the library that must
 wait for an event of another context waits for the event of a join instead.
 
+`queue_marker.hpp` defines `Internal::SYCL::submit_queue_marker()`. A caller that has submitted many
+steps to an in-order queue asks the marker's event whether all of them ended, with no wait.
+
 The module has no sources. Its tests in `tests/foundation/sycl/` run the helpers on the toolchain the
 build selected.
 
@@ -132,7 +135,8 @@ The loop never asks an event for its backend. On intel-llvm `event::get_backend(
 violation for a host task that is still pending, since a host task belongs to no context.
 
 An AdaptiveCpp event may advance only while a thread waits for it, so on that toolchain both
-functions are the event's own call.
+functions are the event's own call. `K_ADVANCES_UNWAITED` states it for code that would poll an
+event: false on AdaptiveCpp, true elsewhere.
 
 ## host_join.hpp
 
@@ -151,6 +155,18 @@ before the one it depended on stays in that one's list, and the later cleanup of
 memory. The process ends with `0xC0000005`; when the caller catches the violation, the scheduler's
 write lock stays taken and the next submission that needs it never returns. A host task the caller
 submits enters neither list.
+
+## queue_marker.hpp
+
+### submit_queue_marker
+
+submit_queue_marker() submits a command that does no work to an in-order queue and returns its event.
+Where SYCL_EXT_ONEAPI_ENQUEUE_BARRIER is defined, on DPC++ and SushiSYCL, the command is
+`ext_oneapi_submit_barrier()`. Elsewhere it is submit_host_join() of no event, which the queue itself
+puts after the work before it.
+
+A step submitted without an event leaves nothing to ask for its end, and a queue has no query for it
+in SYCL 2020. The marker costs one command for any number of steps.
 
 ## error_translation.hpp
 

@@ -39,6 +39,13 @@ namespace SushiRuntime
 {
     namespace Internal::SYCL
     {
+        /** @brief Tells whether submitted work advances with no thread waiting for its event. */
+#if defined(SYCL_IMPLEMENTATION_ACPP)
+        inline constexpr bool K_ADVANCES_UNWAITED = false;
+#else
+        inline constexpr bool K_ADVANCES_UNWAITED = true;
+#endif
+
         /** @brief Returns whether the work behind @p event has neither ended nor failed. */
         [[nodiscard]] inline bool is_pending(const sycl::event& event)
         {
@@ -47,13 +54,12 @@ namespace SushiRuntime
                    status == sycl::info::event_command_status::running;
         }
 
-        /** @brief Returns once @p event is not pending; at once on AdaptiveCpp. */
+        /** @brief Returns once @p event is not pending; at once where only a wait advances it. */
         inline void poll_until_ended([[maybe_unused]] const sycl::event& event)
         {
-#if !defined(SYCL_IMPLEMENTATION_ACPP)
-            while (is_pending(event))
-                std::this_thread::yield();
-#endif
+            if constexpr (K_ADVANCES_UNWAITED)
+                while (is_pending(event))
+                    std::this_thread::yield();
         }
 
         /**

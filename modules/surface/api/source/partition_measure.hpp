@@ -42,6 +42,9 @@ namespace SushiRuntime
     {
         class GraphPartition;
 
+        /** @brief Returns whether a graph's runs are timed for its partition; false for null. */
+        [[nodiscard]] bool is_measured(const GraphPartition* partition) noexcept;
+
         /**
          * @brief Adds a finished run of plan to the ledger of the graph's own partition session.
          * The session takes the run only when its problem is the plan in force, else counts it dropped;

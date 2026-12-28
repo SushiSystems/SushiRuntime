@@ -23,7 +23,7 @@
 
 /**
  * @file run_report_builder.hpp
- * @brief Defines fill_run_report, which assembles a RunReport from a run's counts.
+ * @brief Defines fill_run_report() and add_layer_steps(), which fill a RunReport from counts.
  * @author Mustafa Garip
  * @see modules/surface/api/include/SushiRuntime/api/detail/README.md
  */
@@ -42,6 +42,27 @@ namespace SushiRuntime
 {
     namespace Detail
     {
+        /** @brief Adds @p steps steps that @p layer ran to @p counted. */
+        inline void add_layer_steps(LayerSteps& counted, ExecutionLayer layer,
+                                    std::size_t steps) noexcept
+        {
+            switch (layer)
+            {
+                case ExecutionLayer::Scheduler:
+                    counted.scheduler += steps;
+                    break;
+                case ExecutionLayer::Chain:
+                    counted.chain += steps;
+                    break;
+                case ExecutionLayer::Replay:
+                    counted.replay += steps;
+                    break;
+                case ExecutionLayer::Host:
+                    counted.host += steps;
+                    break;
+            }
+        }
+
         /**
          * @brief Assembles a RunReport from a finished run's task and steal counts.
          * @param report The report to overwrite; reset before it is filled.

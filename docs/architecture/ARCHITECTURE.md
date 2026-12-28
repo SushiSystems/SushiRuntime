@@ -153,9 +153,9 @@ complete topological order, or holds native host work, a node the offload coordi
 node the partitioner cut across devices, a device value read at dispatch, a node with no USM
 region, a region the runtime did not allocate, or regions of two devices. Two host nodes that no
 dependency orders keep the plan on the scheduler too, unless the caller opted in and their regions
-share no byte. `run_async()` uses the
-scheduler. A `DynamicGraph` does too, unless `allow_chain(true)` lets each composition classify its
-plan. Every graph of a runtime created with `RuntimeConfig::force_scheduler` uses the scheduler, and
+share no byte. A graph's `run_async()` uses the scheduler; a `RunBatch` whose plans are all chains
+of one device is submitted to that queue whole, from the thread that starts it. A `DynamicGraph`
+uses the scheduler too, unless `allow_chain(true)` lets each composition classify its plan. Every graph of a runtime created with `RuntimeConfig::force_scheduler` uses the scheduler, and
 `RuntimeConfig::force_chain` keeps a replay on the chain. `RuntimeConfig::replay_lanes` sets how a
 replay records a plan wider than one node. `Costed`, the default, records the lanes a cost model
 picks from the device's measured costs, every dependency as an edge, and one lane, times each on

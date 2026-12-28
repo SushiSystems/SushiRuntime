@@ -45,6 +45,7 @@
 #include <SushiRuntime/api/vocabulary/dependencies.hpp>
 #include <SushiRuntime/api/vocabulary/late_count.hpp>
 #include <SushiRuntime/core/error.hpp>
+#include <SushiRuntime/report/run_report.hpp>
 #include <SushiRuntime/sycl/sycl_compat.hpp>
 
 #include "support/host_runtime.hpp"
@@ -61,6 +62,32 @@ class Small_RunBatch : public TestSupport::HostRuntimeTest
         {
             Graph graph = runtime().graph();
             graph.add_host([&order, label]() { order.push_back(label); });
+            return graph;
+        }
+
+        /** @brief Returns a buffer of @p count zero words. */
+        Buffer<std::uint32_t> zeroed_words(std::size_t count)
+        {
+            Buffer<std::uint32_t> words = runtime().buffer<std::uint32_t>(count).value();
+            for (std::size_t i = 0; i < count; ++i)
+                words[i] = 0;
+            return words;
+        }
+
+        /**
+         * @brief Returns a graph of one resolver that adds one to the word of @p seen its @p count
+         *        names.
+         */
+        Graph counting(Buffer<std::uint32_t>& seen, const LateCount& count)
+        {
+            std::uint32_t* words = seen.data();
+            Graph graph = runtime().graph();
+            graph.recorder().resolve(std::array<LateCount, 1>{count}, seen.device_index().value(),
+                                     Access(Reads(), Writes(seen)),
+                                     [words](const std::array<std::size_t, 1>& live)
+                                     {
+                                         words[live[0]] += 1;
+                                     });
             return graph;
         }
 };
@@ -98,21 +125,26 @@ TEST_F(Small_RunBatch, ASecondBatchWhileOneIsPendingIsRefused)
     EXPECT_EQ(order, (std::vector<int>{1}));
 }
 
+/** @brief Tests that the report counts every step of a batch of host nodes as the scheduler's. */
+TEST_F(Small_RunBatch, TheReportCountsTheStepsOfTheScheduler)
+{
+    std::vector<int> order;
+    Graph first = labelled(order, 1);
+    Graph second = labelled(order, 2);
+
+    auto handle = RunBatch().add(first, 2).add(second, 3).run_async().value();
+    const RunReport report = handle.wait().value();
+
+    EXPECT_EQ(report.layer, ExecutionLayer::Scheduler);
+    EXPECT_EQ(report.layer_steps.scheduler, 5u);
+}
+
 /** @brief Tests that two pending entries of one plan with different counts each see their own count. */
 TEST_F(Small_RunBatch, TwoEntriesOfOnePlanEachSeeTheirOwnCount)
 {
-    auto seen = runtime().buffer<std::uint32_t>(4).value();
-    for (std::size_t i = 0; i < 4; ++i)
-        seen[i] = 0;
-    std::uint32_t* target = seen.data();
+    auto seen = zeroed_words(4);
     const LateCount count = LateCount::from_host(3, []() { return std::size_t{0}; });
-    Graph graph = runtime().graph();
-    graph.recorder().resolve(std::array<LateCount, 1>{count}, seen.device_index().value(),
-                             Access(Reads(), Writes(seen)),
-                             [target](const std::array<std::size_t, 1>& live)
-                             {
-                                 target[live[0]] += 1;
-                             });
+    Graph graph = counting(seen, count);
 
     auto handle = RunBatch().add(graph, 1, {{count, 1}}).add(graph, 1, {{count, 3}}).run_async().value();
     const auto report = handle.wait();
@@ -122,6 +154,24 @@ TEST_F(Small_RunBatch, TwoEntriesOfOnePlanEachSeeTheirOwnCount)
     EXPECT_EQ(seen[1], 1u);
     EXPECT_EQ(seen[2], 0u);
     EXPECT_EQ(seen[3], 1u);
+}
+
+/**
+ * @brief Tests that an entry with no count of its own asks the provider, whatever the entry before
+ *        was given.
+ */
+TEST_F(Small_RunBatch, RegressionAnEntryWithoutCountsKeepsTheProvidersCount)
+{
+    auto seen = zeroed_words(4);
+    const LateCount count = LateCount::from_host(3, []() { return std::size_t{2}; });
+    Graph graph = counting(seen, count);
+
+    auto handle = RunBatch().add(graph, 1, {{count, 1}}).add(graph).run_async().value();
+    const auto report = handle.wait();
+
+    ASSERT_TRUE(report.has_value());
+    EXPECT_EQ(seen[1], 1u) << "the first entry's own count";
+    EXPECT_EQ(seen[2], 1u) << "the provider's count";
 }
 
 /** @brief Tests that cancel() on a graph of a pending batch stops the batch: no step starts after it. */

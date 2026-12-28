@@ -586,7 +586,7 @@ none, reads included, where a static graph keeps such a pair on the scheduler
 (`docs/design/GRAPH_REPLAY/README.md`). A plan that does not classify, such as one holding native
 host work or two unordered task bodies that read one buffer, runs on the scheduler, and so does every run of a runtime built with `RuntimeConfig::force_scheduler`. A run that
 records device timing keeps one event per node on the chain, as a static graph's does. A step started
-with `run_async()` runs on the scheduler either way.
+with `run_async()` runs on the scheduler either way; a `RunBatch` takes the chain as `run()` does.
 
 Turning it on over a plan composed while it was off composes the plan again at the next run, which
 `compose_count()` counts; turning it off composes nothing. A move carries the setting to the target.

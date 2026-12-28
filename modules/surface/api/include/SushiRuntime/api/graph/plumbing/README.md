@@ -478,15 +478,25 @@ It runs one step only; run(n), run_for and run_until stay synchronous.
 
 `RunBatch` (`api/graph/run_batch.hpp`) starts graphs as one pending run: `add(graph, steps, counts)`
 appends an entry, `run_async()` returns a `BatchRunHandle`, and its `wait()` reports the whole batch.
-`ExecutionEngine::submit_sequence()` runs the entries in list order and calls an entry's prelude
-before each step: rearm the plan, advance the States the step before wrote, write the entry's
-`LateCountValue`s, run the hooks (any thread; see "before_each_step"). A graph may appear in several
-entries. An empty batch starts
-nothing and its `wait()` succeeds; a batch is refused with `InvalidState` while any run is in flight
-on the runtime, a pending batch included, and with `InvalidArgument` for two runtimes or a value for
-a `from_device()` count. Preludes run on the pool thread that starts the step. Each graph counts the
-batch as in flight, so its `cancel()` stops the batch and no later step starts. An entry's steps are
-timed from its first step's start to the next entry's, and `measure_partitioned_run()` takes them.
+The entries run in list order, and a graph may appear in several. Before each step its entry is
+readied: rearm the plan, advance the States the step before wrote, write the entry's
+`LateCountValue`s, run the hooks. An empty batch starts nothing and its `wait()` succeeds; a batch is
+refused with `InvalidState` while any run is in flight on the runtime, a pending batch included, and
+with `InvalidArgument` for two runtimes or a value for a `from_device()` count.
+
+A batch whose graphs all run as chains on one device, with no `before_each_step()` hook, is submitted
+to one in-order queue from the thread that calls `run_async()`, an entry that allows a replay as
+replays. The call returns once every step is submitted, and the host waits only in `wait()`. Any other
+batch goes to the worker pool, whose threads submit each step after the one before has ended.
+`RunReport::layer_steps` counts the steps each layer ran; `RunReport::layer` is `Replay` when every
+step was replayed, `Chain` when some were chained. Both ways leave the same bytes.
+
+Each graph counts the batch as in flight, so its `cancel()` stops the batch and no later step starts.
+Steps already on an in-order queue run to their end, and so do the steps after one whose kernel
+raised an asynchronous error, which `wait()` returns. Timed entries of a partitioned graph keep the
+batch on the pool: an entry's steps are timed from its first step's start to the next entry's, and
+`measure_partitioned_run()` takes them. [step_layers.md](../../../../../source/step_layers.md)
+describes the rules and both kinds of run.
 
 The handle's destructor waits for the step, and so does the graph's: whichever dies first ends the
 step, so the plan is never destroyed underneath the workers. A handle that outlives its graph owns

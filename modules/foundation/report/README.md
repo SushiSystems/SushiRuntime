@@ -11,6 +11,7 @@ It depends on the C++ standard library, on `core`, for `OperationID` and `NodeCo
 | --- | --- |
 | `run_report.hpp` | `RunReport`, `ExecutionLayer`, `NUMANodeStatistics` and `DistributedStatistics` |
 | `replay_statistics.hpp` | `ReplayStatistics`, the recording a replayed run submitted, and `RecordedLayout`, how it lays the plan out |
+| `layer_steps.hpp` | `LayerSteps`, how many steps of a run each layer ran |
 | `node_event_record.hpp` | `NodeEventRecord` and `K_HOST_DEVICE_INDEX` |
 | `clock_pairing.hpp` | `ClockPairing` and `DeviceClock`, which place a device's event clock on the steady clock |
 | `node_table.hpp` | `NodeTable` and `NodeTableRow`, the names, operations and costs of a plan's nodes by registration index |
@@ -37,7 +38,15 @@ thread, which submitted no device work. It holds no timing. A run's timing leave
 lanes and edges, the idle kernels at its ends, the steps one launch runs, the step time the cost
 model predicted and the median one the lane race measured. A run on another layer leaves
 `RecordedLayout::None` and zeros. A time of zero says that nothing was predicted or that no race was
-decided. `name_of()` gives a layout the name a log line or a CSV column carries.
+decided. `name_of()` gives a layout the name a log line or a CSV column carries. A `RunBatch` leaves
+the defaults, since each of its graphs has a recording of its own.
+
+### layer_steps
+
+`RunReport::layer_steps` counts the steps the scheduler, the chain, the replay and the host ran. A run
+of one graph has one count that is not zero, that of `layer`. A `RunBatch` may replay some graphs and
+chain others; `layer` then names the chain, and the counts say how many steps were replayed. A
+cancelled batch counts the steps that started.
 
 ### reset
 

@@ -54,8 +54,6 @@ namespace SushiRuntime
 
     namespace Internal::Execution
     {
-        class ExecutionEngine;
-
         /** @brief Says whether the step drivers of this build list their runs. */
         inline constexpr bool K_LISTS_RUNS_IN_FLIGHT = SR_ENABLE_ASSERTIONS != 0;
 
@@ -69,7 +67,17 @@ namespace SushiRuntime
             bool (*call)(const void* owner, const void* view) = nullptr;
         };
 
-        /** @brief Names one plan of a run; the plan and the owner outlive the run. */
+        /** @brief Names the call that tells whether a submitted run has ended. */
+        struct RunEnd
+        {
+            /** @brief Handed back to call. */
+            void* owner = nullptr;
+
+            /** @brief Takes the owner; any thread calls it. */
+            bool (*call)(void* owner) = nullptr;
+        };
+
+        /** @brief Names one plan of a run; the plan and the owners outlive the run. */
         struct PlanInFlight
         {
             /** @brief The plan; its nodes hold what it writes. */
@@ -80,6 +88,9 @@ namespace SushiRuntime
 
             /** @brief Whether the run may take a second step. */
             bool repeats = false;
+
+            /** @brief Tells whether a submitted run has ended; a driven run names none. */
+            RunEnd ended{};
         };
 
         /** @brief Describes one host access: the buffer, its State and its call site. */
@@ -126,7 +137,8 @@ namespace SushiRuntime
 
                 /**
                  * @brief Lists a plan of the submitted run.
-                 * @pre reserve() made room for it, and the engine took the run.
+                 * @pre reserve() made room for it, the run was started, and plan.ended names a
+                 *        call.
                  */
                 void add_submitted(const PlanInFlight& plan) noexcept;
 
@@ -141,12 +153,10 @@ namespace SushiRuntime
 
                 /**
                  * @brief Returns the writer a host access of the calling thread meets.
-                 * @param engine The engine the submitted run is on.
                  * @return Nothing when no run writes the buffer, when the calling thread drives the
                  *         run, or when this run met an access from the same call site before.
                  */
-                [[nodiscard]] std::optional<WriterInFlight> first_conflict(const HostTouch& touch,
-                                                                           ExecutionEngine& engine);
+                [[nodiscard]] std::optional<WriterInFlight> first_conflict(const HostTouch& touch);
 
             private:
                 /** @brief Holds one listed plan and what the accesses during its run asked for. */

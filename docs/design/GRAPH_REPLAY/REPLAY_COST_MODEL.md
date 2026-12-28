@@ -358,11 +358,11 @@ six runs on a quiet machine, against 40 to 68 before the wake.
   now replays the nodes' work. Only `ExplicitRecordedGraph` offers it, and only when it was
   finalized updatable. A reuse keeps a current recording, refreshes one that offers it and drops
   the rest, so the queue kind carries no method it cannot honour.
-- The budget is its own unit, `launch_budget`, and the unrolled replay has its own step loop,
-  `run_launches` in `layer_steps.cpp`, which takes the run's fixed step count. `ChainReplay`
-  submits through one `submit(steps)`, which picks the step's or the launch's recording; a replay
-  class of its own would repeat `ChainReplay`'s queue, device gate, run mark and drain. `ChainRun`
-  is unchanged.
+- The budget is its own unit, `launch_budget`. Chain and replay share one step loop,
+  `run_in_order` in `layer_steps.cpp`, over a `StepSubmitter`; `ReplaySubmitter` says how many
+  steps of the run's fixed count the next submission takes. `ChainReplay` submits through one
+  `submit(steps)`, which picks the step's or the launch's recording; a replay class of its own
+  would repeat `ChainReplay`'s queue, device gate, run mark and drain. `ChainRun` is unchanged.
 - Phases 16, 18 and 19 write in two modules that LAYERED_EXECUTION owns: `layer_steps.cpp`,
   `node_emitters.hpp` and `plan_cache.cpp` in `modules/surface/api`, and the fingerprint on `Node`
   in `modules/engine/task`. The work that builds each adds its line to LAYERED_EXECUTION.

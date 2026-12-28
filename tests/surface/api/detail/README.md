@@ -22,13 +22,13 @@ the test's thread. `queue_of()` returns that queue through `Runtime::advanced()`
 what the step's check of them wrote. With no capacity given, every window fits. The emitter tests use
 them, so they need no graph and no plan.
 
-## compile_late_controls.cpp, compile_node_description.cpp, compile_node_spec.cpp, compile_plan.cpp, compile_recorded_nodes.cpp, compile_step_machinery.cpp
+## compile_batch_run.cpp, compile_late_controls.cpp, compile_node_description.cpp, compile_node_spec.cpp, compile_plan.cpp, compile_recorded_nodes.cpp, compile_step_machinery.cpp
 
 Each file includes one header of `api/detail/` and nothing else, so the header carries every include
-it needs. The headers declare an opaque name held by pointer, defaults, a value holder or a class
-whose promises are shown by the graph tests (`graph/test_plan_view.cpp` for the node table,
-`vocabulary/test_dynamic.cpp` for a window past the capacity, `data/test_state.cpp` for a State that
-moves).
+it needs. The headers declare an opaque name held by pointer, defaults, a value holder, an interface
+or a class whose promises are shown by the graph tests (`graph/test_run_batch/` for a batch,
+`graph/test_plan_view.cpp` for the node table, `vocabulary/test_dynamic.cpp` for a window past the
+capacity, `data/test_state.cpp` for a State that moves).
 
 ## test_bound_pointers.cpp
 

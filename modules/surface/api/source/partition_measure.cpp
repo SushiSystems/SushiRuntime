@@ -49,12 +49,18 @@ namespace SushiRuntime
 {
     namespace Detail
     {
+        bool is_measured(const GraphPartition* partition) noexcept
+        {
+            return partition != nullptr && partition->session() != nullptr &&
+                   partition->session()->has_plan();
+        }
+
         void measure_partitioned_run(Internal::Coherence::ProfileStore& profiles, const GraphPartition* partition,
                                      const Internal::Graph::CompiledGraph& plan, std::size_t steps, double seconds)
         {
-            Internal::Coherence::PartitionSession* session = partition != nullptr ? partition->session() : nullptr;
-            if (session == nullptr || !session->has_plan())
+            if (!is_measured(partition))
                 return;
+            Internal::Coherence::PartitionSession* session = partition->session();
             std::vector<Internal::Coherence::DispatchObservation> dispatches;
             const std::shared_ptr<const NodeTable>& table =
                 plan.observation.table ? plan.observation.table : plan.node_table;
@@ -81,9 +87,9 @@ namespace SushiRuntime
         void fold_partition_ledger(Internal::Coherence::ProfileStore& profiles, const std::string& path,
                                    const GraphPartition* partition)
         {
-            Internal::Coherence::PartitionSession* session = partition != nullptr ? partition->session() : nullptr;
-            if (session == nullptr || !session->has_plan())
+            if (!is_measured(partition))
                 return;
+            Internal::Coherence::PartitionSession* session = partition->session();
             // A replaying runtime may have no profile file; its horizons still put the journal's next plan in force.
             if (!path.empty())
             {

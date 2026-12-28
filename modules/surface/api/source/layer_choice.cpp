@@ -23,14 +23,18 @@
 
 /**
  * @file layer_choice.cpp
- * @brief Implements choose_run_layer(): the graph's placement policy, then the layer rules.
+ * @brief Implements the layer rules: a graph's placement policy, the chain, the replay, a batch.
  * @see modules/surface/api/source/step_layers.md
  * @author Mustafa Garip
  */
 
 #include "layer_choice.hpp"
 
+#include <cstddef>
+#include <vector>
+
 #include <SushiRuntime/api/api_log_category.hpp>
+#include <SushiRuntime/engine_handles/plan_access.hpp>
 #include <SushiRuntime/execution/chain_replay.hpp>
 #include <SushiRuntime/execution/host_step_plan.hpp>
 #include <SushiRuntime/execution/runtime_context.hpp>
@@ -40,7 +44,9 @@
 #include <SushiRuntime/placement/run_placement.hpp>
 #include <SushiRuntime/placement/run_placement_policy.hpp>
 #include <SushiRuntime/profile/profile.hpp>
+#include <SushiRuntime/sycl/event_wait.hpp>
 
+#include "partition_measure.hpp"
 #include "run_description_builder.hpp"
 
 namespace SushiRuntime
@@ -73,21 +79,63 @@ namespace SushiRuntime
             }
 
             /**
-             * @brief Returns the device layer a blocking run of the plan takes; a replay is
-             *        recorded here the first time the plan takes it.
+             * @brief Returns whether the graph, its plan and the runtime let the plan run in order.
+             */
+            bool runs_in_order(const StepTarget& target, const RuntimeContext& context,
+                               const CompiledGraph& plan)
+            {
+                return target.may_chain && plan.chain.chainable &&
+                       !context.settings().force_scheduler;
+            }
+
+            /**
+             * @brief Returns the device layer a run of the plan takes; a replay is recorded here
+             *        the first time the plan takes it.
              * @see docs/design/GRAPH_REPLAY/README.md
              */
             ExecutionLayer choose_device_layer(const StepTarget& target, RuntimeContext& context,
                                                CompiledGraph& plan)
             {
-                const Internal::Execution::RuntimeSettings& settings = context.settings();
-                if (!target.may_chain || !plan.chain.chainable || settings.force_scheduler)
+                if (!runs_in_order(target, context, plan))
                     return ExecutionLayer::Scheduler;
                 // A timed run needs one event per node, which a replay does not give.
-                if (!target.may_replay || plan.profiling || settings.force_chain)
+                if (!target.may_replay || plan.profiling || context.settings().force_chain)
                     return ExecutionLayer::Chain;
                 return Internal::Execution::prepare_replay(context, plan) ? ExecutionLayer::Replay
                                                                           : ExecutionLayer::Chain;
+            }
+
+            /**
+             * @brief Returns the layer of one entry of an in-order batch; an entry with counts of
+             *        its own is chained, since a recording keeps the counts it was made with.
+             */
+            ExecutionLayer choose_entry_layer(const BatchStep& entry, RuntimeContext& context)
+            {
+                if (!entry.counts.empty())
+                    return ExecutionLayer::Chain;
+                return choose_device_layer(entry.target, context, *engine_plan(entry.target.plan));
+            }
+
+            /**
+             * @brief Returns why an entry cannot join a batch on the in-order queue of device
+             *        @p device, a string literal, or null when it can.
+             */
+            const char* in_order_refusal(const BatchStep& entry, const RuntimeContext& context,
+                                         std::size_t device)
+            {
+                const CompiledGraph& plan = *engine_plan(entry.target.plan);
+                if (!Internal::SYCL::K_ADVANCES_UNWAITED)
+                    return "submitted work advances only while a thread waits for it";
+                if (!runs_in_order(entry.target, context, plan))
+                    return "a graph's plan does not run as a chain";
+                if (plan.chain.queue_index != device)
+                    return "its graphs run on two devices";
+                // A hook may write what the next step's kernels read, so the host waits for each.
+                if (!entry.target.hooks->empty())
+                    return "a graph has a hook to call between two steps";
+                if (is_measured(entry.target.partition))
+                    return "a graph's partition times the steps of each entry";
+                return nullptr;
             }
         } // namespace
 
@@ -97,6 +145,24 @@ namespace SushiRuntime
             if (target.placement != nullptr && placed_on_host(target, context, plan, steps))
                 return ExecutionLayer::Host;
             return choose_device_layer(target, context, plan);
+        }
+
+        bool choose_batch_layers(std::vector<BatchStep>& batch, RuntimeContext& context)
+        {
+            const std::size_t device = engine_plan(batch.front().target.plan)->chain.queue_index;
+            for (const BatchStep& entry : batch)
+            {
+                const char* refusal = in_order_refusal(entry, context, device);
+                if (refusal == nullptr)
+                    continue;
+                SR_LOG_DEBUG(K_API_LOG_CATEGORY,
+                             "A batch of {} entries runs on the scheduler, not in order: {}.",
+                             batch.size(), refusal);
+                return false;
+            }
+            for (BatchStep& entry : batch)
+                entry.layer = choose_entry_layer(entry, context);
+            return true;
         }
     } // namespace Detail
 } // namespace SushiRuntime

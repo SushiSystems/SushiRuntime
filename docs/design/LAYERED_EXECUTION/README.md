@@ -300,7 +300,8 @@ The opt-in submit funnel of the scheduler is designed on [a page of GRAPH_REPLAY
 
 ### Several steps per launch
 
-The step loop that replays several steps per launch, `run_launches` in `layer_steps.cpp`, is designed on
+The step loop that replays several steps per launch, `run_in_order` in `layer_steps.cpp` over a
+`ReplaySubmitter`, is designed on
 [a page of GRAPH_REPLAY](../GRAPH_REPLAY/REPLAY_COST_MODEL.md#phase-18-several-steps-per-launch).
 
 ### A recording that survives plan reuse

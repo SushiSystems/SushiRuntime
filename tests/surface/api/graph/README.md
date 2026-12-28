@@ -578,18 +578,54 @@ The file covers `BatchRunHandle` on a host runtime (`Small_BatchRunHandle`).
 | `AnEmptyBatchIsASuccessfulNoOp` | A batch of no graph is not pending, and its `wait()` returns a successful report. |
 | `ASecondWaitIsRefusedAsInvalidState` | After one `wait()` the handle owns no batch, so a second returns `InvalidState`; the graph ran once. |
 
-## test_run_batch.cpp
+## test_run_batch/test_run_batch.cpp
 
-The file covers `RunBatch` and the `BatchRunHandle` it returns, on a host runtime (`Small_RunBatch`),
-where nothing runs until the test waits.
+The file covers the order, the refusals, the cancel and the counts of a `RunBatch` and the
+`BatchRunHandle` it returns, on a host runtime (`Small_RunBatch`), where nothing runs until the test
+waits.
 
 | Test | What it proves |
 | --- | --- |
+| `TheReportCountsTheStepsOfTheScheduler` | Two graphs of host nodes run 2 and 3 steps, and the report names the scheduler with five steps. |
 | `ThreeGraphsRunInListOrderUnderOneWait` | Graphs of 1, 2 and 1 steps are one pending batch, and one `wait()` leaves the labels `1, 2, 2, 3`. |
 | `ASecondBatchWhileOneIsPendingIsRefused` | A second batch returns `InvalidState` while the first is pending, and the first still runs. |
 | `CancelOnAGraphOfAPendingBatchStartsNoLaterStep` | `cancel()` on the first graph of a pending batch of two leaves the report cancelled and neither graph's node run. |
 | `AnAsynchronousErrorInTheFirstStepStartsNoLaterStep` | On the program's runtime (`Medium_RunBatch`, oneAPI only), a host_task that throws in the first of three graphs fails the batch with `KernelFailed`, and the markers of the other two stay zero. |
 | `TwoEntriesOfOnePlanEachSeeTheirOwnCount` | One plan in two entries, with entry values 1 and 3 for one `from_host()` count: its resolver adds one at the index of the live count it sees, so indices 1 and 3 hold one and 0 and 2 hold zero. |
+| `RegressionAnEntryWithoutCountsKeepsTheProvidersCount` | One plan in two entries, the first with the value 1 and the second with none, resolves 1 and then the 2 its provider returns, so the first entry's value ends with its last step. |
+
+## test_run_batch/test_batch_layers.cpp
+
+The file covers the layers a `RunBatch` runs on, on the program's runtime.
+
+`CoupledPair` owns two graphs of one kernel each. Each kernel multiplies its own words by three and
+adds a neighbour's word of the other buffer, so a step out of order, left out or run twice changes the
+bytes. The batch runs the first graph 20 steps, the second 3 and the first 2 more; 20 steps are one
+launch of a one-node recording and four single ones. The oracle is a second pair whose entries are
+three runs of their own. The file is left out on AdaptiveCpp, where every batch takes the scheduler.
+
+`Medium_BatchLayerRows` has a row for each choice of which graph allows a replay.
+
+| Test | What it proves |
+| --- | --- |
+| `ABatchLeavesTheBytesOfItsEntriesOwnRuns` | The batch leaves the bytes of the three runs, whichever graphs replay. |
+| `ASecondBatchContinuesFromTheFirst` | So do two batches in a row, the second of which replays what the first recorded. |
+| `TheReportNamesTheStepsOfEachLayer` | `layer_steps` counts the replayed and the chained steps of the row, and `layer` names the replay only when every step was replayed. |
+
+`Medium_BatchLayers` holds the cases that are no row.
+
+| Test | What it proves |
+| --- | --- |
+| `ABatchWithAHostNodeRunsOnTheScheduler` | One host node in the second graph sends all 25 steps to the scheduler, with the bytes of three runs. |
+| `ABatchWithAHookRunsOnTheScheduler` | So does a `before_each_step()` hook, which is called once for each of its graph's three steps. |
+| `AnInOrderBatchBecomesReadyWithoutAWait` | `ready()` turns true while nothing waits, `pending()` stays true, and `wait()` then succeeds. |
+| `ASecondBatchWhileAnInOrderBatchIsPendingIsRefused` | A second batch returns `InvalidState`, also after the device ended the first, and runs once the first was waited for. |
+| `AStateAdvancesOnceAStepAcrossTheEntriesOfAnInOrderBatch` | A rule that triples a `State` runs 2 and 3 steps as two entries of one graph and leaves three to the fifth. |
+| `EachEntryOfAnInOrderBatchResolvesItsOwnCount` | Entries of one step with the value 1, two with 3 and one with none resolve 1, 3, 3 and the provider's 0. |
+| `AReplayingGraphResolvesTheCountOfItsEntry` | An entry that gives a `fixed()` count a value is chained and resolves it, and the next entry, which gives none, is replayed with the count's own. |
+| `AThrowingProviderFailsAnInOrderBatchAndStartsNoLaterStep` | A provider that throws at its second call fails the batch with `KernelFailed`; the first step ran and the second graph did not. |
+| `ACountPastItsCapacityFailsAnInOrderBatch` | A window one wider than its capacity fails the batch with `InvalidGraph`, as it fails a run. |
+| `ADroppedHandleEndsItsInOrderBatch` | A handle destroyed without a wait leaves the bytes of the whole batch. |
 
 ## test_run_handle.cpp
 

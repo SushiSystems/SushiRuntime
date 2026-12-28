@@ -359,9 +359,10 @@ nodes and skips the copies the coherence planner added and the nodes disabled fo
 the api module fill it where `K_LISTS_RUNS_IN_FLIGHT` is true, which is a build without `NDEBUG`.
 
 A blocking run is listed with its driving thread, whose own accesses are never a conflict. A submitted run has
-no driving thread and counts until the engine's `run_finished()` is true. With no run listed the answer
-costs one atomic load. Otherwise it takes a mutex and searches a sorted list of the plan's writes, built at the
-first access of a run.
+no driving thread and counts until its `RunEnd` answers true: a pointer and a function the driver gives, so
+the list asks the engine for a step and the batch for a batch, and names neither. With no run listed the
+answer costs one atomic load. Otherwise it takes a mutex and searches a sorted list of the plan's writes, built
+at the first access of a run.
 
 ## runtime_context.hpp
 

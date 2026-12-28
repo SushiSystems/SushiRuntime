@@ -35,6 +35,7 @@
 #include <string>
 #include <vector>
 
+#include <SushiRuntime/report/layer_steps.hpp>
 #include <SushiRuntime/report/replay_statistics.hpp>
 
 namespace SushiRuntime
@@ -95,9 +96,14 @@ namespace SushiRuntime
         bool is_successful = true;                  /**< Whether the run completed without error. */
         bool cancelled = false;                     /**< Whether the run stopped early on a cancellation request. */
         std::size_t total_tasks_executed = 0;       /**< Local (all NUMA) + remote tasks. */
-        ExecutionLayer layer = ExecutionLayer::Scheduler; /**< Path that ran this run's steps. */
+        /**
+         * @brief Path that ran the steps; Chain for a batch that chained some and replayed others.
+         */
+        ExecutionLayer layer = ExecutionLayer::Scheduler;
+        /** @brief The steps by the path that ran them, which add up to the steps of the run. */
+        LayerSteps layer_steps;
         bool funnelled = false;                     /**< Whether a submit funnel submitted any of this run's dispatches. */
-        /** @brief The recording a run on ExecutionLayer::Replay submitted. */
+        /** @brief The recording a replayed run submitted; the defaults for a RunBatch. */
         ReplayStatistics replay;
 
         // B. Waiting
@@ -122,6 +128,7 @@ namespace SushiRuntime
             cancelled = false;
             total_tasks_executed = 0;
             layer = ExecutionLayer::Scheduler;
+            layer_steps = LayerSteps{};
             funnelled = false;
             replay = ReplayStatistics{};
 

@@ -23,7 +23,7 @@
 
 /**
  * @file layer_choice.hpp
- * @brief Declares choose_run_layer(), which picks the layer a blocking run of a plan takes.
+ * @brief Declares the choice of the layer a run of a plan or an entry of a batch takes.
  * @see modules/surface/api/source/step_layers.md
  * @author Mustafa Garip
  */
@@ -31,6 +31,7 @@
 #pragma once
 
 #include <cstddef>
+#include <vector>
 
 #include <SushiRuntime/api/detail/step_run.hpp>
 #include <SushiRuntime/report/run_report.hpp>
@@ -62,5 +63,16 @@ namespace SushiRuntime
                                                       Internal::Execution::RuntimeContext& context,
                                                       Internal::Graph::CompiledGraph& plan,
                                                       std::size_t steps);
+
+        /**
+         * @brief Returns whether a batch runs on one in-order queue, and writes the layer each
+         *        entry then takes: layer 1, or layer 2 for a plan recorded here or before.
+         *
+         * Otherwise the reason is logged at DEBUG and every entry keeps the scheduler.
+         * @pre No entry's plan asks for timing, and none is in flight.
+         * @see modules/surface/api/source/step_layers.md
+         */
+        [[nodiscard]] bool choose_batch_layers(std::vector<BatchStep>& batch,
+                                               Internal::Execution::RuntimeContext& context);
     } // namespace Detail
 } // namespace SushiRuntime

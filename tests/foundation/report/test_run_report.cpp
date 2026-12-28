@@ -65,6 +65,7 @@ namespace RunReportTests
         report.cancelled = true;
         report.total_tasks_executed = 7;
         report.layer = ExecutionLayer::Chain;
+        report.layer_steps.chain = 5;
         report.replay.lanes = 4;
         report.distributed_statistics.tasks_offloaded_to_network = 3;
 
@@ -74,6 +75,7 @@ namespace RunReportTests
         EXPECT_FALSE(report.cancelled);
         EXPECT_EQ(report.total_tasks_executed, 0u);
         EXPECT_EQ(report.layer, ExecutionLayer::Scheduler);
+        EXPECT_EQ(report.layer_steps.chain, 0u);
         EXPECT_EQ(report.replay.lanes, 0u);
         EXPECT_EQ(report.distributed_statistics.tasks_offloaded_to_network, 0u);
     }

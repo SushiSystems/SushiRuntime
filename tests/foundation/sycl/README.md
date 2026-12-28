@@ -75,6 +75,15 @@ The file tests submit_host_join() on two queues of the program's device, each in
 | `Medium_HostJoin.ACopyOfAnotherContextRunsAfterTheJoinedEvent` | A copy that waits for the join reads what a held copy of the other context writes. |
 | `Medium_HostJoin.AJoinOfNoEventEnds` | A join given no event completes. |
 
+## test_queue_marker.cpp
+
+The file tests submit_queue_marker() on an in-order queue of the program's device.
+
+| Test | What it proves |
+| --- | --- |
+| `Medium_QueueMarker.TheMarkerEndsAfterTheWorkBeforeIt` | The marker's event is pending while a host task submitted before it waits for the test, and the task has written its flag once the event ends. |
+| `Medium_QueueMarker.TheMarkerOfAnEmptyQueueEnds` | A marker submitted to a queue with no work completes. |
+
 ## test_sycl_compat.cpp
 
 The file tests the host task trait, enqueue_host_task() and reports_only_host_usm() on the program's queue, which the fixture base

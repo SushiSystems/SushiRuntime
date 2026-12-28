@@ -34,8 +34,8 @@
 #include <cstring>
 #include <iterator>
 
+#include <SushiRuntime/core/assert.hpp>
 #include <SushiRuntime/core/sushi_ptr.hpp>
-#include <SushiRuntime/execution/execution_engine.hpp>
 #include <SushiRuntime/graph/compiled_graph.hpp>
 #include <SushiRuntime/region/buffer_region.hpp>
 #include <SushiRuntime/task/late_bindings.hpp>
@@ -71,6 +71,8 @@ namespace SushiRuntime
 
         void RunsInFlight::add_submitted(const PlanInFlight& plan) noexcept
         {
+            SR_ASSERT(plan.ended.call != nullptr,
+                      "A submitted run names the call that tells its end.");
             const std::lock_guard<std::mutex> lock(mutex_);
             append(plan, std::thread::id());
         }
@@ -85,8 +87,7 @@ namespace SushiRuntime
             count_.store(entries_.size(), std::memory_order_release);
         }
 
-        std::optional<WriterInFlight> RunsInFlight::first_conflict(const HostTouch& touch,
-                                                                   ExecutionEngine& engine)
+        std::optional<WriterInFlight> RunsInFlight::first_conflict(const HostTouch& touch)
         {
             if (is_empty())
                 return std::nullopt;
@@ -98,7 +99,8 @@ namespace SushiRuntime
                 if (entry.driver == caller)
                     continue;
                 // A submitted run writes nothing more once its last node ended, waited for or not.
-                if (entry.driver == std::thread::id() && engine.run_finished())
+                if (entry.driver == std::thread::id() &&
+                    entry.run.ended.call(entry.run.ended.owner))
                     continue;
 
                 const Internal::Graph::Node* writer = writer_of(entry, touch.buffer);

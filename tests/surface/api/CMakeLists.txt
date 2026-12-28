@@ -19,6 +19,7 @@ sushiruntime_add_module_tests(
         data/test_alias_storage.cpp
         data/test_stated_storage.cpp
         data/test_state.cpp
+        detail/compile_batch_run.cpp
         detail/compile_late_controls.cpp
         detail/compile_node_description.cpp
         detail/compile_node_spec.cpp
@@ -86,7 +87,8 @@ sushiruntime_add_module_tests(
         graph/plumbing/test_step_driver/test_run_placement.cpp
         graph/test_recorder/test_registration_index.cpp
         graph/test_recorder/test_rule_registration.cpp
-        graph/test_run_batch.cpp
+        graph/test_run_batch/test_batch_layers.cpp
+        graph/test_run_batch/test_run_batch.cpp
         graph/test_run_handle.cpp
         interop/test_host_export.cpp
         interop/test_interop.cpp
@@ -156,7 +158,8 @@ sushiruntime_add_module_tests(
         graph/plumbing/test_step_driver/test_run_placement.cpp
         graph/test_recorder/test_registration_index.cpp
         graph/test_recorder/test_rule_registration.cpp
-        graph/test_run_batch.cpp
+        graph/test_run_batch/test_batch_layers.cpp
+        graph/test_run_batch/test_run_batch.cpp
         graph/test_run_handle.cpp
         interop/test_host_export.cpp
         interop/test_interop.cpp
