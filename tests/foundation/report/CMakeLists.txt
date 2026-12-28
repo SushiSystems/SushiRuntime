@@ -14,5 +14,6 @@ sushiruntime_add_module_tests(
         test_node_table.cpp
         test_partition_report.cpp
         test_recording_observer.cpp
+        test_replay_statistics.cpp
         test_run_observer.cpp
         test_run_report.cpp)

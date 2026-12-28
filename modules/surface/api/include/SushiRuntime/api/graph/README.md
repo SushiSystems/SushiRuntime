@@ -298,7 +298,7 @@ nothing and stay `FixedToHome`.
 The same node as raw_kernel(access, body), with one handle per operand the body reads. The body reads
 each operand through `bound_operands()`, as the body of task(access, handles, body) does, and its device
 through `dispatch_device()`; the node is `KernelAddressing::Rebindable` for the same reason. It is a
-command group of the `SubmitForm::Fixed` form, so a replay takes it, which refuses a task body. The body
+command group of the `SubmitForm::Fixed` form, so a replay takes it with no promise made. The body
 lives as long as the node, so a closure that owns its operands' storage keeps it allocated.
 
 ### record: liveness
@@ -425,6 +425,7 @@ nothing.
 | `placement_key` | The engine's metadata of the node, and `PlanNode::placement_key` | No key; 0 is a key |
 | `determinism` | The engine's metadata of the node, and `PlanNode::determinism`; the runtime carries it and decides nothing by it | `Unstated`, which states no contract |
 | `orders_after_dependencies` | A promise about a `task()` body: every piece of work it submits waits for the events it is handed, it reads no operand on the calling thread, and the event it returns ends all of that work. The scheduler may then launch the task while its last predecessor still runs, with that predecessor's event among the events handed in. A body that breaks the promise reads data its predecessor has not written | `false`: the task is launched after its predecessors ended |
+| `submits_fixed_work` | A promise about a `task()` body: at every run it submits the same work, with the same captures and ranges, to the queue it is handed, waits for nothing and touches no operand on the calling thread. With `orders_after_dependencies` promised too, a graph that allows a replay records the body's kernels once and replays them, and two such bodies that no dependency orders run on the chain. A body that breaks the promise replays the work of its first run | `false`: a plan holding the body is not replayed |
 
 The recorder copies `name` and `parameters` when the node is recorded, so a temporary string and
 a local array are valid arguments. A node carries `NodeOptions::K_MAX_PARAMETERS` parameters,
@@ -596,14 +597,14 @@ Turning it on over a plan composed while it was off composes the plan again at t
 as a chain replay one recorded command graph per step, and returns the graph. It is off by default; a
 `DynamicGraph` also needs `allow_chain(true)`. The first replayed run after a compile or a composition
 records the plan, and every run after it submits that recording once per step; `RunReport::layer`
-names `ExecutionLayer::Replay`. A `run(steps)` of a plan of at most 8 nodes, with no
-`before_each_step()` hook and no `add_dynamic()` window, launches several steps at once: a launch
-holds up to 16 nodes, so a one-node plan runs 16 steps per launch. Its first such run records that
-launch as well, and a `cancel()` lets the launch in flight finish. A timed run, a runtime built with
-`RuntimeConfig::force_chain`, and a
-plan holding a task body, a State rule or a node sized on the device run on the chain instead. A
-recording that throws keeps the plan on the chain until it is compiled or composed again, and says so
-once in the log (`docs/design/GRAPH_REPLAY/README.md`, layer 2).
+names `ExecutionLayer::Replay` and `RunReport::replay` the recording's layout. A `run(steps)` with no
+`before_each_step()` hook and no `add_dynamic()` window launches several steps at once when they fit
+in `RuntimeConfig::replay_launch_nodes` nodes, 16 by default; a `cancel()` lets such a launch finish.
+
+A timed run, a runtime built with `RuntimeConfig::force_chain`, and a plan holding a State rule, a
+window a kernel sizes or a task body without both promises run on the chain instead. A recording that
+throws keeps the plan there until it is compiled or composed again, with one log record, and so do
+four recordings in a row that cost more than they saved (`docs/design/GRAPH_REPLAY/README.md`).
 
 ### set_run_placement_policy
 

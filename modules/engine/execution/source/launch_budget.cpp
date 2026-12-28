@@ -40,15 +40,16 @@ namespace SushiRuntime
 {
     namespace Internal::Execution
     {
-        std::size_t launch_steps(const Internal::Graph::ChainPlan& chain) noexcept
+        std::size_t launch_steps(const Internal::Graph::ChainPlan& chain,
+                                 std::size_t node_budget) noexcept
         {
             const std::size_t nodes = chain.order.size();
-            if (nodes == 0 || K_LAUNCH_NODE_BUDGET / nodes < 2)
+            if (nodes == 0 || node_budget / nodes < 2)
                 return 1;
             for (const Internal::Graph::Node* node : chain.order)
                 if (node->submit_form == Internal::Graph::SubmitForm::LateWindow)
                     return 1;
-            return K_LAUNCH_NODE_BUDGET / nodes;
+            return node_budget / nodes;
         }
 
     } // namespace Execution

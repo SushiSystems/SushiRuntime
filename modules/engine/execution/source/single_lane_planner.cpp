@@ -45,8 +45,11 @@ namespace SushiRuntime
         {
             std::vector<std::uint32_t> order(dag.size());
             std::iota(order.begin(), order.end(), 0u);
-            return plan_on_lanes(dag, dag.size() == 0 ? 0u : 1u, std::vector<std::uint32_t>(dag.size(), 0u),
-                                 std::move(order));
+            LanePlan plan =
+                plan_on_lanes(dag, dag.size() == 0 ? 0u : 1u,
+                              std::vector<std::uint32_t>(dag.size(), 0u), std::move(order));
+            plan.layout = RecordedLayout::OneLane;
+            return plan;
         }
 
     } // namespace Execution

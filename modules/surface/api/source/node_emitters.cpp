@@ -313,6 +313,16 @@ namespace SushiRuntime
                 writes = description.writes;
             }
 
+            /**
+             * @brief Returns whether a node's work is a body that submits on the queue it is
+             *        handed.
+             */
+            bool is_queue_body(const Node& node) noexcept
+            {
+                return node.execution_mode() == Internal::Scheduler::Task::ExecutionMode::Host &&
+                       node.submits_device_work();
+            }
+
             /** @brief Returns whether two region lists name the same handles, offsets and lengths. */
             bool same_regions(const std::vector<BufferRegion>& kept,
                               const std::vector<BufferRegion>& given) noexcept
@@ -364,6 +374,7 @@ namespace SushiRuntime
                        shape.placement_key == stamp.placement_key &&
                        shape.determinism == stamp.determinism && shape.cost == stamp.cost &&
                        shape.orders_after_dependencies == stamp.orders_after_dependencies &&
+                       shape.submits_fixed_work == stamp.submits_fixed_work &&
                        shape.stamp_width == stamp.width && same_split(shape.split, stamp.split.get());
             }
         } // namespace
@@ -421,6 +432,9 @@ namespace SushiRuntime
                 node.metadata.determinism = stamp.determinism;
             node.metadata.cost = stamp.cost;
             node.metadata.orders_after_dependencies = stamp.orders_after_dependencies;
+            // The promise is about a queue body; every other kind's verb states its own form.
+            if (stamp.submits_fixed_work && is_queue_body(node))
+                node.submit_form = Internal::Graph::SubmitForm::Fixed;
             node.declared_split = stamp.split;
             for (std::size_t i = 0; i < stamp.parameter_count; ++i)
                 node.metadata.set_param<std::uint64_t>(static_cast<int>(i), stamp.parameters[i]);
@@ -466,6 +480,7 @@ namespace SushiRuntime
             shape.determinism = stamp.determinism;
             shape.cost = stamp.cost;
             shape.orders_after_dependencies = stamp.orders_after_dependencies;
+            shape.submits_fixed_work = stamp.submits_fixed_work;
             shape.stamp_width = stamp.width;
             shape.parameters = stamp.parameters;
             shape.parameter_count = stamp.parameter_count;

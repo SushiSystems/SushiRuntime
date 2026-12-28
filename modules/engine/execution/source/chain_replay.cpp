@@ -30,14 +30,18 @@
 
 #include <SushiRuntime/execution/chain_replay.hpp>
 
+#include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <memory>
+#include <optional>
 #include <utility>
 #include <vector>
 
 #include <sycl/sycl.hpp>
 
 #include <SushiRuntime/core/assert.hpp>
+#include <SushiRuntime/core/clock.hpp>
 #include <SushiRuntime/core/error.hpp>
 #include <SushiRuntime/core/result.hpp>
 #include <SushiRuntime/device/device_queue_set.hpp>
@@ -47,6 +51,7 @@
 #include <SushiRuntime/graph/replay_recordings.hpp>
 #include <SushiRuntime/log/logger.hpp>
 #include <SushiRuntime/profile/profile.hpp>
+#include <SushiRuntime/report/replay_statistics.hpp>
 #include <SushiRuntime/sycl/backend_name.hpp>
 #include <SushiRuntime/sycl/error_translation.hpp>
 #include <SushiRuntime/task/node.hpp>
@@ -56,7 +61,10 @@
 #include <SushiRuntime/execution/launch_budget.hpp>
 #include <SushiRuntime/execution/lane_plan.hpp>
 #include <SushiRuntime/execution/raced_steps.hpp>
+#include <SushiRuntime/execution/replay_cost_source.hpp>
+#include <SushiRuntime/execution/replay_costs.hpp>
 #include <SushiRuntime/execution/runtime_context.hpp>
+#include <SushiRuntime/execution/runtime_settings.hpp>
 
 #include "explicit_recorded_graph.hpp"
 #include "lane_candidates.hpp"
@@ -75,6 +83,13 @@ namespace SushiRuntime
 #if SR_HAS_SYCL_GRAPH
             /** @brief Names the reason a plan stays on layer 1 after its recording threw. */
             constexpr const char* K_RECORDING_FAILED = "recording or finalizing the command graph threw";
+
+            /**
+             * @brief Names the reason a plan stops replaying after reuses kept making it record
+             *        again.
+             */
+            constexpr const char* K_RECORDING_UNPAID =
+                "its reuses made it record again before its replays paid for it";
 
             /** @brief Lists the drivers' backends layer 2 was verified on; see is_replay_backend(). */
             constexpr sycl::backend K_REPLAY_BACKENDS[] = {Internal::SYCL::K_CUDA_BACKEND,
@@ -122,16 +137,11 @@ namespace SushiRuntime
                 const bool updatable = graph.chain.replay.was_reused() && updates_on(queue.get_device());
                 try
                 {
-                    std::vector<LaneCandidate> candidates = lane_candidates(context, graph, queue);
+                    std::vector<LanePlan> plans = lane_candidates(context, graph, queue);
                     std::vector<const char*> names;
-                    std::vector<LanePlan> plans;
-                    names.reserve(candidates.size());
-                    plans.reserve(candidates.size());
-                    for (LaneCandidate& candidate : candidates)
-                    {
-                        names.push_back(candidate.name);
-                        plans.push_back(std::move(candidate.plan));
-                    }
+                    names.reserve(plans.size());
+                    for (const LanePlan& plan : plans)
+                        names.push_back(name_of(plan.layout));
                     RacedSteps::Recorder record = [queue, order, plans = std::move(plans), copies, updatable,
                                                    &collector](std::size_t candidate)
                     {
@@ -179,19 +189,91 @@ namespace SushiRuntime
             }
 
             /**
-             * @brief Settles both recordings of a plan a reuse rebound: each is kept, refreshed or
-             *        dropped, so the run replays the nodes' current work.
+             * @brief Returns whether @p recorded, when there is one, holds the work its nodes
+             *        dispatch now.
              */
-            void settle_recordings(Profile::Collector& collector, Internal::Graph::ChainPlan& chain)
+            bool is_kept(Internal::Graph::RecordedSteps* recorded)
             {
+                return recorded == nullptr || recorded->is_current();
+            }
+
+            /**
+             * @brief Returns what replaying one step of @p nodes nodes saves over submitting each
+             *        of them, at least zero, as if they were recorded on one lane.
+             */
+            double saved_step_ns(const ReplayCosts& costs, std::size_t nodes) noexcept
+            {
+                const double count = static_cast<double>(nodes);
+                const double replayed_ns =
+                    std::max(costs.launch_ns, costs.gap_ns + count * costs.node_ns);
+                return std::max(count * costs.submit_ns - replayed_ns, 0.0);
+            }
+
+            /**
+             * @brief Closes the account of a plan whose recordings went stale, and returns whether
+             *        recording it keeps costing more than its replays save.
+             */
+            bool never_pays(RuntimeContext& context, Internal::Graph::ChainPlan& chain,
+                            sycl::queue& queue)
+            {
+                const std::optional<ReplayCosts> costs = context.replay_costs().costs_on(queue);
+                return costs &&
+                       chain.replay.payback().close(saved_step_ns(*costs, chain.order.size()));
+            }
+
+            /**
+             * @brief Settles both recordings of a plan a reuse rebound: each is kept, refreshed or
+             *        dropped, so the run replays the nodes' current work; a plan whose recordings
+             *        never pay drops both and stops replaying.
+             */
+            void settle_recordings(RuntimeContext& context, Internal::Graph::ChainPlan& chain,
+                                   sycl::queue& queue)
+            {
+                Profile::Collector& collector = context.profile_collector();
                 SR_ZONE(collector, "chain.settle");
                 Internal::Graph::ReplayRecordings& replay = chain.replay;
                 const std::size_t nodes = chain.order.size();
+                replay.mark_settled();
+                if (is_kept(replay.step()) && is_kept(replay.launch()))
+                    return;
+                if (never_pays(context, chain, queue))
+                {
+                    SR_LOG_DEBUG(K_EXECUTION_LOG_CATEGORY,
+                                 "A plan of {} nodes replays no more: {}.", nodes,
+                                 K_RECORDING_UNPAID);
+                    replay.drop();
+                    replay.refuse(K_RECORDING_UNPAID);
+                    return;
+                }
+                const Clock& clock = context.execution_engine().clock();
+                const std::uint64_t started_ns = clock.now_ns();
                 if (replay.step() != nullptr && !settle(*replay.step(), collector, nodes))
                     replay.drop_step();
                 if (replay.launch() != nullptr && !settle(*replay.launch(), collector, nodes))
                     replay.drop_launch();
-                replay.mark_settled();
+                replay.payback().add_recording(clock.now_ns() - started_ns);
+            }
+
+            /**
+             * @brief Records @p copies steps of the plan, adds the time it took to the plan's
+             *        account and returns the recording, or what recording threw as an error.
+             */
+            Result<std::unique_ptr<Internal::Graph::RecordedSteps>>
+            record_on_account(RuntimeContext& context, Internal::Graph::CompiledGraph& graph,
+                              sycl::queue& queue, std::size_t copies)
+            {
+                const Clock& clock = context.execution_engine().clock();
+                const std::uint64_t started_ns = clock.now_ns();
+                std::unique_ptr<Internal::Graph::RecordedSteps> recording;
+                Result<void> recorded = SYCL::translate_exceptions(
+                    [&context, &graph, &queue, copies, &recording]()
+                    {
+                        recording = record_steps(context, graph, queue, copies);
+                    });
+                if (!recorded)
+                    return make_error(std::move(recorded.error()));
+                graph.chain.replay.payback().add_recording(clock.now_ns() - started_ns);
+                return recording;
             }
 
 #endif // SR_HAS_SYCL_GRAPH
@@ -199,8 +281,14 @@ namespace SushiRuntime
             /** @brief Returns why one chained node cannot be recorded, or null when it can. */
             const char* node_refusal(const Node& node) noexcept
             {
-                if (node.execution_mode() == Internal::Scheduler::Task::ExecutionMode::Host)
-                    return "a node is a task body, whose submissions a recording is not shown to capture";
+                const bool is_body =
+                    node.execution_mode() == Internal::Scheduler::Task::ExecutionMode::Host;
+                if (is_body && node.submit_form != SubmitForm::Fixed)
+                    return "a node is a task body that does not promise to submit the same work at "
+                           "every run";
+                if (is_body && !node.metadata.orders_after_dependencies)
+                    return "a node is a task body that does not promise to order its work after "
+                           "the events it is handed";
                 switch (node.submit_form)
                 {
                     case SubmitForm::Fixed:
@@ -218,16 +306,20 @@ namespace SushiRuntime
             }
 
             /**
-             * @brief Returns whether layer 2 runs on the backend of @p queue.
+             * @brief Returns whether layer 2 runs on the device of @p queue, one of an unverified
+             *        backend only when @p settings allow it.
              *
              * Without the oneAPI graph extension it returns false and does not ask @p queue for its
-             * backend.
+             * device.
              */
-            bool queue_replays(const sycl::queue& queue) noexcept
+            bool queue_replays(const RuntimeSettings& settings, const sycl::queue& queue) noexcept
             {
 #if SR_HAS_SYCL_GRAPH
-                return replays_on(queue.get_device());
+                const sycl::device device = queue.get_device();
+                return settings.replay_unverified_backends ? records_graphs(device)
+                                                           : replays_on(device);
 #else
+                static_cast<void>(settings);
                 static_cast<void>(queue);
                 return false;
 #endif
@@ -248,24 +340,36 @@ namespace SushiRuntime
         }
 
         /**
-         * @brief Returns whether layer 2 runs on a device: one of a backend it was verified on that
-         *        reports the oneAPI graph extension.
-         *
-         * An OpenCL driver without command buffers refuses every recording, so the backend alone
-         * does not settle it. A SYCL implementation without the extension replays on none.
+         * @brief Returns whether a device records command graphs; a SYCL implementation without the
+         *        extension records on none.
          */
-        bool replays_on(const sycl::device& device) noexcept
+        bool records_graphs(const sycl::device& device) noexcept
         {
 #if SR_HAS_SYCL_GRAPH
             try
             {
-                return is_replay_backend(device.get_backend()) &&
-                       device.has(sycl::aspect::ext_oneapi_limited_graph);
+                return device.has(sycl::aspect::ext_oneapi_limited_graph);
             }
             catch (const sycl::exception&)
             {
                 return false;
             }
+#else
+            static_cast<void>(device);
+            return false;
+#endif
+        }
+
+        /**
+         * @brief Returns whether layer 2 runs on a device by default.
+         *
+         * An OpenCL driver without command buffers refuses every recording, so the backend alone
+         * does not settle it.
+         */
+        bool replays_on(const sycl::device& device) noexcept
+        {
+#if SR_HAS_SYCL_GRAPH
+            return is_replay_backend(device.get_backend()) && records_graphs(device);
 #else
             static_cast<void>(device);
             return false;
@@ -280,18 +384,23 @@ namespace SushiRuntime
         {
             Internal::Graph::ChainPlan& chain = graph.chain;
             Internal::Graph::ReplayRecordings& replay = chain.replay;
-#if SR_HAS_SYCL_GRAPH
-            if (replay.is_rebound())
-                settle_recordings(context.profile_collector(), chain);
-#endif
-            if (replay.step() != nullptr)
+            if (replay.step() != nullptr && !replay.is_rebound())
                 return true;
             if (replay.refusal() != nullptr)
                 return false;
 
-            sycl::queue& queue = context.devices().queue(chain.queue_index, Internal::Device::QueueFlavour{true, false});
+            sycl::queue& queue = context.devices().queue(
+                chain.queue_index, Internal::Device::QueueFlavour{true, false});
+#if SR_HAS_SYCL_GRAPH
+            if (replay.is_rebound())
+                settle_recordings(context, chain, queue);
+            if (replay.step() != nullptr)
+                return true;
+            if (replay.refusal() != nullptr)
+                return false;
+#endif
             const char* refusal = replay_refusal(graph);
-            if (refusal == nullptr && !queue_replays(queue))
+            if (refusal == nullptr && !queue_replays(context.settings(), queue))
                 refusal = "layer 2 was not verified on the device's backend, or its driver has no command graphs";
             if (refusal != nullptr)
             {
@@ -302,10 +411,8 @@ namespace SushiRuntime
 
 #if SR_HAS_SYCL_GRAPH
             SR_ZONE(context.profile_collector(), "chain.prepare");
-            const Result<void> recorded = SYCL::translate_exceptions([&context, &graph, &replay, &queue]()
-            {
-                replay.keep_step(record_steps(context, graph, queue, 1));
-            });
+            Result<std::unique_ptr<Internal::Graph::RecordedSteps>> recorded =
+                record_on_account(context, graph, queue, 1);
             if (!recorded)
             {
                 SR_LOG_WARN(K_EXECUTION_LOG_CATEGORY,
@@ -315,6 +422,7 @@ namespace SushiRuntime
                 replay.refuse(K_RECORDING_FAILED);
                 return false;
             }
+            replay.keep_step(std::move(recorded.value()));
             return true;
 #else
             return false;
@@ -331,7 +439,7 @@ namespace SushiRuntime
             Internal::Graph::ReplayRecordings& replay = chain.replay;
             if (replay.launch() != nullptr)
                 return true;
-            const std::size_t steps = launch_steps(chain);
+            const std::size_t steps = launch_steps(chain, context.settings().replay_launch_nodes);
             if (replay.is_launch_refused() || steps < 2)
                 return false;
 
@@ -339,10 +447,8 @@ namespace SushiRuntime
             const Internal::Device::QueueFlavour untimed_in_order{true, false};
             sycl::queue& queue = context.devices().queue(chain.queue_index, untimed_in_order);
             SR_ZONE(context.profile_collector(), "chain.prepare_launch");
-            const Result<void> recorded = SYCL::translate_exceptions([&context, &graph, &replay, &queue, steps]()
-            {
-                replay.keep_launch(record_steps(context, graph, queue, steps));
-            });
+            Result<std::unique_ptr<Internal::Graph::RecordedSteps>> recorded =
+                record_on_account(context, graph, queue, steps);
             if (!recorded)
             {
                 SR_LOG_WARN(K_EXECUTION_LOG_CATEGORY,
@@ -353,6 +459,7 @@ namespace SushiRuntime
                 replay.refuse_launch();
                 return false;
             }
+            replay.keep_launch(std::move(recorded.value()));
             return true;
 #else
             static_cast<void>(context);
@@ -364,8 +471,7 @@ namespace SushiRuntime
          * @brief Binds the run to the plan's untimed in-order queue and marks it in progress.
          */
         ChainReplay::ChainReplay(RuntimeContext& context, Internal::Graph::CompiledGraph& graph)
-            : recorded_(*graph.chain.replay.step()),
-              unrolled_(graph.chain.replay.launch()),
+            : recordings_(graph.chain.replay),
               collector_(context.profile_collector()),
               queue_(context.devices().queue(graph.chain.queue_index, Internal::Device::QueueFlavour{true, false})),
               window_(context.device_access_gate()),
@@ -392,13 +498,19 @@ namespace SushiRuntime
         /**
          * @brief Submits one replay of the recording that runs @p steps steps, without waiting.
          */
-        Result<void> ChainReplay::submit(std::size_t steps)
+        Result<void> ChainReplay::submit(std::size_t steps, std::size_t before_drain)
         {
             SR_ZONE(collector_, "chain.replay");
-            Internal::Graph::RecordedSteps* recorded = steps == 1 ? &recorded_ : unrolled_;
+            Internal::Graph::RecordedSteps* recorded =
+                steps == 1 ? recordings_.step() : recordings_.launch();
             SR_ASSERT(recorded != nullptr && recorded->steps() == steps,
                       "A launch of several steps runs the launch recording prepare_launch_steps() kept.");
-            return SYCL::translate_exceptions([this, recorded]() { recorded->submit(queue_); });
+            launched_several_ = launched_several_ || steps != 1;
+            recordings_.payback().add_steps(steps);
+            return SYCL::translate_exceptions([this, recorded, before_drain]()
+            {
+                recorded->submit(queue_, before_drain);
+            });
         }
 
         /**
@@ -421,6 +533,14 @@ namespace SushiRuntime
                 return waited;
             finished_ = true;
             return {};
+        }
+
+        /**
+         * @brief Returns the statistics of the recording this run replayed.
+         */
+        ReplayStatistics ChainReplay::statistics() const
+        {
+            return (launched_several_ ? recordings_.launch() : recordings_.step())->statistics();
         }
 
     } // namespace Execution

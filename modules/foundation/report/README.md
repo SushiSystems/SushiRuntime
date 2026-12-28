@@ -10,6 +10,7 @@ It depends on the C++ standard library, on `core`, for `OperationID` and `NodeCo
 | Header | Holds |
 | --- | --- |
 | `run_report.hpp` | `RunReport`, `ExecutionLayer`, `NUMANodeStatistics` and `DistributedStatistics` |
+| `replay_statistics.hpp` | `ReplayStatistics`, the recording a replayed run submitted, and `RecordedLayout`, how it lays the plan out |
 | `node_event_record.hpp` | `NodeEventRecord` and `K_HOST_DEVICE_INDEX` |
 | `clock_pairing.hpp` | `ClockPairing` and `DeviceClock`, which place a device's event clock on the steady clock |
 | `node_table.hpp` | `NodeTable` and `NodeTableRow`, the names, operations and costs of a plan's nodes by registration index |
@@ -29,6 +30,14 @@ whether a submit funnel submitted any of its kernel nodes (`funnelled`), the NUM
 counts. `ExecutionLayer::Host` names a run a graph's run placement policy sent to the calling
 thread, which submitted no device work. It holds no timing. A run's timing leaves the runtime through a
 `RunObserver`, and the profiler's zones, values and counters carry the rest.
+
+### replay
+
+`RunReport::replay` is the `ReplayStatistics` of the recording a replayed run submitted: its layout,
+lanes and edges, the idle kernels at its ends, the steps one launch runs, the step time the cost
+model predicted and the median one the lane race measured. A run on another layer leaves
+`RecordedLayout::None` and zeros. A time of zero says that nothing was predicted or that no race was
+decided. `name_of()` gives a layout the name a log line or a CSV column carries.
 
 ### reset
 

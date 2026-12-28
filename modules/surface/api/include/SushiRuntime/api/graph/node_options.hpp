@@ -94,6 +94,15 @@ namespace SushiRuntime
         bool orders_after_dependencies = false;
 
         /**
+         * @brief Promises that a task's body submits the same work to the queue it is handed at
+         *        every run, waits for nothing and touches no operand on the calling thread. A
+         *        replay records what the body submits once when it promises
+         *        orders_after_dependencies too.
+         * @see modules/surface/api/include/SushiRuntime/api/graph/README.md
+         */
+        bool submits_fixed_work = false;
+
+        /**
          * @brief How the node may be cut into parts the runtime places; null states no split.
          *
          * The node shares the declaration with the caller; a node without one carries a null pointer.

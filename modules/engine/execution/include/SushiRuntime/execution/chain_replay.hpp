@@ -37,9 +37,11 @@
 #include <SushiRuntime/core/result.hpp>
 #include <SushiRuntime/graph/compiled_graph.hpp>
 #include <SushiRuntime/graph/recorded_steps.hpp>
+#include <SushiRuntime/graph/replay_recordings.hpp>
 #include <SushiRuntime/execution/chained_run_mark.hpp>
 #include <SushiRuntime/memory/device_access_scope.hpp>
 #include <SushiRuntime/profile/profile.hpp>
+#include <SushiRuntime/report/replay_statistics.hpp>
 
 namespace SushiRuntime
 {
@@ -57,8 +59,15 @@ namespace SushiRuntime
         replay_refusal(const Internal::Graph::CompiledGraph& graph) noexcept;
 
         /**
-         * @brief Returns whether layer 2 runs on a device: one of a backend it was verified on that
-         *        reports the oneAPI graph extension.
+         * @brief Returns whether a device records command graphs: whether it reports the oneAPI
+         *        graph extension, whatever its backend.
+         * @see docs/design/GRAPH_REPLAY/README.md
+         */
+        [[nodiscard]] SUSHIRUNTIME_API bool records_graphs(const sycl::device& device) noexcept;
+
+        /**
+         * @brief Returns whether layer 2 runs on a device by default: one records_graphs() admits
+         *        of a backend layer 2 was verified on.
          * @see docs/design/GRAPH_REPLAY/README.md
          */
         [[nodiscard]] SUSHIRUNTIME_API bool replays_on(const sycl::device& device) noexcept;
@@ -114,11 +123,11 @@ namespace SushiRuntime
                 /**
                  * @brief Submits @p steps steps without waiting for them: the recorded step when
                  *        @p steps is one, the plan's launch recording otherwise.
-                 * @pre @p steps is one, or the launch recording's RecordedSteps::steps(), which
-                 *      prepare_launch_steps() kept before this was made.
+                 * @param before_drain Submissions the run makes before it waits, this one counted.
+                 * @pre @p steps is one, or the steps of the launch prepare_launch_steps() kept.
                  * @return Nothing, or what RecordedSteps::submit() threw, as an error.
                  */
-                [[nodiscard]] Result<void> submit(std::size_t steps);
+                [[nodiscard]] Result<void> submit(std::size_t steps, std::size_t before_drain);
 
                 /**
                  * @brief Blocks until every submitted step has finished.
@@ -132,9 +141,17 @@ namespace SushiRuntime
                  */
                 [[nodiscard]] Result<void> finish();
 
+                /**
+                 * @brief Returns the statistics of the recording this run replayed: the launch
+                 *        recording's once it launched several steps, the recorded step's otherwise.
+                 */
+                [[nodiscard]] ReplayStatistics statistics() const;
+
             private:
-                Internal::Graph::RecordedSteps& recorded_; /**< The plan's recorded step. */
-                Internal::Graph::RecordedSteps* unrolled_; /**< Its steps of one launch, or null. */
+                /** @brief The plan's recordings and their account. */
+                Internal::Graph::ReplayRecordings& recordings_;
+                /** @brief Whether the run launched several steps at once. */
+                bool launched_several_ = false;
                 Profile::Collector& collector_;   /**< The context's collector this run's zones record into. */
                 sycl::queue& queue_;              /**< Untimed in-order queue on the plan's device. */
                 bool finished_ = false;           /**< Whether finish() drained the queue. */

@@ -25,7 +25,7 @@
  * @file replay_costs.hpp
  * @brief Declares ReplayCosts, what a device takes to replay a recorded graph, in nanoseconds.
  * @author Mustafa Garip
- * @see docs/design/GRAPH_REPLAY/REPLAY_COST_MODEL.md
+ * @see docs/design/GRAPH_REPLAY/ROOTS_AND_SINKS.md
  */
 
 #pragma once
@@ -35,16 +35,23 @@ namespace SushiRuntime
     namespace Internal::Execution
     {
         /**
-         * @brief Holds the costs a lane planner predicts a replayed step with, in nanoseconds.
-         * @see docs/design/GRAPH_REPLAY/REPLAY_COST_MODEL.md
+         * @brief Holds the costs a replayed step is priced with, in nanoseconds: what a launch
+         *        takes on the host, what the recorded nodes take on the device, and what a node
+         *        costs a run that replays nothing.
+         * @see docs/design/GRAPH_REPLAY/ROOTS_AND_SINKS.md
          */
         struct ReplayCosts
         {
-            double launch_ns = 0.0; /**< The shortest step: one graph launch, whatever it holds. */
-            double node_ns = 0.0;   /**< One node of one wave after the node before it on its lane. */
-            double edge_ns = 0.0;   /**< The wait a node adds for a predecessor on another lane. */
-            double lane_ns = 0.0;   /**< One lane more at launch. */
-            double join_ns = 0.0;   /**< Each edge from another lane past the first into one node. */
+            double launch_ns = 0.0; /**< The host's launch of a graph with one root and one sink. */
+            double root_ns = 0.0;   /**< What each root past the first adds to a step. */
+            double sink_ns = 0.0;   /**< What each sink past the first adds to a step. */
+            /** @brief The device's time between two steps, in which no node runs. */
+            double gap_ns = 0.0;
+            double node_ns = 0.0;   /**< One node of one wave right after a node it continues. */
+            /** @brief The wait a node adds for a source another node continues. */
+            double edge_ns = 0.0;
+            double issue_ns = 0.0;  /**< The shortest time between the starts of two nodes. */
+            double submit_ns = 0.0; /**< One node submitted on its own to an in-order queue. */
         };
 
     } // namespace Execution

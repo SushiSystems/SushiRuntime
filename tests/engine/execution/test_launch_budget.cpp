@@ -45,6 +45,9 @@ using namespace SushiRuntime::Internal::Graph;
 
 namespace
 {
+    /** @brief The nodes one launch records at most in these tests. */
+    constexpr std::size_t K_BUDGET = 16;
+
     /** @brief Returns a chain of @p nodes nodes of @p graph, each submitting in @p form. */
     ChainPlan chain_of(TaskGraph& graph, std::size_t nodes, SubmitForm form)
     {
@@ -66,7 +69,7 @@ TEST(Small_LaunchBudget, AOneNodeChainTakesTheBudgetInSteps)
     TaskGraph graph;
     const ChainPlan chain = chain_of(graph, 1, SubmitForm::Fixed);
 
-    EXPECT_EQ(launch_steps(chain), K_LAUNCH_NODE_BUDGET);
+    EXPECT_EQ(launch_steps(chain, K_BUDGET), K_BUDGET);
 }
 
 /** @brief Tests that a chain the budget does not divide takes the whole copies that fit. */
@@ -75,25 +78,25 @@ TEST(Small_LaunchBudget, AThreeNodeChainTakesTheCopiesThatFitWhole)
     TaskGraph graph;
     const ChainPlan chain = chain_of(graph, 3, SubmitForm::Fixed);
 
-    EXPECT_EQ(launch_steps(chain), 5u);
+    EXPECT_EQ(launch_steps(chain, K_BUDGET), 5u);
 }
 
 /** @brief Tests that a chain of half the budget runs two steps a launch. */
 TEST(Small_LaunchBudget, AChainOfHalfTheBudgetTakesTwoSteps)
 {
     TaskGraph graph;
-    const ChainPlan chain = chain_of(graph, K_LAUNCH_NODE_BUDGET / 2, SubmitForm::Fixed);
+    const ChainPlan chain = chain_of(graph, K_BUDGET / 2, SubmitForm::Fixed);
 
-    EXPECT_EQ(launch_steps(chain), 2u);
+    EXPECT_EQ(launch_steps(chain, K_BUDGET), 2u);
 }
 
 /** @brief Tests that a chain over half the budget runs one step a launch. */
 TEST(Small_LaunchBudget, AChainOverHalfTheBudgetTakesOneStep)
 {
     TaskGraph graph;
-    const ChainPlan chain = chain_of(graph, K_LAUNCH_NODE_BUDGET / 2 + 1, SubmitForm::Fixed);
+    const ChainPlan chain = chain_of(graph, K_BUDGET / 2 + 1, SubmitForm::Fixed);
 
-    EXPECT_EQ(launch_steps(chain), 1u);
+    EXPECT_EQ(launch_steps(chain, K_BUDGET), 1u);
 }
 
 /** @brief Tests that a late window runs one step a launch, since its copies would share words. */
@@ -102,5 +105,14 @@ TEST(Small_LaunchBudget, ALateWindowTakesOneStep)
     TaskGraph graph;
     const ChainPlan chain = chain_of(graph, 1, SubmitForm::LateWindow);
 
-    EXPECT_EQ(launch_steps(chain), 1u);
+    EXPECT_EQ(launch_steps(chain, K_BUDGET), 1u);
+}
+
+/** @brief Tests that a budget of no node runs one step a launch. */
+TEST(Small_LaunchBudget, ABudgetOfNoNodeTakesOneStep)
+{
+    TaskGraph graph;
+    const ChainPlan chain = chain_of(graph, 1, SubmitForm::Fixed);
+
+    EXPECT_EQ(launch_steps(chain, 0), 1u);
 }

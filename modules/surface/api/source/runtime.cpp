@@ -77,6 +77,10 @@ namespace SushiRuntime
             settings.force_chain = config.force_chain;
             settings.submit_funnel = config.submit_funnel;
             settings.replay_lanes = config.replay_lanes;
+            settings.replay_lane_count = config.replay_lane_count;
+            settings.replay_race = config.replay_race;
+            settings.replay_launch_nodes = config.replay_launch_nodes;
+            settings.replay_unverified_backends = config.replay_unverified_backends;
             settings.guard_device_memory = config.guard_device_memory;
             settings.device_profile_file = config.device_profile_file;
             return settings;

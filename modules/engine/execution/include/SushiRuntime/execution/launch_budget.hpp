@@ -42,18 +42,16 @@ namespace SushiRuntime
 
     namespace Internal::Execution
     {
-        /** @brief Caps the nodes one launch of a replayed plan records. */
-        inline constexpr std::size_t K_LAUNCH_NODE_BUDGET = 16;
-
         /**
          * @brief Returns how many steps of a replayed plan one launch runs.
          * @param chain The chain record of a plan replay_refusal() accepted.
-         * @return K_LAUNCH_NODE_BUDGET over the chain's node count, or 1 when that is under two
-         *         or a node reads its window from host words.
+         * @param node_budget The nodes one launch records at most.
+         * @return @p node_budget over the chain's node count, or 1 when that is under two or a node
+         *         reads its window from host words.
          * @see docs/design/GRAPH_REPLAY/REPLAY_COST_MODEL.md
          */
         [[nodiscard]] SUSHIRUNTIME_API std::size_t
-        launch_steps(const Internal::Graph::ChainPlan& chain) noexcept;
+        launch_steps(const Internal::Graph::ChainPlan& chain, std::size_t node_budget) noexcept;
 
     } // namespace Execution
 } // namespace SushiRuntime

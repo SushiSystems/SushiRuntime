@@ -25,7 +25,7 @@
  * @file probed_replay_costs.hpp
  * @brief Declares ProbedReplayCosts, replay costs measured once per device by a probe.
  * @author Mustafa Garip
- * @see docs/design/GRAPH_REPLAY/REPLAY_COST_MODEL.md
+ * @see docs/design/GRAPH_REPLAY/ROOTS_AND_SINKS.md
  */
 
 #pragma once
@@ -46,9 +46,9 @@ namespace SushiRuntime
     {
         /**
          * @brief Measures a device's replay costs the first time a plan on it asks, by replaying
-         *        small recordings of a chain, a fan-out, a fan-in and a lattice, and keeps them for
-         *        the context's lifetime.
-         * @see docs/design/GRAPH_REPLAY/REPLAY_COST_MODEL.md
+         *        small recordings that differ in their nodes, edges, roots or sinks alone, and
+         *        keeps them for the context's lifetime.
+         * @see docs/design/GRAPH_REPLAY/ROOTS_AND_SINKS.md
          */
         class ProbedReplayCosts final : public ReplayCostSource
         {

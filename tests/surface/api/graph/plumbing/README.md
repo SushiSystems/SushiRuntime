@@ -368,7 +368,7 @@ backends on layer 1; the tests that need a recording skip on those.
 | `ATimedRunReportsTheChain` | A run while an observer is added reports the chain, as does its observation; the next untimed run replays the recording again, and the bytes match the chain twin. |
 | `TheForceChainFlagOfTheConfigKeepsAReplayOnTheChain` | A runtime built with `RuntimeConfig::force_chain` runs an opted-in graph on the chain. |
 | `AStateRuleIsRefusedWithItsReason` | A State rule keeps the plan on the chain, and the debug record names the reason once. |
-| `ATaskBodyIsRefusedWithItsReason` | A task body keeps the plan on the chain, and the debug record names the reason once. |
+| `ATaskBodyIsRefusedWithItsReason` | A task body that makes no promise keeps the plan on the chain, and the debug record names the reason once. |
 | `AReplayOfALaunchAndThreeStepsLeavesTheBytesOfTheChain` | A fixed run of one 16-step launch and three steps more leaves the chain twin's bytes after each of three runs. |
 | `ARunOfALaunchAndThreeStepsRecordsTheLaunchOnce` | Two such runs call the command group 17 times, once for the step's recording and 16 for the launch's, and every step ran. |
 | `AFailedLaunchRecordingReplaysOneStepALaunchAndLogsOnce` | A command group that throws while the launch is recorded leaves the runs on the replay one step a launch: one warning, no second recording, and every step ran. |
@@ -376,6 +376,14 @@ backends on layer 1; the tests that need a recording skip on those.
 | `AWideGraphOnCostedLanesLeavesTheBytesOfTheChain` | Four independent branches of three kernels and a join that reads them all, replayed on the lanes `ReplayLanes::Costed` chooses, leave the chain twin's bytes after each of three runs. |
 | `AWideGraphOnOneLaneLeavesTheBytesOfTheChain` | The same under `ReplayLanes::Single`. |
 | `AWideGraphWithEveryEdgeLeavesTheBytesOfTheChain` | The same under `ReplayLanes::EveryEdge`. |
+| `BodiesThatSubmitFixedWorkLeaveTheBytesOfTheChain` | Two unordered `add_task()` bodies of two kernels each and a third that reads what both wrote, all promising `submits_fixed_work` and `orders_after_dependencies`, replay and leave the chain twin's bytes after each of three runs. |
+| `AWideGraphOnTheLanesAskedForLeavesTheBytesOfTheChain` | Under `replay_lane_count` 2 the report names `RecordedLayout::FixedLanes` and two lanes, and the bytes are the chain twin's. |
+| `AVerbatimRecordingReportsThePlansEdges` | Under `ReplayLanes::EveryEdge` the report counts the plan's 12 dependencies, no idle kernel and one step a launch. |
+| `ARunOfLaunchesReportsTheStepsOfOne` | A run of a launch and three steps of one kernel reports the steps one launch runs, 16 by default. |
+| `ALaunchOfOneNodeRunsOneStep` | Under `replay_launch_nodes` 1 the same run reports one step a launch. |
+| `AWideGraphThatIsNotRacedReportsOnlyThePrediction` | With `replay_race` off, 200 steps leave a predicted step time and no measured one. |
+| `AWideGraphPastItsRaceReportsTheMeasuredTime` | With the race on, 200 steps leave a measured step time. |
+| `AChainedRunReportsNoRecording` | A graph that does not replay reports `RecordedLayout::None`. |
 | `AReusedPlanWithChangedCapturesReplaysTheNewWork` | A graph cleared and recorded again before each run, whose two kernels capture a value that changes from run to run, reuses its plan and leaves the chain twin's bytes: the replay runs the new captures, whether it kept, updated or recorded again. |
 | `AReusedPlanWithEqualCapturesLeavesTheBytesOfTheChain` | The same graph recorded with the same captures every run leaves the chain twin's bytes. |
 

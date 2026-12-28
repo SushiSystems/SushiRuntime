@@ -1,85 +1,95 @@
 # Lane race
 
-Phase 20 of [GRAPH_REPLAY](README.md). Phase 17's cost model chooses a replayed plan's lanes from
-probed device constants ([REPLAY_COST_MODEL.md](REPLAY_COST_MODEL.md)). This page covers the plans
-where the model chooses wrong, and the measured race that replaces its choice with the fastest of
-three recordings.
+Phases 20 and 22 of [GRAPH_REPLAY](README.md). The cost model chooses a replayed plan's layout from
+probed device costs ([ROOTS_AND_SINKS.md](ROOTS_AND_SINKS.md)). This page covers why the choice is
+still checked on the plan's own steps, how, and when it is checked again.
 
-## What the model gets wrong
+## Why a race stays
 
-The first comparison of 2026-12-16 replayed W3, the wavefront, on the costed plan in 38.2 us a step
-at 8 x 8 and 99.2 at 16 x 16. Raw CUDA Graph replayed the same cells in 22.4 and 57.8, and Taskflow
-and Kokkos landed near it. Raw CUDA Graph adds every cell after its top and left neighbours, so its graph holds every
-dependency of the plan: the graph `ReplayLanes::EveryEdge` records.
+Phase 20 built the race to correct phase 17's model, which rejected the every-edge recording of a
+wavefront. The model charged every cell that waits on two lanes 3.2 to 4.6 us. That was no cost of
+a join. The probe had compared a graph of 8 roots with a graph of 1, so its join term held the
+launch cost of seven roots, and a wavefront has one root whatever its joins are. Phase 21 prices
+roots, sinks and edges apart.
 
-The costed planner put the 8 x 8 plan on 4 or 5 lanes, as the probe varies by process, and the
-16 x 16 plan on 8. A replay of the model outside the runtime gives the same choices, predicting
-39.5 us on 5 lanes and 85.4 on 8. The model
-charges a node that waits on two lanes `t_join`, 3.2 to 4.6 us on the test bed, and adds `t_lane`
-for every lane at launch. A wavefront cell waits on two cells, so the model prices every-edge
-recordings as one join per cell and rejects them. The device does not pay that: the every-edge
-recording replays W3 1.7 to 1.8 times faster than the model's choice.
+A price can still be wrong for reasons no probe of one-item kernels can see:
 
-The join cost cannot simply shrink. On W2 at W = 256 every edge means one join of 256 branches,
-and it replays in 990.4 us against 263.5 on one lane, so the probe's `t_join` is right there. The
-probe measures a fan-in of 8 branches into one node; a wavefront has 64 or 256 fan-ins of 2, which
-the CUDA driver schedules differently, and no timeline of the device was available to model that
-(Nsight Systems needs administrator rights on the test bed).
+- kernels that each fill the device run in turn, and the price lets them overlap;
+- a driver changes a cost the probe measured, or one the model has no term for;
+- another process holds part of the device.
+
+So the race checks a price and does not replace it.
 
 ## The race
 
 The runtime measures the step it is going to run many times, using the steps the run asked for.
 A replay runs the user's kernels, so timing an extra replay would run them an extra time, and a
-kernel that accumulates would leave other bytes. The race instead spends the plan's first steps on
+kernel that accumulates would leave other bytes. The race instead spends the plan's own steps on
 the candidates in turn. Every candidate keeps every dependency of the plan, directly or through
 the lane order, so any interleaving of candidates leaves the bytes one recording would.
 
-Under `ReplayLanes::Costed` a plan wider than one node has three candidates, in this order: the
-costed planner's plan, the every-edge plan and the one-lane plan. A candidate that records the
-same nodes in the same order with the same edges as an earlier one is dropped. `Single` and
-`EveryEdge` keep their one plan and do not race, nor does a plan one node wide.
+Under `ReplayLanes::Costed` a plan wider than one node has up to three candidates: the costed
+planner's plan when it has more than one lane, the every-edge plan and the one-lane plan. Each
+carries the idle kernels that make it cheapest, and the lowest price goes first. A candidate that
+records the same graph as an earlier one is dropped.
 
-1. The first candidate is recorded when the plan is prepared, as before, and runs the plan's first
-   8 submissions alone. The others are recorded at their first turn after that, so a plan that
-   lives a few steps pays for one recording.
+1. The first candidate is recorded when the plan is prepared and runs the first 8 submissions alone.
+   The others are recorded at their first turn after that, so a plan that lives a few steps pays for
+   one recording.
 2. Each other candidate runs one untimed submission, which uploads its executable graph.
-3. Four rounds then time one submission of each candidate. A timed submission waits for the queue
-   before and after it, on the engine's clock. A burst of several submissions would sometimes
-   straddle the end of a run and time the caller's work between runs with it.
-4. The candidate with the fastest timed submission wins; a tie keeps the earlier candidate. The
-   queue is drained, the others are freed, and every later submission runs the winner.
+3. Five rounds each time one burst of 8 back-to-back submissions per candidate. The queue is drained
+   before and after a burst. The order of the candidates is drawn anew every round.
+4. A candidate more than 1.5 times slower than its round's fastest in two rounds leaves the race.
+5. The candidate with the lowest median wins, and a tie keeps the one priced lower. The queue is
+   drained, the others are freed, and later submissions run the winner.
 
-A race of three candidates takes 22 submissions, 12 of them timed and waited for. The
-comparison's harness runs 3 warm-up samples of 10 steps, so the race ends inside the warm-up of
-W3. A run shorter than the race leaves it to the next run of the same plan; the race state lives
-in the plan's recording, which a reuse keeps. A wide plan compiled anew for every run of more than
-9 steps pays the two extra recordings at every run; the lead keeps a shorter run at one.
+A race of three candidates takes at most 130 submissions.
 
-A timed submission measures latency, launch and device time in series, while a run of many steps
-overlaps the next launch with the device's work. The two rank candidates the same way when the
-device's time dominates, as on W3. A candidate that is cheap on the device and costly to launch is
-ranked below where its throughput would put it.
+### What phase 22 changed, and why
 
-## What the race measured
+- **Bursts.** Phase 20 timed one submission between two waits, which is latency: the launch and the
+  device's work in series. A run of many steps overlaps one launch with the work of the one before,
+  so a layout that is cheap on the device and dear to launch was ranked too low. A burst measures
+  the throughput the run gets.
+- **A random order.** With a fixed order the same candidate always runs first after the lead, when
+  the clocks may still be rising. Mytkowicz et al. show that a setup held constant biases a
+  comparison, and draw the setup at random against it.
+- **The median of five.** Phase 20 kept the fastest of four, which rewards a layout that is fast
+  once. Five samples are too few for a confidence interval that assumes no distribution, which takes
+  more than five (Hoefler and Belli); the race ranks and states no interval.
+- **An early exit.** One layout can take 20 times as long as another. Dropping the worst and giving
+  the rest the steps, as successive halving does, bounds what the run pays for finding out.
 
-On the test bed the race's fastest timed step of each candidate was:
+### Runs shorter than a burst
 
-| Plan | Costed | Every edge | One lane | Winner |
-| --- | ---: | ---: | ---: | --- |
-| W3, 8 x 8 | 45.6 us (4 lanes) | 30.5 us | 79.7 us | every edge |
-| W3, 16 x 16 | 107.3 us (8 lanes) | 70.3 us | 297.4 us | every edge |
-| W2, W = 16 | 25.2 us (1 lane) | 59.0 us | same as costed | costed |
-| W2, W = 256 | 263.5 us (1 lane) | 990.4 us | same as costed | costed |
+`RecordedSteps::submit()` is told how many submissions the run has left before it waits. A run that
+makes fewer than 8 sets a burst of its own length, a longer one keeps 8, and submissions left over
+after a run's last whole burst run on the leader, untimed. A burst a run ended inside of is timed
+again, so no sample holds the caller's work between two runs. A graph stepped by `run(1)` is raced
+on single steps, which is what it runs.
 
-A timed step includes the waits around it, so it runs longer than a step of `run(steps)`. With the
-race, the second comparison of 2026-12-16 replays W3 in `run(steps)` in 22.6 us at 8 x 8 and
-56.1 at 16 x 16, against raw CUDA Graph's 23.7 and 57.4 and Taskflow's 21.9 and 57.3; the first
-comparison of the day, on the costed plan alone, took 38.2 and 99.2. In `run(1)` the replay
-matches raw CUDA Graph at 16 x 16 and runs 6% above it at 8 x 8, 29.1 against 27.5 us, which is the
-per-run host cost of `run(1)`. W2 keeps its one-lane plan, 257.4 us at W = 256, and every
-other replay row stays within the run-to-run spread. The wide replay test with kernels that
-accumulate, `AWideGraphOnCostedLanesLeavesTheBytesOfTheChain`, races on its first run and leaves
-the chain's bytes after each of three runs.
+## Drift
+
+A winner is timed again. `DriftWatch` takes one burst of it after every 1024 submissions, and when
+the median of the last five has left the winning time by more than 1.25 times, up or down, the plan
+is raced again with the winner leading. A race that confirms its winner doubles the distance to the
+next sample, up to 2^20 submissions; one that changes it starts at 1024 again. STAR-MPI widens the
+window it watches a collective operation in the same way while its choice holds.
+
+A race decided on bursts shorter than 8 is run once more by the first run long enough for full ones,
+since single steps rank the layouts by latency.
+
+## What the race costs
+
+| Part | Submissions |
+| --- | --- |
+| Lead | 8, on the plan the price put first |
+| Upload | 1 for each other candidate |
+| Rounds | 5 bursts of 8 for each candidate still in the race |
+| Watch | 8 in every 1032 at first, 8 in every 1,048,584 at most |
+
+Only the bursts of a candidate that loses are slower than they would have been. The recordings of
+the losers cost what any recording costs, and are freed when the race ends.
 
 ## What a reuse does mid-race
 
@@ -90,12 +100,20 @@ no refresh, none is refreshed, and the plan is recorded again and races from the
 decision the race offers the winner's refresh. A candidate recorded after the rebinding records
 the nodes as they are then.
 
+## Switches
+
+`RuntimeConfig::replay_race = false` records the plan priced lowest and never races, which is the
+model alone. `RuntimeConfig::replay_lane_count` records one lane count. `RunReport::replay` states
+the layout that ran, its predicted step and, once a race has ended, its measured one, so a run shows
+how far the price was off.
+
 ## Where it lives
 
 `LaneRace` (`modules/engine/execution/include/SushiRuntime/execution/lane_race.hpp`) orders the
-turns and keeps each candidate's fastest time; it touches no device, so small tests cover it.
-`RacedSteps` (`raced_steps.hpp`) is a `RecordedSteps` that holds the candidates' recordings and
-runs the turns. `lane_candidates()` (`source/lane_candidates.cpp`) builds the candidate list from
-`RuntimeSettings::replay_lanes`, and `record_steps()` in `source/chain_replay.cpp` records the first
-candidate and wraps the rest. Each candidate's time and the winner are logged at `DEBUG` in the
-execution module's category, which `SR_LOG_LEVEL=execution=debug` shows.
+turns and keeps each candidate's samples, and `DriftWatch` (`drift_watch.hpp`) says when to race
+again; neither touches a device, so small tests cover both. `RacedSteps` (`raced_steps.hpp`) is a
+`RecordedSteps` that holds the candidates' recordings and runs the turns. `lane_candidates()`
+(`source/lane_candidates.cpp`) builds the candidate list from the runtime settings, and
+`record_steps()` in `source/chain_replay.cpp` records the first candidate and wraps the rest. Each
+candidate's median and the winner are logged at `DEBUG` in the execution module's category, which
+`SR_LOG_LEVEL=execution=debug` shows.

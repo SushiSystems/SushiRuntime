@@ -41,6 +41,7 @@
 
 #include <SushiRuntime/graph/recorded_steps.hpp>
 #include <SushiRuntime/profile/profile.hpp>
+#include <SushiRuntime/report/replay_statistics.hpp>
 
 #include "recorded_captures.hpp"
 #include "replay_executable.hpp"
@@ -79,7 +80,7 @@ namespace SushiRuntime
                 }
 
                 /** @brief Submits the recorded steps, after the replay in flight when they read words. */
-                void submit(sycl::queue& queue) override
+                void submit(sycl::queue& queue, std::size_t /*before_drain*/) override
                 {
                     executable_.submit(queue);
                 }
@@ -90,7 +91,12 @@ namespace SushiRuntime
                     return captures_.are_current();
                 }
 
+                /** @brief Returns one lane of the plan's nodes, each after the one before it. */
+                [[nodiscard]] ReplayStatistics statistics() const override;
+
             private:
+                /** @brief The private in-order queue the nodes are recorded through. */
+                sycl::queue recording_;
                 std::size_t copies_;          /**< Steps the graph holds. */
                 RecordedCaptures captures_;   /**< What each node dispatched when recorded. */
                 ReplayExecutable executable_; /**< The finalized graph and its host words. */

@@ -43,6 +43,7 @@
 #include <SushiRuntime/graph/recorded_steps.hpp>
 #include <SushiRuntime/graph/refreshable_steps.hpp>
 #include <SushiRuntime/profile/profile.hpp>
+#include <SushiRuntime/report/replay_statistics.hpp>
 #include <SushiRuntime/execution/lane_plan.hpp>
 
 #include "recorded_captures.hpp"
@@ -58,8 +59,9 @@ namespace SushiRuntime
     namespace Internal::Execution
     {
         /**
-         * @brief Holds steps of a chained plan added to a command graph node by node, each after
-         *        the nodes its lane plan keeps edges from, so independent lanes run at once.
+         * @brief Holds steps of a chained plan recorded node by node, each after the nodes its lane
+         *        plan keeps edges from, so independent lanes run at once, with the plan's idle
+         *        kernels before the first step's roots and after the last step's sinks.
          * @see docs/design/GRAPH_REPLAY/REPLAY_COST_MODEL.md
          */
         class ExplicitRecordedGraph final : public Internal::Graph::RecordedSteps,
@@ -84,7 +86,7 @@ namespace SushiRuntime
                 }
 
                 /** @brief Submits the recorded steps, after the replay in flight when they read words. */
-                void submit(sycl::queue& queue) override
+                void submit(sycl::queue& queue, std::size_t /*before_drain*/) override
                 {
                     executable_.submit(queue);
                 }
@@ -110,15 +112,22 @@ namespace SushiRuntime
                  */
                 [[nodiscard]] bool refresh() override;
 
-            private:
-                /** @brief Adds every copy of the plan's nodes to a new graph and returns it. */
-                [[nodiscard]] ModifiableGraph record() const;
+                /**
+                 * @brief Returns the layout, size and predicted step time the graph was recorded
+                 *        with.
+                 */
+                [[nodiscard]] ReplayStatistics statistics() const override;
 
-                sycl::context context_;           /**< The context the graph is recorded in. */
-                sycl::device device_;             /**< The device the graph runs on. */
-                LanePlan lanes_;                  /**< The lanes and edges each copy is recorded with. */
+            private:
+                /**
+                 * @brief Records every copy of the plan's nodes into a new graph and returns it.
+                 */
+                [[nodiscard]] ModifiableGraph record();
+
+                /** @brief The private out-of-order queue the nodes are recorded through. */
+                sycl::queue recording_;
+                LanePlan lanes_; /**< The lanes, edges and idle kernels recorded. */
                 std::vector<std::uint32_t> ends_; /**< Positions no kept edge leaves, which end a copy. */
-                std::size_t starts_ = 0;          /**< Nodes no kept edge enters, which start a copy. */
                 std::size_t copies_;              /**< Steps the graph holds. */
                 bool updatable_;                  /**< Whether the graph was finalized updatable. */
                 Profile::Collector& collector_;   /**< Records the zones of recording and refresh. */

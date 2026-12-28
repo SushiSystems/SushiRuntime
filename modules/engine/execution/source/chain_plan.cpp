@@ -37,6 +37,7 @@
 #include <SushiRuntime/task/node.hpp>
 #include <SushiRuntime/log/logger.hpp>
 #include <SushiRuntime/task/node_placement.hpp>
+#include <SushiRuntime/task/submit_form.hpp>
 #include <SushiRuntime/task/usm_placement_memory.hpp>
 #include <SushiRuntime/execution/execution_log_category.hpp>
 #include <SushiRuntime/graph/compiled_graph.hpp>
@@ -275,8 +276,18 @@ namespace SushiRuntime
             }
 
             /**
+             * @brief Reports whether the body of @p node only submits, the same work at every run,
+             *        so another body may run before or after it on the same thread.
+             */
+            bool only_submits(const Internal::Graph::Node& node) noexcept
+            {
+                return node.submit_form == Internal::Graph::SubmitForm::Fixed;
+            }
+
+            /**
              * @brief Reports whether the chain may run in turn every pair of HOST nodes the plan
-             *        leaves unordered.
+             *        leaves unordered: a pair of bodies that only submit, or, under the rule that
+             *        admits them, a pair that shares no byte.
              * @param graph The plan @p order was built from, after capture_base_state().
              * @param order A topological order of every non-sentinel node of the plan.
              * @see docs/design/GRAPH_REPLAY/README.md
@@ -288,8 +299,9 @@ namespace SushiRuntime
                 return for_each_unordered_host_pair(graph, order,
                     [rule](const Internal::Graph::Node& earlier, const Internal::Graph::Node& later)
                     {
-                        return rule == UnorderedHostWork::InTurnWhenDisjoint &&
-                               share_no_declared_byte(earlier, later);
+                        return (only_submits(earlier) && only_submits(later)) ||
+                               (rule == UnorderedHostWork::InTurnWhenDisjoint &&
+                                share_no_declared_byte(earlier, later));
                     });
             }
         } // namespace

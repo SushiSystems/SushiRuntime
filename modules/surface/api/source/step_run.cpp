@@ -269,12 +269,12 @@ namespace SushiRuntime
             const bool repeats = sync != StepSync::AtEnd || expected_invocations != 1;
             const DrivenRun driven(context.runs_in_flight(), plan_in_flight(target, repeats));
             const std::uint64_t started_ns = engine.clock().now_ns();
-            const Result<std::size_t> stepped =
+            const Result<SteppedRun> stepped =
                 run_layer_steps(layer, target, keep_going, context, engine, hooked_sync,
                                 expected_invocations);
             if (!stepped)
                 return make_error(stepped.error());
-            const std::size_t executed = *stepped;
+            const std::size_t executed = stepped->steps;
             const double run_seconds = static_cast<double>(engine.clock().now_ns() - started_ns) * 1e-9;
 
             const ExecutionMetrics after = engine.metrics();
@@ -283,6 +283,7 @@ namespace SushiRuntime
             fill_run_report(report, context, before, after, total_tasks);
             report.cancelled = engine.cancel_signal().is_cancelled();
             report.layer = layer;
+            report.replay = stepped->replay;
 
             // Only explicit transfers are counted; implicit USM migration is not.
             write_run_counters(context.profile_collector(), before, after, total_tasks,

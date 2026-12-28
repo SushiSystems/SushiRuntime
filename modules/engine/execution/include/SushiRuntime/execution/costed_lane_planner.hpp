@@ -30,6 +30,8 @@
 
 #pragma once
 
+#include <cstdint>
+
 #include <SushiRuntime/core/export.hpp>
 #include <SushiRuntime/execution/lane_planner.hpp>
 #include <SushiRuntime/execution/replay_costs.hpp>
@@ -48,6 +50,9 @@ namespace SushiRuntime
         class SUSHIRUNTIME_API CostedLanePlanner final : public LanePlanner
         {
             public:
+                /** @brief The most lanes the planner schedules a plan onto, however wide it is. */
+                static constexpr std::uint32_t K_MOST_LANES = 128;
+
                 /**
                  * @brief Builds the planner of a device with @p costs, whose nodes cost what @p nodes gives.
                  * @param nodes Outlives this object.

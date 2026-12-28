@@ -31,6 +31,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <string>
 
 #include <SushiRuntime/machine/pin_policy.hpp>
@@ -101,6 +102,34 @@ namespace SushiRuntime
              * @see docs/design/GRAPH_REPLAY/LANE_RACE.md
              */
             ReplayLanes replay_lanes = ReplayLanes::Costed;
+
+            /**
+             * @brief Lays a replayed plan's nodes out on this many lanes and races nothing, under
+             *        ReplayLanes::Costed; 0 lets the cost model and the race choose.
+             * @see docs/design/GRAPH_REPLAY/REPLAY_COST_MODEL.md
+             */
+            std::uint32_t replay_lane_count = 0;
+
+            /**
+             * @brief Races the candidate layouts on a replayed plan's own steps; off, the layout
+             *        the cost model predicts fastest is kept.
+             * @see docs/design/GRAPH_REPLAY/LANE_RACE.md
+             */
+            bool replay_race = true;
+
+            /**
+             * @brief Caps the nodes one launch of a replayed plan records, so a plan of half as
+             *        many or fewer runs several steps a launch.
+             * @see docs/design/GRAPH_REPLAY/REPLAY_COST_MODEL.md
+             */
+            std::size_t replay_launch_nodes = 16;
+
+            /**
+             * @brief Replays on every device that reports the oneAPI graph extension, also one of a
+             *        backend layer 2 was not verified on; off by default.
+             * @see docs/design/GRAPH_REPLAY/README.md
+             */
+            bool replay_unverified_backends = false;
 
             /**
              * @brief Maps Device USM on guarded host pages that fault outside the runtime's kernels

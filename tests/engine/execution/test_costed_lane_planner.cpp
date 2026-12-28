@@ -39,6 +39,7 @@
 #include <SushiRuntime/execution/lane_plan.hpp>
 #include <SushiRuntime/execution/replay_costs.hpp>
 #include <SushiRuntime/execution/stated_node_costs.hpp>
+#include <SushiRuntime/report/replay_statistics.hpp>
 
 using namespace SushiRuntime;
 using namespace SushiRuntime::Internal::Execution;
@@ -55,12 +56,20 @@ namespace
         return ChainDag(16, edges);
     }
 
-    /** @brief Returns costs with @p lane_ns per lane, a microsecond per node and no other cost. */
-    ReplayCosts costs_with_lane(double lane_ns)
+    /** @brief Returns a node 0 before nodes 1 and 2, both before node 3. */
+    ChainDag diamond()
+    {
+        return ChainDag(4, {{0, 1}, {0, 2}, {1, 3}, {2, 3}});
+    }
+
+    /**
+     * @brief Returns costs of @p issue_ns between two starts, @p edge_ns an edge and no other cost.
+     */
+    ReplayCosts costs_of(double issue_ns, double edge_ns)
     {
         ReplayCosts costs;
-        costs.node_ns = 1000.0;
-        costs.lane_ns = lane_ns;
+        costs.issue_ns = issue_ns;
+        costs.edge_ns = edge_ns;
         return costs;
     }
 
@@ -76,23 +85,27 @@ namespace
     }
 } // namespace
 
-/** @brief Tests that four independent chains take four lanes when a lane costs little. */
-TEST(Small_CostedLanePlanner, IndependentChainsTakeALaneEachWhenLanesAreCheap)
+/**
+ * @brief Tests that four independent chains of four 1000 ns nodes take a lane each when nodes start
+ *        100 ns apart: the last chain starts at 300 and ends 4000 later.
+ */
+TEST(Small_CostedLanePlanner, IndependentChainsTakeALaneEachWhenNodesOverlap)
 {
     const StatedNodeCosts nodes(std::vector<double>(16, 1000.0));
 
-    const LanePlan plan = CostedLanePlanner(costs_with_lane(100.0), nodes).plan(four_chains());
+    const LanePlan plan = CostedLanePlanner(costs_of(100.0, 0.0), nodes).plan(four_chains());
 
     EXPECT_EQ(plan.lanes, 4u);
-    EXPECT_DOUBLE_EQ(plan.predicted_ns, 4400.0);
+    EXPECT_EQ(plan.layout, RecordedLayout::CostedLanes);
+    EXPECT_DOUBLE_EQ(plan.predicted_ns, 4300.0);
 }
 
-/** @brief Tests that the same chains stay on one lane when a lane costs more than a chain. */
-TEST(Small_CostedLanePlanner, CostlyLanesKeepOneLane)
+/** @brief Tests that a diamond stays on one lane when an edge between lanes outlasts its nodes. */
+TEST(Small_CostedLanePlanner, CostlyEdgesKeepOneLane)
 {
-    const StatedNodeCosts nodes(std::vector<double>(16, 1000.0));
+    const StatedNodeCosts nodes(std::vector<double>(4, 1000.0));
 
-    const LanePlan plan = CostedLanePlanner(costs_with_lane(100000.0), nodes).plan(four_chains());
+    const LanePlan plan = CostedLanePlanner(costs_of(0.0, 100000.0), nodes).plan(diamond());
 
     EXPECT_EQ(plan.lanes, 1u);
 }
@@ -102,7 +115,7 @@ TEST(Small_CostedLanePlanner, ATiedPredictionKeepsFewerLanes)
 {
     const StatedNodeCosts nodes(std::vector<double>(2, 1000.0));
 
-    const LanePlan plan = CostedLanePlanner(costs_with_lane(1000.0), nodes).plan(ChainDag(2, {}));
+    const LanePlan plan = CostedLanePlanner(costs_of(1000.0, 0.0), nodes).plan(ChainDag(2, {}));
 
     EXPECT_EQ(plan.lanes, 1u);
 }
@@ -111,9 +124,8 @@ TEST(Small_CostedLanePlanner, ATiedPredictionKeepsFewerLanes)
 TEST(Small_CostedLanePlanner, EveryDependencyHoldsOnTheChosenLanes)
 {
     const StatedNodeCosts nodes({1000.0, 5000.0, 5000.0, 1000.0});
-    const ChainDag diamond(4, {{0, 1}, {0, 2}, {1, 3}, {2, 3}});
 
-    const LanePlan plan = CostedLanePlanner(costs_with_lane(100.0), nodes).plan(diamond);
+    const LanePlan plan = CostedLanePlanner(costs_of(100.0, 0.0), nodes).plan(diamond());
 
     EXPECT_EQ(plan.lanes, 2u);
     EXPECT_TRUE(orders(plan, 0, 1));

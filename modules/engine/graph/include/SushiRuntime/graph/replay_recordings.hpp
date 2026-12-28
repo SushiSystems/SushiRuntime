@@ -34,6 +34,7 @@
 #include <utility>
 
 #include <SushiRuntime/graph/recorded_steps.hpp>
+#include <SushiRuntime/graph/replay_payback.hpp>
 
 namespace SushiRuntime
 {
@@ -41,7 +42,7 @@ namespace SushiRuntime
     {
         /**
          * @brief Holds what layer 2 recorded for one plan: one step, several steps as one launch,
-         *        and why the plan never replays or launches one step at a time.
+         *        what recording cost it, and why it never replays or launches one step at a time.
          * @see docs/design/GRAPH_REPLAY/REPLAY_COST_MODEL.md
          */
         class ReplayRecordings final
@@ -84,6 +85,14 @@ namespace SushiRuntime
                 [[nodiscard]] bool was_reused() const noexcept
                 {
                     return reused_;
+                }
+
+                /**
+                 * @brief Returns the account of what recording the plan cost and its replays saved.
+                 */
+                [[nodiscard]] ReplayPayback& payback() noexcept
+                {
+                    return payback_;
                 }
 
                 /** @brief Keeps @p recorded as the plan's recording of one step. */
@@ -159,6 +168,7 @@ namespace SushiRuntime
                     drop();
                     refusal_ = nullptr;
                     reused_ = false;
+                    payback_ = ReplayPayback{};
                 }
 
             private:
@@ -168,6 +178,7 @@ namespace SushiRuntime
                 bool launch_refused_ = false;           /**< Whether recording a launch failed. */
                 bool rebound_ = false;                  /**< Whether a reuse rebound the nodes since the last settle. */
                 bool reused_ = false;                   /**< Whether the plan was reused since it was composed. */
+                ReplayPayback payback_; /**< What recording cost and replaying saved. */
         };
 
     } // namespace Graph

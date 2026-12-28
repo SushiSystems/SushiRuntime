@@ -386,7 +386,12 @@ refreshes it through `RecordedSteps::refreshable()` when the recording offers a
 `RefreshableSteps` (`refreshable_steps.hpp`), and else drops it with `drop_step()` or
 `drop_launch()`; `mark_settled()` ends the rebound state. `was_reused()` stays set until the plan is
 composed again, so the next recording knows the plan is reused. `drop()` forgets both recordings and
-the failed launch. A recomposition calls `clear()`, which forgets the refusal and the reuse too.
+the failed launch. A recomposition calls `clear()`, which forgets the refusal, the reuse and the
+payback account too. `ReplayPayback` (`replay_payback.hpp`) is that account: the time the plan's
+recordings took since a reuse last made one stale, and the steps replayed for it. `close()` answers
+whether four accounts in a row saved less than they cost
+([the replay's page](../execution/source/chain_replay.md#a-recording-that-never-pays)).
+`RecordedSteps::statistics()` says how a recording is laid out, and `RunReport::replay` carries it.
 Grouping these in one type lets another kind of recording change one header, not the chain plan.
 
 A `CompiledGraph` also holds `profiling`, which says the run in flight dispatches its device nodes on the

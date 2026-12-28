@@ -29,7 +29,12 @@ scheduler's kernel nodes are then submitted by one thread per device, on top of 
 `docs/design/GRAPH_REPLAY/SUBMIT_FUNNEL.md`), and `replay_lanes`, which lays a replayed plan's
 nodes out as the fastest of a cost model's lanes, every edge and one lane, raced on the plan's
 first steps (`ReplayLanes::Costed`, the default), as one lane (`Single`) or with every dependency as
-an edge (`EveryEdge`; see `docs/design/GRAPH_REPLAY/LANE_RACE.md`). `node_name` and `labels` describe the machine to
+an edge (`EveryEdge`; see `docs/design/GRAPH_REPLAY/LANE_RACE.md`). Four fields narrow a replay for a
+comparison or a study: `replay_lane_count` asks for a lane count, `replay_race` turned off keeps the
+layout the cost model predicts, `replay_launch_nodes` bounds the nodes of one launch, and
+`replay_unverified_backends` replays on a backend the runtime's tests have not covered. None of them
+changes the bytes a run leaves, and `RunReport::replay` says what was recorded.
+`node_name` and `labels` describe the machine to
 `topology()`. `device_profile_file` names the device profile file the runtime reads once at create
 and prices its planned copies by (`modules/engine/device_profile/README.md`); it seeds the profiles
 the partitioner reads once `set_work_sharing()` turns sharing on, and turns nothing on itself; empty prices them by their

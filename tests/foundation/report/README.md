@@ -17,8 +17,14 @@ every tick stops allocating after the first run.
 
 ### `ResetZeroesTheOutcomeAndTheCounts`
 
-`reset()` returns success, cancellation, the task count, the layer and the distributed count to
-their constructed values.
+`reset()` returns success, cancellation, the task count, the layer, the replay statistics and the
+distributed count to their constructed values.
+
+## test_replay_statistics.cpp
+
+| Test | What it proves |
+| --- | --- |
+| `Small_ReplayStatistics.EachLayoutHasItsName` | `name_of()` gives each `RecordedLayout` the name a log line and a CSV column carry. |
 
 ## test_partition_report.cpp
 

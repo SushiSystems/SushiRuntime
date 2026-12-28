@@ -25,7 +25,7 @@
  * @file replay_cost_source.hpp
  * @brief Declares ReplayCostSource, the port a costed lane planner reads a device's costs from.
  * @author Mustafa Garip
- * @see docs/design/GRAPH_REPLAY/REPLAY_COST_MODEL.md
+ * @see docs/design/GRAPH_REPLAY/ROOTS_AND_SINKS.md
  */
 
 #pragma once
@@ -41,7 +41,7 @@ namespace SushiRuntime
     {
         /**
          * @brief Gives the replay costs of the device a queue runs on.
-         * @see docs/design/GRAPH_REPLAY/REPLAY_COST_MODEL.md
+         * @see docs/design/GRAPH_REPLAY/ROOTS_AND_SINKS.md
          */
         class ReplayCostSource
         {

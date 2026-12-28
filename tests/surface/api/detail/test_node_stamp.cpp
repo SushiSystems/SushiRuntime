@@ -220,6 +220,19 @@ TEST(Small_NodeStamp, TheStampHoldsThePromiseToOrderAfterDependencies)
     EXPECT_FALSE(Detail::NodeStamp(NodeOptions{}, nullptr).orders_after_dependencies);
 }
 
+/**
+ * @brief Tests that a stamp holds the promise to submit fixed work, and none when the options made
+ *        none.
+ */
+TEST(Small_NodeStamp, TheStampHoldsThePromiseToSubmitFixedWork)
+{
+    NodeOptions promised;
+    promised.submits_fixed_work = true;
+
+    EXPECT_TRUE(Detail::NodeStamp(promised, nullptr).submits_fixed_work);
+    EXPECT_FALSE(Detail::NodeStamp(NodeOptions{}, nullptr).submits_fixed_work);
+}
+
 /** @brief Tests that the stamp holds a copy, so a source that changes after stamping does not reach it. */
 TEST(Small_NodeStamp, TheStampHoldsACopyAndNotTheCallersStorage)
 {

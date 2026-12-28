@@ -59,7 +59,7 @@ namespace
             }
 
             /** @brief Submits nothing; no test calls it. */
-            void submit(sycl::queue&) override
+            void submit(sycl::queue&, std::size_t) override
             {
 
             }

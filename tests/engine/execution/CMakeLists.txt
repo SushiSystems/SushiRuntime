@@ -21,9 +21,11 @@ sushiruntime_add_module_tests(
         test_chain_run.cpp
         test_chained_run_mark.cpp
         test_costed_lane_planner.cpp
+        test_drift_watch.cpp
         test_dropped_dispatches.cpp
         test_every_edge_planner.cpp
         test_execution_engine.cpp
+        test_fixed_lane_planner.cpp
         test_host_step_plan.cpp
         test_host_step_run.cpp
         test_lane_plan.cpp
@@ -31,6 +33,7 @@ sushiruntime_add_module_tests(
         test_launch_budget.cpp
         test_ledger_node_costs.cpp
         test_raced_steps.cpp
+        test_replay_price.cpp
         test_run_failures.cpp
         test_run_marker.cpp
         test_run_observer_registry.cpp

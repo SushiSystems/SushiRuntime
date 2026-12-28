@@ -30,6 +30,7 @@
 
 #include "lane_candidates.hpp"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -44,16 +45,22 @@
 #include <SushiRuntime/observability/profiling_ledger.hpp>
 #include <SushiRuntime/profile/profile.hpp>
 #include <SushiRuntime/report/node_event_record.hpp>
+#include <SushiRuntime/report/replay_statistics.hpp>
 #include <SushiRuntime/task/node.hpp>
 #include <SushiRuntime/execution/chain_dag.hpp>
 #include <SushiRuntime/execution/costed_lane_planner.hpp>
 #include <SushiRuntime/execution/every_edge_planner.hpp>
 #include <SushiRuntime/execution/execution_log_category.hpp>
+#include <SushiRuntime/execution/fixed_lane_planner.hpp>
 #include <SushiRuntime/execution/ledger_node_costs.hpp>
 #include <SushiRuntime/execution/replay_cost_source.hpp>
+#include <SushiRuntime/execution/replay_price.hpp>
 #include <SushiRuntime/execution/runtime_context.hpp>
+#include <SushiRuntime/execution/runtime_settings.hpp>
 #include <SushiRuntime/execution/single_lane_planner.hpp>
 #include <SushiRuntime/execution/wave_node_costs.hpp>
+
+#include "lane_schedule.hpp"
 
 namespace SushiRuntime
 {
@@ -62,15 +69,6 @@ namespace SushiRuntime
         namespace
         {
             using Internal::Graph::Node;
-
-            /** @brief Names the cost model's plan in the race's log line. */
-            constexpr const char* K_COSTED = "costed";
-
-            /** @brief Names the plan with every dependency as an edge. */
-            constexpr const char* K_EVERY_EDGE = "every-edge";
-
-            /** @brief Names the plan on one lane. */
-            constexpr const char* K_ONE_LANE = "one-lane";
 
             /** @brief Returns the work-items @p device holds at once: its compute units times a work-group. */
             std::uint64_t resident_items(const sycl::device& device)
@@ -101,70 +99,114 @@ namespace SushiRuntime
             }
 
             /**
-             * @brief Returns the lanes a costed planner chooses for @p dag from the costs of
-             *        @p queue's device, or one lane when they are not known.
+             * @brief Returns whether @p a and @p b record the same graph, whatever their lanes are
+             *        called.
              */
-            LanePlan costed_lanes(RuntimeContext& context, const Internal::Graph::CompiledGraph& graph,
-                                  sycl::queue& queue, const ChainDag& dag)
-            {
-                const std::optional<ReplayCosts> costs = context.replay_costs().costs_on(queue);
-                if (!costs)
-                    return SingleLanePlanner().plan(dag);
-                const std::vector<Node*>& order = graph.chain.order;
-                const WaveNodeCosts waves(widths_of(order), costs->node_ns, resident_items(queue.get_device()));
-                std::vector<NodeEventRecord> records;
-                graph.profiling_ledger.read(records);
-                const LedgerNodeCosts measured(records, registrations_of(order), waves);
-                return CostedLanePlanner(*costs, measured).plan(dag);
-            }
-
-            /** @brief Returns whether @p a and @p b add the same nodes in the same order with the same edges. */
             bool records_alike(const LanePlan& a, const LanePlan& b) noexcept
             {
                 return a.record_order == b.record_order && a.edge_offsets == b.edge_offsets &&
-                       a.edge_sources == b.edge_sources;
+                       a.edge_sources == b.edge_sources && a.opens_idle == b.opens_idle &&
+                       a.closes_idle == b.closes_idle;
             }
 
-            /** @brief Appends @p plan to @p candidates under @p name unless a candidate records alike. */
-            void add_distinct(std::vector<LaneCandidate>& candidates, const char* name, LanePlan plan)
+            /** @brief Appends @p plan to @p candidates unless a candidate records alike. */
+            void add_distinct(std::vector<LanePlan>& candidates, LanePlan plan)
             {
-                for (const LaneCandidate& kept : candidates)
-                    if (records_alike(kept.plan, plan))
+                for (const LanePlan& kept : candidates)
+                    if (records_alike(kept, plan))
                         return;
-                candidates.push_back(LaneCandidate{name, std::move(plan)});
+                candidates.push_back(std::move(plan));
+            }
+
+            /**
+             * @brief Returns the candidates of a plan wider than one node whose device costs are
+             *        @p costs, the shortest predicted step first.
+             */
+            std::vector<LanePlan> priced_candidates(const RuntimeSettings& settings,
+                                                    const Internal::Graph::CompiledGraph& graph,
+                                                    sycl::queue& queue, const ChainDag& dag,
+                                                    const ReplayCosts& costs)
+            {
+                const std::vector<Node*>& order = graph.chain.order;
+                const WaveNodeCosts waves(widths_of(order), costs.node_ns,
+                                          resident_items(queue.get_device()));
+                std::vector<NodeEventRecord> records;
+                graph.profiling_ledger.read(records);
+                const LedgerNodeCosts measured(records, registrations_of(order), waves);
+
+                std::vector<LanePlan> candidates;
+                if (settings.replay_lane_count != 0)
+                {
+                    candidates.push_back(
+                        FixedLanePlanner(settings.replay_lane_count, costs, measured).plan(dag));
+                    return candidates;
+                }
+
+                const std::vector<double> node_ns = costs_by_position(dag, measured);
+                LanePlan costed = CostedLanePlanner(costs, measured).plan(dag);
+                // One costed lane is the plan's own lane in another order, so it is not raced.
+                if (costed.lanes > 1)
+                    candidates.push_back(std::move(costed));
+                add_distinct(candidates,
+                             with_cheapest_ends(EveryEdgePlanner().plan(dag), node_ns, costs));
+                add_distinct(candidates,
+                             with_cheapest_ends(SingleLanePlanner().plan(dag), node_ns, costs));
+                std::stable_sort(candidates.begin(), candidates.end(),
+                                 [](const LanePlan& a, const LanePlan& b)
+                                 {
+                                     return a.predicted_ns < b.predicted_ns;
+                                 });
+                if (!settings.replay_race)
+                    candidates.resize(1);
+                return candidates;
+            }
+
+            /** @brief Returns the candidates under ReplayLanes::Costed. */
+            std::vector<LanePlan> costed_candidates(RuntimeContext& context,
+                                                    const Internal::Graph::CompiledGraph& graph,
+                                                    sycl::queue& queue, const ChainDag& dag)
+            {
+                const RuntimeSettings& settings = context.settings();
+                std::vector<LanePlan> candidates;
+                if (dag.width() > 1)
+                    if (const std::optional<ReplayCosts> costs =
+                            context.replay_costs().costs_on(queue))
+                        return priced_candidates(settings, graph, queue, dag, *costs);
+
+                candidates.push_back(SingleLanePlanner().plan(dag));
+                if (dag.width() > 1 && settings.replay_race && settings.replay_lane_count == 0)
+                    add_distinct(candidates, EveryEdgePlanner().plan(dag));
+                return candidates;
             }
         } // namespace
 
-        std::vector<LaneCandidate> lane_candidates(RuntimeContext& context, const Internal::Graph::CompiledGraph& graph,
-                                                   sycl::queue& queue)
+        std::vector<LanePlan> lane_candidates(RuntimeContext& context,
+                                              const Internal::Graph::CompiledGraph& graph,
+                                              sycl::queue& queue)
         {
             SR_ZONE(context.profile_collector(), "chain.lanes");
             const ChainDag dag = ChainDag::of(graph.chain.order);
-            std::vector<LaneCandidate> candidates;
+            std::vector<LanePlan> candidates;
             switch (context.settings().replay_lanes)
             {
                 case ReplayLanes::EveryEdge:
-                    add_distinct(candidates, K_EVERY_EDGE, EveryEdgePlanner().plan(dag));
+                    candidates.push_back(EveryEdgePlanner().plan(dag));
                     break;
                 case ReplayLanes::Single:
-                    add_distinct(candidates, K_ONE_LANE, SingleLanePlanner().plan(dag));
+                    candidates.push_back(SingleLanePlanner().plan(dag));
                     break;
                 case ReplayLanes::Costed:
-                    if (dag.width() <= 1)
-                    {
-                        add_distinct(candidates, K_ONE_LANE, SingleLanePlanner().plan(dag));
-                        break;
-                    }
-                    add_distinct(candidates, K_COSTED, costed_lanes(context, graph, queue, dag));
-                    add_distinct(candidates, K_EVERY_EDGE, EveryEdgePlanner().plan(dag));
-                    add_distinct(candidates, K_ONE_LANE, SingleLanePlanner().plan(dag));
+                    candidates = costed_candidates(context, graph, queue, dag);
                     break;
             }
-            for (const LaneCandidate& candidate : candidates)
+            for (const LanePlan& candidate : candidates)
                 SR_LOG_DEBUG(K_EXECUTION_LOG_CATEGORY,
-                             "A plan of {} nodes, {} edges and width {} may be recorded {}: {} edges on {} lanes.",
-                             dag.size(), dag.edge_count(), dag.width(), candidate.name, candidate.plan.edge_count(),
-                             candidate.plan.lanes);
+                             "A plan of {} nodes, {} edges and width {} may be recorded {}: {} "
+                             "edges on {} lanes, "
+                             "{} idle kernels.",
+                             dag.size(), dag.edge_count(), dag.width(), name_of(candidate.layout),
+                             candidate.edge_count(), candidate.lanes,
+                             (candidate.opens_idle ? 1 : 0) + (candidate.closes_idle ? 1 : 0));
             return candidates;
         }
 

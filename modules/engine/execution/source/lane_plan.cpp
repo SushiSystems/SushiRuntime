@@ -23,7 +23,7 @@
 
 /**
  * @file lane_plan.cpp
- * @brief Implements plan_on_lanes(), which keeps the edges a lane assignment needs.
+ * @brief Implements LanePlan's roots and sinks and plan_on_lanes(), which keeps the edges needed.
  * @author Mustafa Garip
  * @see docs/design/GRAPH_REPLAY/REPLAY_COST_MODEL.md
  */
@@ -48,6 +48,26 @@ namespace SushiRuntime
             /** @brief Marks a lane with no node added yet. */
             constexpr std::uint32_t K_NO_NODE = static_cast<std::uint32_t>(-1);
         } // namespace
+
+        std::size_t LanePlan::root_count() const noexcept
+        {
+            std::size_t roots = 0;
+            for (std::size_t node = 0; node < lane_of.size(); ++node)
+                roots += sources_of(node).empty() ? 1 : 0;
+            return roots;
+        }
+
+        std::vector<std::uint32_t> LanePlan::sinks() const
+        {
+            std::vector<bool> left(lane_of.size(), false);
+            for (const std::uint32_t source : edge_sources)
+                left[source] = true;
+            std::vector<std::uint32_t> ends;
+            for (std::size_t node = 0; node < left.size(); ++node)
+                if (!left[node])
+                    ends.push_back(static_cast<std::uint32_t>(node));
+            return ends;
+        }
 
         LanePlan plan_on_lanes(const ChainDag& dag, std::uint32_t lanes, std::vector<std::uint32_t> lane_of,
                                std::vector<std::uint32_t> record_order)

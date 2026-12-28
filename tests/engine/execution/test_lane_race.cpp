@@ -42,134 +42,281 @@ using namespace SushiRuntime::Internal::Execution;
 
 namespace
 {
-    static_assert(LaneRace::K_TIMED_ROUNDS >= 2, "A test below times each candidate in two rounds.");
+    /** @brief The untimed submissions of the leader every race below starts with. */
+    constexpr std::size_t K_LEAD = 4;
 
     /**
-     * @brief Returns the turns of @p race up to its decision; a candidate's n-th timed turn takes
-     *        @p elapsed_ns of it at n, or its last entry past the end.
+     * @brief Turns of a race on runs of one submission before its first timed one, with one other
+     *        candidate.
      */
-    std::vector<LaneRace::Turn> run_out(LaneRace& race, const std::vector<std::vector<std::uint64_t>>& elapsed_ns)
+    constexpr std::size_t K_UNTIMED_OF_TWO = K_LEAD + 1;
+
+    /**
+     * @brief Turns of a race on runs of one submission before its first timed one, with two other
+     *        candidates.
+     */
+    constexpr std::size_t K_UNTIMED_OF_THREE = K_LEAD + 2;
+
+    static_assert(LaneRace::K_ROUNDS == 5 && LaneRace::K_DROP_ROUNDS == 2,
+                  "The tests below state five rounds' times.");
+
+    /**
+     * @brief Plays @p race to its decision on runs of @p run submissions and returns its turns; a
+     *        candidate's n-th timed turn takes entry n of @p submission_ns a submission.
+     */
+    std::vector<LaneRace::Turn> play(LaneRace& race,
+                                     const std::vector<std::vector<std::uint64_t>>& submission_ns,
+                                     std::size_t run)
     {
         std::vector<LaneRace::Turn> turns;
-        std::vector<std::size_t> timed(elapsed_ns.size(), 0);
+        std::vector<std::size_t> timed(submission_ns.size(), 0);
+        std::size_t left = 0;
         while (!race.is_decided())
         {
-            const LaneRace::Turn turn = race.next();
+            const bool starts_run = left == 0;
+            left = starts_run ? run : left;
+            const LaneRace::Turn turn = race.next(left, starts_run);
+            const std::uint64_t each =
+                turn.is_timed ? submission_ns[turn.candidate][timed[turn.candidate]++] : 0;
+            race.advance(each * turn.submissions);
+            left -= turn.submissions;
             turns.push_back(turn);
-            std::uint64_t elapsed = 0;
-            if (turn.is_timed)
-            {
-                const std::vector<std::uint64_t>& times = elapsed_ns[turn.candidate];
-                elapsed = times[std::min(timed[turn.candidate]++, times.size() - 1)];
-            }
-            race.advance(elapsed);
         }
         return turns;
     }
 
-    /** @brief Returns the candidate of each turn in @p turns. */
-    std::vector<std::size_t> candidates_of(const std::vector<LaneRace::Turn>& turns)
+    /**
+     * @brief Returns the five rounds' times of a candidate whose every submission takes @p each_ns.
+     */
+    std::vector<std::uint64_t> steady(std::uint64_t each_ns)
+    {
+        return std::vector<std::uint64_t>(LaneRace::K_ROUNDS, each_ns);
+    }
+
+    /** @brief Returns the candidates of @p count turns of @p turns from @p first on. */
+    std::vector<std::size_t> candidates_of(const std::vector<LaneRace::Turn>& turns,
+                                           std::size_t first, std::size_t count)
     {
         std::vector<std::size_t> candidates;
-        for (const LaneRace::Turn& turn : turns)
-            candidates.push_back(turn.candidate);
+        for (std::size_t turn = first; turn < first + count; ++turn)
+            candidates.push_back(turns[turn].candidate);
         return candidates;
     }
 
-    /** @brief Moves @p race past the first candidate's lead turns. */
-    void run_lead(LaneRace& race)
+    /** @brief Returns @p candidates in rising order. */
+    std::vector<std::size_t> sorted(std::vector<std::size_t> candidates)
     {
-        for (std::size_t turn = 0; turn < LaneRace::K_LEAD_TURNS; ++turn)
-            race.advance(0);
+        std::sort(candidates.begin(), candidates.end());
+        return candidates;
     }
 
-    /** @brief Returns whether any turn in @p turns is timed. */
-    bool any_timed(const std::vector<LaneRace::Turn>& turns)
+    /**
+     * @brief Moves @p race past the leader's lead and one submission of each of @p others
+     *        candidates.
+     */
+    void run_untimed(LaneRace& race, std::size_t others)
     {
-        return std::any_of(turns.begin(), turns.end(), [](const LaneRace::Turn& turn) { return turn.is_timed; });
+        for (std::size_t left = K_LEAD + others; left > 0; --left)
+        {
+            static_cast<void>(race.next(1, false));
+            race.advance(0);
+        }
     }
 } // namespace
 
-/** @brief Tests that the first candidate leads alone, then each other one warms once in order, untimed. */
-TEST(Small_LaneRace, TheFirstCandidateLeadsThenTheOthersWarmInOrder)
+/**
+ * @brief Tests that the leader leads alone, then each other candidate runs once in order, untimed.
+ */
+TEST(Small_LaneRace, TheLeaderLeadsThenTheOthersRunOnceInOrder)
 {
-    LaneRace race(3);
-    std::vector<std::size_t> expected(LaneRace::K_LEAD_TURNS, 0);
-    expected.push_back(1);
-    expected.push_back(2);
+    LaneRace race(3, 0, K_LEAD);
 
-    const std::vector<LaneRace::Turn> turns = run_out(race, {{100}, {100}, {100}});
-    const auto untimed_end = turns.begin() + static_cast<std::ptrdiff_t>(LaneRace::K_LEAD_TURNS + 2);
-    const std::vector<LaneRace::Turn> untimed(turns.begin(), untimed_end);
+    const std::vector<LaneRace::Turn> turns =
+        play(race, {steady(100), steady(100), steady(100)}, 1);
 
-    EXPECT_EQ(candidates_of(untimed), expected);
-    EXPECT_FALSE(any_timed(untimed));
+    EXPECT_EQ(candidates_of(turns, 0, K_UNTIMED_OF_THREE),
+              (std::vector<std::size_t>{0, 0, 0, 0, 1, 2}));
+    EXPECT_FALSE(turns[K_UNTIMED_OF_THREE - 1].is_timed);
+    EXPECT_TRUE(turns[K_UNTIMED_OF_THREE].is_timed);
 }
 
-/** @brief Tests that a round times one turn of each candidate, in candidate order. */
-TEST(Small_LaneRace, ARoundTimesOneTurnOfEachCandidateInOrder)
+/** @brief Tests that every round times one burst of each candidate. */
+TEST(Small_LaneRace, ARoundTimesOneBurstOfEachCandidate)
 {
-    LaneRace race(2);
+    LaneRace race(3, 0, K_LEAD);
 
-    const std::vector<LaneRace::Turn> turns = run_out(race, {{100}, {100}});
-    const auto first_timed = turns.begin() + static_cast<std::ptrdiff_t>(LaneRace::K_LEAD_TURNS + 1);
-    const std::vector<LaneRace::Turn> round(first_timed, first_timed + 2);
+    const std::vector<LaneRace::Turn> turns =
+        play(race, {steady(100), steady(100), steady(100)}, 1);
 
-    EXPECT_EQ(candidates_of(round), (std::vector<std::size_t>{0, 1}));
-    EXPECT_TRUE(round[0].is_timed && round[1].is_timed);
+    EXPECT_EQ(turns.size(), K_UNTIMED_OF_THREE + 3 * LaneRace::K_ROUNDS);
+    EXPECT_EQ(sorted(candidates_of(turns, K_UNTIMED_OF_THREE, 3)),
+              (std::vector<std::size_t>{0, 1, 2}));
+    EXPECT_EQ(sorted(candidates_of(turns, turns.size() - 3, 3)),
+              (std::vector<std::size_t>{0, 1, 2}));
 }
 
-/** @brief Tests that a race of three takes the lead, two warm turns and K_TIMED_ROUNDS timed turns of each. */
-TEST(Small_LaneRace, ARaceTakesTheLeadTheWarmTurnsAndEveryRound)
+/**
+ * @brief Tests that the candidates change places between rounds, so none always follows the same
+ *        one.
+ */
+TEST(Small_LaneRace, TheOrderOfTheCandidatesChangesBetweenRounds)
 {
-    LaneRace race(3);
+    LaneRace race(3, 0, K_LEAD);
 
-    const std::vector<LaneRace::Turn> turns = run_out(race, {{100}, {100}, {100}});
+    const std::vector<LaneRace::Turn> turns =
+        play(race, {steady(100), steady(100), steady(100)}, 1);
 
-    EXPECT_EQ(turns.size(), LaneRace::K_LEAD_TURNS + 2 + 3 * LaneRace::K_TIMED_ROUNDS);
+    EXPECT_NE(candidates_of(turns, K_UNTIMED_OF_THREE, 3),
+              candidates_of(turns, K_UNTIMED_OF_THREE + 3, 3));
 }
 
-/** @brief Tests that the candidate whose fastest timed turn is fastest wins, whichever round it came in. */
-TEST(Small_LaneRace, TheFastestTimedTurnWins)
+/** @brief Tests that a long run is timed in bursts of K_BURST submissions. */
+TEST(Small_LaneRace, ALongRunIsTimedInFullBursts)
 {
-    LaneRace race(3);
+    LaneRace race(2, 0, K_LEAD);
+    run_untimed(race, 1);
 
-    static_cast<void>(run_out(race, {{400, 300}, {500, 200}, {250, 260}}));
+    const LaneRace::Turn turn = race.next(100, false);
+
+    EXPECT_TRUE(turn.is_timed);
+    EXPECT_EQ(turn.submissions, LaneRace::K_BURST);
+}
+
+/** @brief Tests that runs shorter than a full burst are timed in bursts of their own length. */
+TEST(Small_LaneRace, AShortRunIsTimedAsOneBurst)
+{
+    LaneRace race(2, 0, K_LEAD);
+    run_untimed(race, 1);
+
+    const LaneRace::Turn turn = race.next(3, true);
+
+    EXPECT_TRUE(turn.is_timed);
+    EXPECT_EQ(turn.submissions, 3u);
+}
+
+/** @brief Tests that what a run has left after its last whole burst runs untimed on the leader. */
+TEST(Small_LaneRace, TheRestOfARunIsUntimedOnTheLeader)
+{
+    LaneRace race(2, 1, K_LEAD);
+    run_untimed(race, 1);
+    static_cast<void>(race.next(LaneRace::K_BURST + 2, true));
+    race.advance(800);
+
+    const LaneRace::Turn turn = race.next(2, false);
+
+    EXPECT_FALSE(turn.is_timed);
+    EXPECT_EQ(turn.candidate, 1u);
+    EXPECT_EQ(turn.submissions, 2u);
+}
+
+/** @brief Tests that a run too short for the burst starts the rounds again with its own length. */
+TEST(Small_LaneRace, AShorterRunStartsTheRoundsAgain)
+{
+    LaneRace race(2, 0, K_LEAD);
+    run_untimed(race, 1);
+    const std::size_t timed = race.next(LaneRace::K_BURST, true).candidate;
+    race.advance(800);
+
+    const LaneRace::Turn turn = race.next(2, true);
+
+    EXPECT_TRUE(turn.is_timed);
+    EXPECT_EQ(turn.submissions, 2u);
+    EXPECT_EQ(race.median_ns(timed), LaneRace::K_UNTIMED);
+}
+
+/** @brief Tests that a turn never completed is given again. */
+TEST(Small_LaneRace, ATurnNotMovedPastIsGivenAgain)
+{
+    LaneRace race(2, 0, K_LEAD);
+    run_untimed(race, 1);
+    const LaneRace::Turn cut = race.next(LaneRace::K_BURST, true);
+
+    const LaneRace::Turn again = race.next(LaneRace::K_BURST, true);
+
+    EXPECT_EQ(again.candidate, cut.candidate);
+    EXPECT_TRUE(again.is_timed);
+}
+
+/**
+ * @brief Tests that one very fast burst does not win a race the other candidate is faster in
+ *        otherwise.
+ */
+TEST(Small_LaneRace, OneFastBurstDoesNotWin)
+{
+    LaneRace race(2, 0, K_LEAD);
+
+    static_cast<void>(play(race, {steady(200), {140, 250, 250, 250, 250}}, 1));
+
+    EXPECT_EQ(race.winner(), 0u);
+    EXPECT_EQ(race.median_ns(1), 250u);
+}
+
+/** @brief Tests that the lowest median wins, though two slow bursts raise its candidate's mean. */
+TEST(Small_LaneRace, TheLowestMedianWins)
+{
+    LaneRace race(2, 0, K_LEAD);
+
+    static_cast<void>(play(race, {steady(200), {150, 290, 150, 290, 150}}, 1));
 
     EXPECT_EQ(race.winner(), 1u);
-    EXPECT_EQ(race.best_ns(0), 300u);
-    EXPECT_EQ(race.best_ns(1), 200u);
+    EXPECT_EQ(race.median_ns(1), 150u);
 }
 
-/** @brief Tests that two candidates whose fastest timed turns tie leave the earlier one the winner. */
+/**
+ * @brief Tests that the time of a burst is counted a submission, so bursts of any length compare.
+ */
+TEST(Small_LaneRace, AMedianIsTheTimeOfOneSubmission)
+{
+    LaneRace race(2, 0, K_LEAD);
+
+    static_cast<void>(play(race, {steady(120), steady(100)}, LaneRace::K_BURST));
+
+    EXPECT_EQ(race.burst(), LaneRace::K_BURST);
+    EXPECT_EQ(race.median_ns(0), 120u);
+    EXPECT_EQ(race.median_ns(1), 100u);
+}
+
+/** @brief Tests that two candidates whose medians tie leave the earlier one the winner. */
 TEST(Small_LaneRace, ATieKeepsTheEarlierCandidate)
 {
-    LaneRace race(3);
+    LaneRace race(3, 0, K_LEAD);
 
-    static_cast<void>(run_out(race, {{300}, {200, 400}, {200}}));
+    static_cast<void>(play(race, {steady(250), steady(200), steady(200)}, 1));
 
     EXPECT_EQ(race.winner(), 1u);
 }
 
-/** @brief Tests that a candidate withdrawn at its warm turn gets no further turn and cannot win. */
+/**
+ * @brief Tests that a candidate far behind the fastest in two rounds leaves, which decides a race
+ *        of two.
+ */
+TEST(Small_LaneRace, ACandidateFarBehindTwiceLeavesTheRace)
+{
+    LaneRace race(2, 0, K_LEAD);
+
+    const std::vector<LaneRace::Turn> turns = play(race, {steady(1000), steady(100)}, 1);
+
+    EXPECT_EQ(turns.size(), K_UNTIMED_OF_TWO + 2 * LaneRace::K_DROP_ROUNDS);
+    EXPECT_EQ(race.winner(), 1u);
+}
+
+/** @brief Tests that a candidate withdrawn before its first turn gets none and cannot win. */
 TEST(Small_LaneRace, AWithdrawnCandidateGetsNoTurnAndCannotWin)
 {
-    LaneRace race(3);
-    run_lead(race);
+    LaneRace race(3, 0, K_LEAD);
 
     race.withdraw(1);
-    const std::vector<LaneRace::Turn> turns = run_out(race, {{300}, {1}, {400}});
-    const std::vector<std::size_t> candidates = candidates_of(turns);
+    const std::vector<LaneRace::Turn> turns = play(race, {steady(120), steady(1), steady(130)}, 1);
 
-    EXPECT_EQ(std::count(candidates.begin(), candidates.end(), std::size_t{1}), 0);
-    EXPECT_EQ(turns.size(), 1 + 2 * LaneRace::K_TIMED_ROUNDS);
+    EXPECT_EQ(turns.size(), K_UNTIMED_OF_TWO + 2 * LaneRace::K_ROUNDS);
+    EXPECT_EQ(sorted(candidates_of(turns, K_UNTIMED_OF_TWO, 2)), (std::vector<std::size_t>{0, 2}));
     EXPECT_EQ(race.winner(), 0u);
 }
 
 /** @brief Tests that withdrawing all but one candidate decides the race for the one left. */
 TEST(Small_LaneRace, TheLastCandidateLeftWinsAtOnce)
 {
-    LaneRace race(2);
+    LaneRace race(2, 0, K_LEAD);
 
     race.withdraw(1);
 
@@ -180,9 +327,9 @@ TEST(Small_LaneRace, TheLastCandidateLeftWinsAtOnce)
 /** @brief Tests that a race of one candidate is decided before any turn. */
 TEST(Small_LaneRace, ARaceOfOneIsDecidedAtOnce)
 {
-    const LaneRace race(1);
+    const LaneRace race(1, 0, K_LEAD);
 
     EXPECT_TRUE(race.is_decided());
     EXPECT_EQ(race.winner(), 0u);
-    EXPECT_EQ(race.best_ns(0), LaneRace::K_UNTIMED);
+    EXPECT_EQ(race.median_ns(0), LaneRace::K_UNTIMED);
 }

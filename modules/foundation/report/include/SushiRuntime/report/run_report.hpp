@@ -35,6 +35,8 @@
 #include <string>
 #include <vector>
 
+#include <SushiRuntime/report/replay_statistics.hpp>
+
 namespace SushiRuntime
 {
     /**
@@ -95,6 +97,8 @@ namespace SushiRuntime
         std::size_t total_tasks_executed = 0;       /**< Local (all NUMA) + remote tasks. */
         ExecutionLayer layer = ExecutionLayer::Scheduler; /**< Path that ran this run's steps. */
         bool funnelled = false;                     /**< Whether a submit funnel submitted any of this run's dispatches. */
+        /** @brief The recording a run on ExecutionLayer::Replay submitted. */
+        ReplayStatistics replay;
 
         // B. Waiting
         double network_latency_wait_ms = 0.0;       /**< Idle time awaiting remote results. Reserved: always 0 in v1. */
@@ -119,6 +123,7 @@ namespace SushiRuntime
             total_tasks_executed = 0;
             layer = ExecutionLayer::Scheduler;
             funnelled = false;
+            replay = ReplayStatistics{};
 
             network_latency_wait_ms = 0.0;
 

@@ -83,3 +83,31 @@ TEST(Small_LanePlan, AnEdgeKeptEdgesAlreadyOrderIsPruned)
     EXPECT_EQ(sources_of(plan, 3), (std::vector<std::uint32_t>{1, 2}));
     EXPECT_EQ(plan.edge_count(), 5u);
 }
+
+/**
+ * @brief Tests that the nodes no kept edge enters are roots, and the ones no kept edge leaves are
+ *        sinks.
+ */
+TEST(Small_LanePlan, RootsAndSinksAreTheEndsOfTheKeptEdges)
+{
+    const ChainDag dag(5, {{0, 2}, {1, 2}, {2, 3}, {2, 4}});
+
+    const LanePlan plan = plan_on_lanes(dag, 2, {0, 1, 0, 0, 1}, {0, 1, 2, 3, 4});
+
+    EXPECT_EQ(plan.root_count(), 2u);
+    EXPECT_EQ(plan.sinks(), (std::vector<std::uint32_t>{3, 4}));
+}
+
+/**
+ * @brief Tests that a lane's own order leaves one root and one sink of nodes the plan leaves
+ *        unordered.
+ */
+TEST(Small_LanePlan, OneLaneHasOneRootAndOneSink)
+{
+    const ChainDag dag(3, {});
+
+    const LanePlan plan = plan_on_lanes(dag, 1, {0, 0, 0}, {0, 1, 2});
+
+    EXPECT_EQ(plan.root_count(), 1u);
+    EXPECT_EQ(plan.sinks(), std::vector<std::uint32_t>{2});
+}

@@ -39,6 +39,7 @@
 #include <SushiRuntime/region/buffer_region.hpp>
 #include <SushiRuntime/task/in_memory_placement_memory.hpp>
 #include <SushiRuntime/task/node.hpp>
+#include <SushiRuntime/task/submit_form.hpp>
 #include <SushiRuntime/task/task_work.hpp>
 
 #include <SushiRuntime/execution/chain_plan.hpp>
@@ -282,4 +283,31 @@ TEST(Small_ChainPlan, TwoUnorderedTasksReadingOneRegionStayOffUnderTheOptIn)
     EXPECT_FALSE(chain.chainable);
     EXPECT_STREQ(chain.not_chainable,
                  "a chain would order host work the dependencies leave unordered over shared or undeclared data");
+}
+
+/**
+ * @brief Tests that two unordered task nodes over one region chain with no opt-in when both promise
+ *        that they only submit the same work at every run.
+ */
+TEST(Small_ChainPlan, TwoUnorderedTasksThatOnlySubmitChainWithoutTheOptIn)
+{
+    int shared_cell = 0;
+    int first_cell = 0;
+    int second_cell = 0;
+    InMemoryPlacementMemory memory = devices_in_one_context(1);
+    memory.record(TestSupport::region_at(&shared_cell).base, 0);
+    memory.record(TestSupport::region_at(&first_cell).base, 0);
+    memory.record(TestSupport::region_at(&second_cell).base, 0);
+    const std::vector<BufferRegion> shared_region{TestSupport::region_at(&shared_cell)};
+    TaskGraph graph;
+    add_task_node(graph, shared_region, {TestSupport::region_at(&first_cell)}).submit_form =
+        SubmitForm::Fixed;
+    add_task_node(graph, shared_region, {TestSupport::region_at(&second_cell)}).submit_form =
+        SubmitForm::Fixed;
+    const CompiledGraph plan = compiled(graph);
+
+    const ChainPlan chain = classify_chain(plan, memory, false, UnorderedHostWork::Refused);
+
+    ASSERT_TRUE(chain.chainable) << chain.not_chainable;
+    EXPECT_EQ(chain.order.size(), 2u);
 }

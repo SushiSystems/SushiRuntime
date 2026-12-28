@@ -15,13 +15,14 @@ stand.
 `ChainReplay` (`modules/engine/execution/source/chain_replay.cpp`) passed its unit tests, yet no
 simulation graph of SushiEngine entered it:
 
-- **Task-body refusal.** `ChainReplay` refuses every `ExecutionMode::Host` node, and every
+- **Task-body refusal.** `ChainReplay` refused every `ExecutionMode::Host` node, and every
   fixed-count `Compute::for_each` in SushiEngine was one: it lowered through
   `SushiBLAS::IndexOps::for_each` to `Recorder::task(...)`. On a static `Graph` any two independent
   ones also demoted the whole graph to `TaskScheduler`, since `classify_chain()` refuses unordered
   host work there (`UnorderedHostWork::Refused`), and each node then paid the driver's locks
   ([SUBMIT_FUNNEL.md](SUBMIT_FUNNEL.md)) and a `host_dependencies` vector. Such a launch is now a
-  `SubmitForm::Fixed` command group, which chains and records.
+  `SubmitForm::Fixed` command group, which chains and records. A body of several kernels records
+  once its caller promises fixed work ([phase 23](README.md#what-a-recording-refuses)).
 - **Late-window refusal.** Every late-count `for_each` (every ECS chunk system and dynamic
   `CONTINUUM` tile or particle kernel) lowers through `sized_from_device(...)`, which sets
   `bindings->device_count`. `ChainReplay` refuses every `LateWindow` with a device count or base
@@ -56,9 +57,8 @@ CPU runs independent nodes across cores.
 ### 3. Host-USM replay words stall warps over PCIe and serialize multi-step runs
 
 Under phase 6, `ChainReplay` stores late-window control values in host-USM words
-(`LateBindings::replay_words`) and executes `if (last_) last_->wait_and_throw();` before every
-step whenever `reads_host_words()` is true (`chain_replay.cpp:410-416`). That causes two
-penalties:
+(`LateBindings::replay_words`) and waits for the step before it whenever the recording reads host
+words. That causes two penalties:
 
 1. Every work-item of every `LateWindow` kernel dereferences host-USM pointers across PCIe instead
    of reading device L2/VRAM.
@@ -78,15 +78,15 @@ pack them into `RunBatch` and lose Layer 1 and Layer 2 altogether.
 ### Explicit-DAG `command_graph` construction (phase 9)
 
 `ChainReplay` records through `sycl_ext_oneapi_graph`'s explicit graph building API
-(`command_graph<graph_state::modifiable>`).
+(`command_graph<graph_state::modifiable>`):
 
-- Allocate one `sycl::ext::oneapi::experimental::node` per `CompiledGraph` node by calling
-  `graph.add([&](sycl::handler& h) { ... })` in topological order.
-- For every dependency edge `(u, v)` in the compiled DAG (omitting transitive edges already
-  implied if the compiler prunes them, or translating `node->predecessors` directly), call
-  `graph.make_edge(graph_nodes[u], graph_nodes[v])`.
-- Finalize once into `command_graph<graph_state::executable>` and submit via
-  `queue.ext_oneapi_graph(exec)` on the device's untimed queue.
+- Record one graph node per `CompiledGraph` node, in topological order, and name the nodes it
+  follows. `make_edge` afterwards would check for a cycle at every edge.
+- Name them by event: a private out-of-order queue in recording state is handed each node's command
+  group, or its task body, with the events its sources returned. A task body makes several nodes, and
+  `command_graph::add` takes one command group.
+- Finalize once into `command_graph<graph_state::executable>` and submit it on the device's untimed
+  queue.
 
 Determinism is unchanged. Every data hazard is already encoded in the compiled DAG's edges from
 declared byte-interval accesses; independent nodes touch disjoint intervals (or read-only shared
@@ -107,14 +107,13 @@ record time and belongs in Layer 2:
    derived counts purely on the device from device-accessible slots carries `SubmitForm::Fixed`,
    not `SubmitForm::StepBound`. Only a resolver that reads mutable host-only pointers outside the
    parameter slab stays `StepBound`.
-2. **`DeviceSized` nodes (`emit_device_sized.hpp`).** Lift the refusal in `chain_replay.cpp:266`.
-   At record time, `graph.add(...)` captures the capacity-sized kernel reading `*live_count` from
-   device memory, identical to its Layer 1 launch shape.
+2. **`DeviceSized` nodes (`emit_device_sized.hpp`).** Recorded: the recording holds the
+   capacity-sized kernel that reads `*live_count` from device memory, as its Layer 1 launch does.
 3. **`LateWindow` nodes with `device_count` or `device_base` (`late_window.hpp`).** Lift the
-   refusal in `chain_replay.cpp:261-265`. These nodes already launch at fixed `capacity` and read
-   their count and base slots inside the kernel.
-4. **Refusal boundary stays narrow.** Only native host nodes, uncapturable host task bodies,
-   host-swapped `State` rules, and untested backends remain refused from Layer 2.
+   refusal in `node_refusal()` (`chain_replay.cpp`). These nodes already launch at fixed `capacity`
+   and read their count and base slots inside the kernel.
+4. **Refusal boundary stays narrow.** Only native host nodes, task bodies without phase 23's
+   promise, host-swapped `State` rules, and untested backends remain refused from Layer 2.
 
 ### Device-resident parameter slab for replay words (phase 11)
 

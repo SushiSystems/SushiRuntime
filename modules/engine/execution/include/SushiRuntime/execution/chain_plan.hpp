@@ -48,7 +48,10 @@ namespace SushiRuntime
          */
         enum class UnorderedHostWork : std::uint8_t
         {
-            Refused,           /**< Such a pair keeps the plan on the scheduler. */
+            /**
+             * @brief Such a pair keeps the plan on the scheduler, unless both bodies only submit.
+             */
+            Refused,
             InTurnWhenDisjoint /**< Such a pair chains when the caller opted in and their regions share no byte. */
         };
 

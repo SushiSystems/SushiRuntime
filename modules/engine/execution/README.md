@@ -40,29 +40,37 @@ like an unnamed one, and so is a node the installed coordinator keeps nothing fo
 
 ## chain_replay.hpp
 
-`ChainReplay`, `prepare_replay()`, `prepare_launch_steps()`, `replay_refusal()` and `replays_on()`
-replay a chained plan as one recorded command graph per step, or per launch of several steps, and
-keep, refresh or record again the recordings of a reused plan;
+`ChainReplay`, `prepare_replay()`, `prepare_launch_steps()`, `replay_refusal()`, `replays_on()` and
+`records_graphs()` replay a chained plan as one recorded command graph per step, or per launch of
+several steps, and keep, refresh, record again or give up the recordings of a reused plan;
 [their page](source/chain_replay.md) records why they behave as they do.
 
 ## chain_dag.hpp, lane_plan.hpp, lane_planner.hpp and the planners
 
 `ChainDag` holds a chained plan's dependencies by position, and a `LanePlanner` lays its nodes out on
-lanes as a `LanePlan`: `SingleLanePlanner`, `EveryEdgePlanner` and `CostedLanePlanner`, which
-schedules by the device's replay costs. `plan_on_lanes()` keeps only the edges that nothing else
-orders. [Their page](source/lane_planning.md) records the rules.
+lanes as a `LanePlan`: `SingleLanePlanner`, `EveryEdgePlanner`, `CostedLanePlanner`, which schedules
+by the device's replay costs, and `FixedLanePlanner`, which schedules on a lane count it is given.
+`plan_on_lanes()` keeps only the edges that nothing else orders.
+[Their page](source/lane_planning.md) records the rules.
 
-## lane_race.hpp and raced_steps.hpp
+## replay_price.hpp
+
+`replay_price_ns()` predicts one step of a lane plan from the device's replay costs, and
+`with_cheapest_ends()` adds an idle kernel before the roots, after the sinks or both where the
+prediction falls ([the lane planning page](source/lane_planning.md)).
+
+## lane_race.hpp, drift_watch.hpp and raced_steps.hpp
 
 `LaneRace` orders a race between a plan's candidate recordings: one untimed submission of each,
-then rounds that time one submission of each, and the fastest wins. `RacedSteps` is the
-`RecordedSteps` that runs those turns on the plan's own steps, records each candidate at its first
-turn, and keeps only the winner once the race is decided
+then rounds that time one burst of each in a drawn order, and the lowest median wins. `DriftWatch`
+says when a winner has changed speed since it won. `RacedSteps` is the `RecordedSteps` that runs
+those turns on the plan's own steps, records each candidate at its first turn, keeps only the winner
+once the race is decided, and races again when the winner drifts
 ([the lane planning page](source/lane_planning.md)).
 
 ## replay_costs.hpp, replay_cost_source.hpp and node_cost_source.hpp
 
-`ReplayCosts` holds the five terms of a device's replay cost; a `ReplayCostSource` gives them for a
+`ReplayCosts` holds the terms of a device's replay cost; a `ReplayCostSource` gives them for a
 queue's device, and a `NodeCostSource` gives each node's own time. `StatedNodeCosts`,
 `WaveNodeCosts` and `LedgerNodeCosts` are the node cost sources a planner is built with;
 the runtime context's `replay_costs()` probes each device once
@@ -316,8 +324,8 @@ thread ([their page](source/host_step_plan.md)), and `HostStepRun` runs them the
 
 ## launch_budget.hpp
 
-`launch_steps()` and `K_LAUNCH_NODE_BUDGET` set how many steps one launch of a replayed plan runs;
-[the replay's page](source/chain_replay.md) records the rule.
+`launch_steps()` says how many steps one launch of a replayed plan runs under a node budget,
+`RuntimeSettings::replay_launch_nodes`; [the replay's page](source/chain_replay.md) records the rule.
 
 ## offload_host.hpp
 
@@ -503,6 +511,28 @@ the lanes the device's probed costs choose, every edge and one lane on the plan'
 keeps the fastest; `Single` takes the chain's order on one lane; `EveryEdge` keeps every dependency.
 It changes the recording and not the bytes a run leaves
 ([the lane planning page](source/lane_planning.md)).
+
+### replay_lane_count
+
+Under `Costed`, a count other than 0 records a plan wider than one node on that many lanes, or on
+fewer when the plan has no node for a lane, and starts no race. A study that asks what a lane count
+costs sets it; 0, the default, leaves the count to the cost model and the race.
+
+### replay_race
+
+With replay_race off, a plan is recorded with the candidate the cost model prices lowest and no
+other is recorded or timed. It is on by default.
+
+### replay_launch_nodes
+
+replay_launch_nodes is the most nodes one launch of a replayed plan holds, 16 by default. A run of a
+fixed step count replays as many steps a launch as fit in it, and 1 keeps one step a launch.
+
+### replay_unverified_backends
+
+replay_unverified_backends lets a plan replay on any device whose driver records command graphs, also
+on a backend no test of the runtime has replayed on, such as HIP and Level Zero. It is off by
+default.
 
 ### rebalancer
 

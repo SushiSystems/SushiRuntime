@@ -31,6 +31,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -57,6 +58,21 @@ namespace SushiRuntime
         bool force_chain = false;           /**< Runs a chained plan on layer 1 even when its graph allows a replay. */
         bool submit_funnel = false;         /**< Submits the scheduler's device work from one thread per device. */
         ReplayLanes replay_lanes = ReplayLanes::Costed; /**< How a replayed plan's nodes are laid out as concurrent lanes. */
+
+        /**
+         * @brief Lanes a replayed plan is laid out on under ReplayLanes::Costed, with no race; 0
+         *        lets the cost model and the race choose.
+         */
+        std::uint32_t replay_lane_count = 0;
+
+        /**
+         * @brief Races the candidate layouts on a plan's own steps; off keeps the predicted one.
+         */
+        bool replay_race = true;
+        /** @brief Nodes one launch of a replayed plan records at most. */
+        std::size_t replay_launch_nodes = 16;
+        /** @brief Replays on a device whose backend no test of the runtime covers. */
+        bool replay_unverified_backends = false;
 
         /**
          * @brief Makes a host access to Device memory outside the runtime's kernels and copies fault.

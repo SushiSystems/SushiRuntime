@@ -11,6 +11,7 @@ sushiruntime_add_module_tests(
         test_chain_plan.cpp
         test_compiled_graph.cpp
         test_recorded_steps.cpp
+        test_replay_payback.cpp
         test_replay_recordings.cpp
         test_single_device_check.cpp
         test_task_graph.cpp)

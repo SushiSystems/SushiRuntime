@@ -30,6 +30,7 @@
 
 #include "layer_steps.hpp"
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <utility>
@@ -42,6 +43,7 @@
 #include <SushiRuntime/execution/host_step_run.hpp>
 #include <SushiRuntime/execution/launch_budget.hpp>
 #include <SushiRuntime/execution/runtime_context.hpp>
+#include <SushiRuntime/execution/runtime_settings.hpp>
 #include <SushiRuntime/graph/compiled_graph.hpp>
 
 #include <SushiRuntime/engine_handles/plan_access.hpp>
@@ -61,8 +63,8 @@ namespace SushiRuntime
              * @param keep_going Called with the count of completed steps before each step.
              * @return The number of steps run, or the fault a step recorded.
              */
-            Result<std::size_t> run_scheduled(const StepTarget& target, StepPredicate keep_going,
-                                              ExecutionEngine& engine, const CancelSignal& cancel)
+            Result<SteppedRun> run_scheduled(const StepTarget& target, StepPredicate keep_going,
+                                             ExecutionEngine& engine, const CancelSignal& cancel)
             {
                 CompiledGraph& plan = *engine_plan(target.plan);
                 const StepMachinery& steps = *target.steps;
@@ -84,7 +86,7 @@ namespace SushiRuntime
                     steps.after_step();
                     ++executed;
                 }
-                return executed;
+                return SteppedRun{executed, {}};
             }
 
             /**
@@ -103,33 +105,53 @@ namespace SushiRuntime
             }
 
             /** @brief Submits one step of a chained run, stamping its index into event records. */
-            Result<void> submit_one(Internal::Execution::ChainRun& run, std::size_t step)
-            {
-                return run.submit_step(static_cast<std::uint32_t>(step));
-            }
-
-            /** @brief Submits one step of a replayed run; every step replays the same recording. */
-            Result<void> submit_one(Internal::Execution::ChainReplay& run, std::size_t)
-            {
-                return run.submit(1);
-            }
-
-            /** @brief Runs one step of a hosted run here, stamping its index into dispatch records. */
-            Result<void> submit_one(Internal::Execution::HostStepRun& run, std::size_t step)
+            Result<void> submit_one(Internal::Execution::ChainRun& run, std::size_t step,
+                                    std::size_t)
             {
                 return run.submit_step(static_cast<std::uint32_t>(step));
             }
 
             /**
+             * @brief Submits one step of a replayed run; every step replays the same recording.
+             * @param before_drain Steps the run submits before it next waits, this one included.
+             */
+            Result<void> submit_one(Internal::Execution::ChainReplay& run, std::size_t,
+                                    std::size_t before_drain)
+            {
+                return run.submit(1, before_drain);
+            }
+
+            /** @brief Runs one step of a hosted run here, stamping its index into dispatch records. */
+            Result<void> submit_one(Internal::Execution::HostStepRun& run, std::size_t step,
+                                    std::size_t)
+            {
+                return run.submit_step(static_cast<std::uint32_t>(step));
+            }
+
+            /** @brief Returns the recording a replayed run replayed. */
+            ReplayStatistics replayed_by(const Internal::Execution::ChainReplay& run)
+            {
+                return run.statistics();
+            }
+
+            /** @brief Returns the defaults, since @p run replays no recording. */
+            template <class InOrderRun>
+            ReplayStatistics replayed_by(const InOrderRun&) noexcept
+            {
+                return {};
+            }
+
+            /**
              * @brief Runs the steps from this thread on one in-order queue, as a chain or a replay.
              * @tparam InOrderRun ChainRun, ChainReplay or HostStepRun, bound to the target's plan.
-             * @return The number of steps run, or the fault a step recorded.
+             * @param fixed_steps The run's step count when @p sync is StepSync::AtEnd.
+             * @return The steps run and what they replayed, or the fault a step recorded.
              * @see modules/surface/api/include/SushiRuntime/api/graph/plumbing/README.md
              */
             template <class InOrderRun>
-            Result<std::size_t> run_in_order(InOrderRun& run, const StepTarget& target,
-                                             StepPredicate keep_going, const CancelSignal& cancel,
-                                             StepSync sync)
+            Result<SteppedRun> run_in_order(InOrderRun& run, const StepTarget& target,
+                                            StepPredicate keep_going, const CancelSignal& cancel,
+                                            StepSync sync, std::size_t fixed_steps)
             {
                 const StepMachinery& steps = *target.steps;
                 const bool wait_every_step = (sync == StepSync::EveryStep);
@@ -139,7 +161,9 @@ namespace SushiRuntime
                 {
                     // The step queued before this one has not advanced the States yet.
                     ready_step(target, executed, advance_unchecked && executed != 0);
-                    Result<void> submitted = submit_one(run, executed);
+                    const bool counts_down = advance_unchecked && fixed_steps > executed;
+                    Result<void> submitted =
+                        submit_one(run, executed, counts_down ? fixed_steps - executed : 1);
                     if (!submitted)
                         return make_error(std::move(submitted.error()));
                     if (wait_every_step)
@@ -162,7 +186,7 @@ namespace SushiRuntime
                 // With one wait at the end the last step advances the States once checked.
                 if (advance_unchecked && executed != 0)
                     steps.after_step();
-                return executed;
+                return SteppedRun{executed, replayed_by(run)};
             }
 
             /**
@@ -170,12 +194,12 @@ namespace SushiRuntime
              *        a whole launch one at a time, waiting once at the end.
              * @param per_launch The steps of the plan's launch recording, two or more.
              * @pre The target has no hooks; the run's nodes read no host state a step changes.
-             * @return The number of steps run, or the fault a step recorded.
+             * @return The steps run and what they replayed, or the fault a step recorded.
              * @see docs/design/GRAPH_REPLAY/REPLAY_COST_MODEL.md
              */
-            Result<std::size_t> run_launches(Internal::Execution::ChainReplay& replay,
-                                             const StepTarget& target, std::size_t total,
-                                             const CancelSignal& cancel, std::size_t per_launch)
+            Result<SteppedRun> run_launches(Internal::Execution::ChainReplay& replay,
+                                            const StepTarget& target, std::size_t total,
+                                            const CancelSignal& cancel, std::size_t per_launch)
             {
                 const StepMachinery& steps = *target.steps;
                 std::size_t executed = 0;
@@ -185,7 +209,7 @@ namespace SushiRuntime
                     // Each step of the launch readies the host as a step of its own would.
                     for (std::size_t step = executed; step < executed + launched; ++step)
                         ready_step(target, step, step != 0);
-                    Result<void> submitted = replay.submit(launched);
+                    Result<void> submitted = replay.submit(launched, (total - executed) / launched);
                     if (!submitted)
                         return make_error(std::move(submitted.error()));
                     executed += launched;
@@ -199,7 +223,7 @@ namespace SushiRuntime
                 // The last step advances the States once its launch is checked.
                 if (executed != 0)
                     steps.after_step();
-                return executed;
+                return SteppedRun{executed, replay.statistics()};
             }
 
             /**
@@ -207,29 +231,32 @@ namespace SushiRuntime
              *        count of at least one launch runs several steps a launch.
              * @param fixed_steps The run's step count when @p sync is StepSync::AtEnd.
              * @pre prepare_replay() returned true for the target's plan.
-             * @return The number of steps run, or the fault a step recorded.
+             * @return The steps run and what they replayed, or the fault a step recorded.
              * @see docs/design/GRAPH_REPLAY/README.md
              */
-            Result<std::size_t> run_replayed(const StepTarget& target, StepPredicate keep_going,
-                                             RuntimeContext& context, const CancelSignal& cancel,
-                                             StepSync sync, std::size_t fixed_steps)
+            Result<SteppedRun> run_replayed(const StepTarget& target, StepPredicate keep_going,
+                                            RuntimeContext& context, const CancelSignal& cancel,
+                                            StepSync sync, std::size_t fixed_steps)
             {
                 CompiledGraph& plan = *engine_plan(target.plan);
+                const std::size_t node_budget = context.settings().replay_launch_nodes;
                 const std::size_t per_launch =
-                    sync == StepSync::AtEnd ? Internal::Execution::launch_steps(plan.chain) : 1;
+                    sync == StepSync::AtEnd
+                        ? Internal::Execution::launch_steps(plan.chain, node_budget)
+                        : 1;
                 const bool launches = per_launch > 1 && fixed_steps >= per_launch &&
                                       Internal::Execution::prepare_launch_steps(context, plan);
                 Internal::Execution::ChainReplay replay(context, plan);
                 if (launches)
                     return run_launches(replay, target, fixed_steps, cancel, per_launch);
-                return run_in_order(replay, target, keep_going, cancel, sync);
+                return run_in_order(replay, target, keep_going, cancel, sync, fixed_steps);
             }
         } // namespace
 
-        Result<std::size_t> run_layer_steps(ExecutionLayer layer, const StepTarget& target,
-                                            StepPredicate keep_going, RuntimeContext& context,
-                                            ExecutionEngine& engine, StepSync sync,
-                                            std::size_t fixed_steps)
+        Result<SteppedRun> run_layer_steps(ExecutionLayer layer, const StepTarget& target,
+                                           StepPredicate keep_going, RuntimeContext& context,
+                                           ExecutionEngine& engine, StepSync sync,
+                                           std::size_t fixed_steps)
         {
             const CancelSignal& cancel = engine.cancel_signal();
             switch (layer)
@@ -237,14 +264,14 @@ namespace SushiRuntime
                 case ExecutionLayer::Host:
                 {
                     Internal::Execution::HostStepRun hosted(context, *engine_plan(target.plan));
-                    return run_in_order(hosted, target, keep_going, cancel, sync);
+                    return run_in_order(hosted, target, keep_going, cancel, sync, fixed_steps);
                 }
                 case ExecutionLayer::Replay:
                     return run_replayed(target, keep_going, context, cancel, sync, fixed_steps);
                 case ExecutionLayer::Chain:
                 {
                     Internal::Execution::ChainRun chain(context, *engine_plan(target.plan));
-                    return run_in_order(chain, target, keep_going, cancel, sync);
+                    return run_in_order(chain, target, keep_going, cancel, sync, fixed_steps);
                 }
                 case ExecutionLayer::Scheduler:
                     break;

@@ -35,6 +35,8 @@ The words this repository's documents use. A term defined in code names the head
 | Node event record | `NodeEventRecord`: the submit, start and end times of one dispatch, with its device and submitting thread, collected while the runtime has an observer |
 | Clock pairing | `ClockPairing`: an event-clock reading of a device and its steady-clock time, at the middle of the offset bounds the run's dispatches give, with half their width as its uncertainty; one per device (`DeviceClock`), since two devices may not share an event clock |
 | Replay lane | A run of a replayed plan's nodes recorded one after another, so their order needs no edge; edges are recorded only between lanes. `RuntimeConfig::replay_lanes` chooses how a plan is spread over lanes |
+| Idle kernel | A kernel that does nothing, recorded before a replayed plan's roots or after its sinks so that a launch has one root or one sink to pay for |
+| Lane race | The first steps of a replayed plan, run on each candidate recording in turn and timed, after which the fastest is kept (`docs/design/GRAPH_REPLAY/LANE_RACE.md`) |
 | Run observer | `RunObserver`: what `Runtime::add_run_observer()` adds; it receives a `RunObservation` for every finished run. While one is added, every run is timed; no plan is rebuilt when it is added or removed |
 | Node table | `NodeTable`: one row per registration index of a plan, with the node's name, operation, optional cost and host-native flag; the plan builds it once |
 | Graph id, graph label | `Graph::id()` is a process-wide identity, 0 after a move; `Graph::set_label()` names the graph for a profile. A plan copies both into its node table and a `RunObservation` carries the id |

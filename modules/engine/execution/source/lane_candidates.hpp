@@ -47,23 +47,17 @@ namespace SushiRuntime
     {
         class RuntimeContext;
 
-        /** @brief Names one lane plan a chained plan may be recorded with. */
-        struct LaneCandidate
-        {
-            const char* name = nullptr; /**< A string literal the race's log line names it by. */
-            LanePlan plan;              /**< The lanes and edges of the recording. */
-        };
-
         /**
-         * @brief Returns the distinct lane plans the runtime's replay_lanes setting records
-         *        @p graph's chain with on @p queue's device, the one to record first at the front.
+         * @brief Returns the distinct lane plans the runtime's replay settings record @p graph's
+         *        chain with on @p queue's device, the one to record first at the front.
          *
-         * Costed gives the cost model's plan, every edge and one lane for a plan wider than one node.
+         * Costed gives the cost model's lanes, every edge and one lane, the shortest predicted step
+         * first; without a race, or with a fixed lane count, it gives one plan.
          * @see docs/design/GRAPH_REPLAY/LANE_RACE.md
          */
-        [[nodiscard]] std::vector<LaneCandidate> lane_candidates(RuntimeContext& context,
-                                                                 const Internal::Graph::CompiledGraph& graph,
-                                                                 sycl::queue& queue);
+        [[nodiscard]] std::vector<LanePlan>
+        lane_candidates(RuntimeContext& context, const Internal::Graph::CompiledGraph& graph,
+                        sycl::queue& queue);
 
     } // namespace Execution
 } // namespace SushiRuntime

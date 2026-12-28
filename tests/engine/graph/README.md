@@ -134,7 +134,19 @@ The file tests ChainPlan and PendingEvent: an empty plan that does not chain unt
 | --- | --- |
 | `AStepOwnedThroughItsBaseIsDestroyedWhole` | A recording owned through `RecordedSteps` is destroyed whole. |
 | `ARecordingGivesNoRefreshUnlessItHasOne` | A recording that does not override `refreshable()` gives no refresh. |
+| `ARecordingReportsNoLayoutUnlessItStatesOne` | A recording that does not override `statistics()` reports `RecordedLayout::None`. |
 | `AStepIsNeitherCopiedNorMoved` | A recording can be neither copied nor moved, so one plan owns it. |
+
+## test_replay_payback.cpp
+
+Each account is one recording of 1 us and a count of steps that save 100 ns each.
+
+| Test | What it proves |
+| --- | --- |
+| `UnpaidAccountsInARowStopThePlan` | The last of `K_UNPAID_ACCOUNTS` accounts of one step in a row answers that the plan stops, and none before it. |
+| `AnAccountThatSavesWhatItCostIsPaid` | Accounts of ten steps never stop the plan. |
+| `APaidAccountStartsTheCountAgain` | One paid account after the unpaid ones leaves the next unpaid one the first of a new row. |
+| `AClosedAccountLeavesNoStepsToTheNext` | The thousand steps of a closed account do not pay for the ones after it. |
 
 ## test_replay_recordings.cpp
 

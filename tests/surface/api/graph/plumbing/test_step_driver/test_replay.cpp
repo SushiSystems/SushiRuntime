@@ -46,12 +46,15 @@
 #include <SushiRuntime/api/graph/bound_operands.hpp>
 #include <SushiRuntime/api/graph/dynamic_graph.hpp>
 #include <SushiRuntime/api/graph/graph.hpp>
+#include <SushiRuntime/api/graph/node_options.hpp>
 #include <SushiRuntime/api/runtime/runtime.hpp>
+#include <SushiRuntime/api/runtime/runtime_config.hpp>
 #include <SushiRuntime/api/vocabulary/dependencies.hpp>
 #include <SushiRuntime/api/vocabulary/dynamic.hpp>
 #include <SushiRuntime/execution/chain_replay.hpp>
-#include <SushiRuntime/execution/launch_budget.hpp>
 #include <SushiRuntime/machine/replay_lanes.hpp>
+#include <SushiRuntime/report/replay_statistics.hpp>
+#include <SushiRuntime/report/run_report.hpp>
 #include <SushiRuntime/test_runner/log_capture.hpp>
 
 #include "run_recorder.hpp"
@@ -72,9 +75,11 @@ namespace ReplayTests
         constexpr std::size_t K_STEPS = 24;
         constexpr std::size_t K_RUNS = 3;
 
+        /** @brief Counts the nodes one launch of the default runtime records at most. */
+        const std::size_t K_LAUNCH_NODES = RuntimeConfig{}.replay_launch_nodes;
+
         /** @brief Counts the steps of one launch of a one-node plan and three more. */
-        constexpr std::size_t K_LAUNCH_AND_THREE =
-            SushiRuntime::Internal::Execution::K_LAUNCH_NODE_BUDGET + 3;
+        const std::size_t K_LAUNCH_AND_THREE = K_LAUNCH_NODES + 3;
 
         constexpr DynamicGraph::RegionKey K_KEY_FIXED = 10;
         constexpr DynamicGraph::RegionKey K_KEY_WINDOW = 20;
@@ -304,6 +309,9 @@ namespace ReplayTests
         /** @brief Counts the nodes of each branch of the wide workload. */
         constexpr std::size_t K_BRANCH_NODES = 3;
 
+        /** @brief Counts more steps than a race of the wide workload's layouts takes. */
+        constexpr std::size_t K_RACE_STEPS = 200;
+
         /**
          * @brief Owns a Graph of K_BRANCHES independent chains of K_BRANCH_NODES kernels and a join
          *        that folds every branch into one buffer, with or without a replay.
@@ -344,7 +352,10 @@ namespace ReplayTests
                 ~WideWorkload() = default;
 
                 /** @brief Runs @p steps steps and returns the layer the report names. */
-                ExecutionLayer run(std::size_t steps) { return graph_.run(steps).value().layer; }
+                ExecutionLayer run(std::size_t steps) { return report(steps).layer; }
+
+                /** @brief Runs @p steps steps and returns the report. */
+                RunReport report(std::size_t steps) { return graph_.run(steps).value(); }
 
                 /** @brief Returns every branch's words, then the join's. */
                 std::vector<Word> image() const
@@ -465,6 +476,92 @@ namespace ReplayTests
                 Graph graph_;        /**< Last, so it is destroyed before what it reads. */
         };
 
+        /** @brief Returns a body whose second kernel folds each word its first one folded. */
+        auto folds_twice(Word* p, Word factor)
+        {
+            return [p, factor](sycl::queue& queue, const std::vector<sycl::event>& after)
+            {
+                const sycl::event first = queue.submit([&after, p, factor](sycl::handler& h)
+                {
+                    h.depends_on(after);
+                    h.parallel_for(sycl::range<1>(K_N),
+                                   [p, factor](sycl::id<1> i)
+                                   {
+                                       p[i[0]] *= factor;
+                                   });
+                });
+                return queue.submit([&first, p](sycl::handler& h)
+                {
+                    h.depends_on(first);
+                    h.parallel_for(sycl::range<1>(K_N),
+                                   [p](sycl::id<1> i) { p[i[0]] += static_cast<Word>(i[0]) + 1u; });
+                });
+            };
+        }
+
+        /** @brief Returns a body that folds both read buffers into @p o. */
+        auto adds_both(const Word* l, const Word* r, Word* o)
+        {
+            return [l, r, o](sycl::queue& queue, const std::vector<sycl::event>& after)
+            {
+                return queue.submit([&after, l, r, o](sycl::handler& h)
+                {
+                    h.depends_on(after);
+                    h.parallel_for(sycl::range<1>(K_N), [l, r, o](sycl::id<1> i)
+                    {
+                        o[i[0]] = o[i[0]] * 7u + l[i[0]] + 2u * r[i[0]];
+                    });
+                });
+            };
+        }
+
+        /**
+         * @brief Owns a Graph of task bodies that submit two kernels each, one after the other: two
+         *        bodies no dependency orders, then one that reads both buffers.
+         */
+        class BodyWorkload final
+        {
+            public:
+                /** @brief Records the three bodies on fresh seeded buffers of @p rt. */
+                BodyWorkload(Runtime& rt, bool replay)
+                    : left_(seeded(rt)), right_(seeded(rt)), out_(seeded(rt)), graph_(rt.graph())
+                {
+                    NodeOptions promises;
+                    promises.orders_after_dependencies = true;
+                    promises.submits_fixed_work = true;
+                    const Word* l = left_.data();
+                    const Word* r = right_.data();
+                    graph_.add_task(Reads{}, Writes(left_), folds_twice(left_.data(), 3u),
+                                    promises);
+                    graph_.add_task(Reads{}, Writes(right_), folds_twice(right_.data(), 5u),
+                                    promises);
+                    graph_.add_task(Reads(left_, right_), Writes(out_),
+                                    adds_both(l, r, out_.data()), promises);
+                    graph_.allow_replay(replay);
+                }
+
+                BodyWorkload(const BodyWorkload&) = delete;
+                BodyWorkload& operator=(const BodyWorkload&) = delete;
+                BodyWorkload(BodyWorkload&&) = delete;
+                BodyWorkload& operator=(BodyWorkload&&) = delete;
+                ~BodyWorkload() = default;
+
+                /** @brief Runs @p steps steps and returns the layer the report names. */
+                ExecutionLayer run(std::size_t steps) { return graph_.run(steps).value().layer; }
+
+                /**
+                 * @brief Returns the words of the last body's buffer, which every other body
+                 *        reaches.
+                 */
+                std::vector<Word> image() const { return words_of(out_); }
+
+            private:
+                Buffer<Word> left_;  /**< Written by the first body. */
+                Buffer<Word> right_; /**< Written by the second body. */
+                Buffer<Word> out_;   /**< Written by the last body. */
+                Graph graph_;        /**< Last, so it is destroyed before what it reads. */
+        };
+
         /** @brief Returns the program's runtime that records replays with @p lanes. */
         Runtime& runtime_with(ReplayLanes lanes)
         {
@@ -563,7 +660,7 @@ namespace ReplayTests
         world.allow_chain(true).allow_replay(true);
 
         // A composition records its step once, and its launch of several steps once.
-        const std::size_t one_node_launch = SushiRuntime::Internal::Execution::K_LAUNCH_NODE_BUDGET;
+        const std::size_t one_node_launch = K_LAUNCH_NODES;
         EXPECT_EQ(world.run(K_STEPS).value().layer, ExecutionLayer::Replay);
         EXPECT_EQ(world.run(K_STEPS).value().layer, ExecutionLayer::Replay);
         EXPECT_EQ(calls, 1u + one_node_launch) << "two runs of one composition record it once";
@@ -715,7 +812,7 @@ namespace ReplayTests
         EXPECT_EQ(g.run(K_LAUNCH_AND_THREE).value().layer, ExecutionLayer::Replay);
         EXPECT_EQ(g.run(K_LAUNCH_AND_THREE).value().layer, ExecutionLayer::Replay);
 
-        EXPECT_EQ(calls, 1u + SushiRuntime::Internal::Execution::K_LAUNCH_NODE_BUDGET)
+        EXPECT_EQ(calls, 1u + K_LAUNCH_NODES)
             << "the step and the launch are each recorded once";
         for (std::size_t i = 0; i < K_N; ++i)
             ASSERT_EQ(marks[i], static_cast<Word>(2 * K_LAUNCH_AND_THREE)) << "at i=" << i;
@@ -787,6 +884,126 @@ namespace ReplayTests
     TEST_F(Medium_Replay, AWideGraphWithEveryEdgeLeavesTheBytesOfTheChain)
     {
         expect_wide_bytes_of_the_chain(runtime_with(ReplayLanes::EveryEdge));
+    }
+
+    /**
+     * @brief Tests that bodies which promise fixed work replay every kernel they submit, in the
+     *        chain's bytes.
+     */
+    TEST_F(Medium_Replay, BodiesThatSubmitFixedWorkLeaveTheBytesOfTheChain)
+    {
+        BodyWorkload replayed(runtime(), true);
+        BodyWorkload chained(runtime(), false);
+        for (std::size_t run = 0; run < K_RUNS; ++run)
+        {
+            EXPECT_EQ(replayed.run(K_STEPS), replay_layer(runtime()));
+            EXPECT_EQ(chained.run(K_STEPS), ExecutionLayer::Chain);
+            expect_same_bytes(chained.image(), replayed.image(), run);
+        }
+    }
+
+    /**
+     * @brief Tests that a wide graph laid out on two lanes reports them and leaves the bytes of the
+     *        chain.
+     */
+    TEST_F(Medium_Replay, AWideGraphOnTheLanesAskedForLeavesTheBytesOfTheChain)
+    {
+        TestSupport::RuntimeShape shape;
+        shape.replay_lane_count = 2;
+        Runtime& rt = TestSupport::RuntimeEnvironment::runtime(shape);
+        if (replay_layer(rt) != ExecutionLayer::Replay)
+            GTEST_SKIP() << "the runtime's backend does not replay";
+        WideWorkload replayed(rt, true);
+        WideWorkload chained(rt, false);
+
+        const ReplayStatistics recorded = replayed.report(K_STEPS).replay;
+        static_cast<void>(chained.run(K_STEPS));
+
+        EXPECT_EQ(recorded.layout, RecordedLayout::FixedLanes);
+        EXPECT_EQ(recorded.lanes, 2u);
+        expect_same_bytes(chained.image(), replayed.image(), 0);
+    }
+
+    /** @brief Tests that a graph with every edge reports the plan's edges and no idle kernel. */
+    TEST_F(Medium_Replay, AVerbatimRecordingReportsThePlansEdges)
+    {
+        Runtime& rt = runtime_with(ReplayLanes::EveryEdge);
+        if (replay_layer(rt) != ExecutionLayer::Replay)
+            GTEST_SKIP() << "the runtime's backend does not replay";
+
+        const ReplayStatistics recorded = WideWorkload(rt, true).report(1).replay;
+
+        EXPECT_EQ(recorded.layout, RecordedLayout::EveryEdge);
+        EXPECT_EQ(recorded.edges, K_BRANCHES * (K_BRANCH_NODES - 1) + K_BRANCHES);
+        EXPECT_EQ(recorded.idle_kernels, 0u);
+        EXPECT_EQ(recorded.steps_per_launch, 1u);
+    }
+
+    /** @brief Tests that a run of several launches reports the steps one launch runs. */
+    TEST_F(Medium_Replay, ARunOfLaunchesReportsTheStepsOfOne)
+    {
+        if (replay_layer(runtime()) != ExecutionLayer::Replay)
+            GTEST_SKIP() << "the runtime's backend does not replay";
+        Buffer<Word> acc = seeded(runtime());
+        auto g = runtime().graph();
+        record_fixed(g, acc);
+        g.allow_replay(true);
+
+        EXPECT_EQ(g.run(K_LAUNCH_AND_THREE).value().replay.steps_per_launch, K_LAUNCH_NODES);
+    }
+
+    /** @brief Tests that a runtime whose launches record one node runs one step a launch. */
+    TEST_F(Medium_Replay, ALaunchOfOneNodeRunsOneStep)
+    {
+        TestSupport::RuntimeShape shape;
+        shape.replay_launch_nodes = 1;
+        Runtime& rt = TestSupport::RuntimeEnvironment::runtime(shape);
+        if (replay_layer(rt) != ExecutionLayer::Replay)
+            GTEST_SKIP() << "the runtime's backend does not replay";
+        Buffer<Word> acc = seeded(rt);
+        auto g = rt.graph();
+        record_fixed(g, acc);
+        g.allow_replay(true);
+
+        EXPECT_EQ(g.run(K_LAUNCH_AND_THREE).value().replay.steps_per_launch, 1u);
+    }
+
+    /**
+     * @brief Tests that a wide graph that is not raced reports the prediction and no measured time.
+     */
+    TEST_F(Medium_Replay, AWideGraphThatIsNotRacedReportsOnlyThePrediction)
+    {
+        TestSupport::RuntimeShape shape;
+        shape.replay_race = false;
+        Runtime& rt = TestSupport::RuntimeEnvironment::runtime(shape);
+        if (replay_layer(rt) != ExecutionLayer::Replay)
+            GTEST_SKIP() << "the runtime's backend does not replay";
+        WideWorkload replayed(rt, true);
+
+        const ReplayStatistics recorded = replayed.report(K_RACE_STEPS).replay;
+
+        EXPECT_GT(recorded.predicted_step_us, 0.0);
+        EXPECT_DOUBLE_EQ(recorded.measured_step_us, 0.0);
+    }
+
+    /**
+     * @brief Tests that a wide graph run past its race reports the step time the winner was
+     *        measured at.
+     */
+    TEST_F(Medium_Replay, AWideGraphPastItsRaceReportsTheMeasuredTime)
+    {
+        Runtime& rt = runtime_with(ReplayLanes::Costed);
+        if (replay_layer(rt) != ExecutionLayer::Replay)
+            GTEST_SKIP() << "the runtime's backend does not replay";
+        WideWorkload replayed(rt, true);
+
+        EXPECT_GT(replayed.report(K_RACE_STEPS).replay.measured_step_us, 0.0);
+    }
+
+    /** @brief Tests that a run on the chain reports no recording. */
+    TEST_F(Medium_Replay, AChainedRunReportsNoRecording)
+    {
+        EXPECT_EQ(WideWorkload(runtime(), false).report(1).replay.layout, RecordedLayout::None);
     }
 
     /** @brief Tests that a reused plan whose kernels capture new values replays the new work, as the chain runs it. */

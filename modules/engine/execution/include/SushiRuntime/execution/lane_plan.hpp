@@ -36,6 +36,7 @@
 
 #include <SushiRuntime/core/export.hpp>
 #include <SushiRuntime/core/span.hpp>
+#include <SushiRuntime/report/replay_statistics.hpp>
 
 namespace SushiRuntime
 {
@@ -44,18 +45,23 @@ namespace SushiRuntime
         class ChainDag;
 
         /**
-         * @brief Holds how a plan is recorded: the lane of each node, the order the nodes are
-         *        added in, and the edges kept, grouped by the node they enter.
+         * @brief Holds how a plan is recorded: the lane of each node, the order the nodes are added
+         *        in, the edges kept, grouped by the node they enter, and the idle kernels at its
+         *        two ends.
          * @see docs/design/GRAPH_REPLAY/REPLAY_COST_MODEL.md
          */
-        struct LanePlan
+        struct SUSHIRUNTIME_API LanePlan
         {
+            /** @brief The layout a planner made the plan for. */
+            RecordedLayout layout = RecordedLayout::None;
             std::uint32_t lanes = 0;                 /**< Lanes the nodes run on; zero for no node. */
             std::vector<std::uint32_t> lane_of;      /**< The lane of each node, by position. */
             std::vector<std::uint32_t> record_order; /**< Positions in the order they are added; a kept edge's source comes first. */
             std::vector<std::size_t> edge_offsets;   /**< Node v's kept edges are at [edge_offsets[v], edge_offsets[v + 1]). */
             std::vector<std::uint32_t> edge_sources; /**< The source position of each kept edge. */
-            double predicted_ns = 0.0;               /**< The step time a costed planner predicted, or zero. */
+            bool opens_idle = false; /**< Whether one idle kernel runs before every root. */
+            bool closes_idle = false; /**< Whether one idle kernel runs after every sink. */
+            double predicted_ns = 0.0; /**< The step time the costs predict, or zero. */
 
             /** @brief Returns the positions of the nodes whose kept edges enter @p node. */
             [[nodiscard]] span<const std::uint32_t> sources_of(std::size_t node) const noexcept
@@ -69,6 +75,14 @@ namespace SushiRuntime
             {
                 return edge_sources.size();
             }
+
+            /** @brief Returns the number of nodes no kept edge enters. */
+            [[nodiscard]] std::size_t root_count() const noexcept;
+
+            /**
+             * @brief Returns the positions of the nodes no kept edge leaves, in ascending order.
+             */
+            [[nodiscard]] std::vector<std::uint32_t> sinks() const;
         };
 
         /**

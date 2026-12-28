@@ -1,6 +1,6 @@
 # Replay cost model
 
-Phases 15 to 19 of [GRAPH_REPLAY](README.md). This page reads the head-to-head table in
+Phases 15 to 19 and 24 of [GRAPH_REPLAY](README.md). This page reads the head-to-head table in
 [`BENCHMARKS.md`](../../reference/BENCHMARKS.md), which runs SushiRuntime against Raw CUDA 12.6,
 Taskflow 4.1.0 and Kokkos 5.3.99 on Windows. It fits a cost model to that table, separates the
 rows no runtime can win from the rows a design wins, and designs the replay that wins them.
@@ -67,8 +67,9 @@ work. Layer 0 costs 29 us more, because `run_scheduled` hands every step to a wo
 The other workloads fit the same two floors:
 
 - **W2.** Each graph runtime pays 3.9 to 4.5 us per independent branch (slope over W = 16, 64 and
-  256), four times what a dependent node costs in W1. For 1-thread kernels the concurrent form is
-  slower than a sequence. SushiRuntime's 5.7 us per branch is close to its layer-1 node cost.
+  256), four times what a dependent node costs in W1. Every branch is a root of the graph, and a
+  launch pays the host for each root ([ROOTS_AND_SINKS.md](ROOTS_AND_SINKS.md)). SushiRuntime's
+  5.7 us per branch is close to its layer-1 node cost.
 - **W3.** The graph runtimes run each diagonal of the wavefront at once: 0.43 us per node at 8x8,
   0.25 at 16x16. SushiRuntime's 6.07 us per node is one kernel after another.
 - **W4.** The graph runtimes pay 5.9 to 7.0 us per node to build, instantiate and run, with no
@@ -173,8 +174,8 @@ The target was a replayed one-node step within 0.5 us of `L`. Three costs sat on
 
 ## Phase 17: lanes chosen by cost
 
-Phase 9 records the compiled DAG node by node with `command_graph::add`, each node naming its
-sources through `property::node::depends_on`, since `make_edge` checks for a cycle at every edge.
+Phase 9 records the compiled DAG node by node, each node naming its sources as it is added, since
+`make_edge` checks for a cycle at every edge.
 Recording every edge reproduces what the graph runtimes pay on W2, about 4 us per branch. One lane,
 as an in-order queue records it, gives up W3's concurrency. The plan's shape and its kernels' lengths decide
 between them, so a planner chooses per plan:
@@ -182,24 +183,19 @@ between them, so a planner chooses per plan:
 1. **Node cost** `c(v)`: the median device time of `v` from the plan's profiling ledger when a
    timed run left one, otherwise `t_node` per wave of its launched width, a wave being the device's
    resident work-items.
-2. **Device constants** `ReplayCosts`: `L`, `t_node`, `t_edge` for one edge between lanes,
-   `t_lane` for one lane at launch and `t_join` for each further lane a node waits on. A probe
-   replays six small recordings once per device per process: one node, chains of 16 and 48, one
-   root into W = 8 branches of 6, the same branches into one join, and 16 levels of two nodes,
-   each after both of the level before. `t_node` is the slope between the chains; the branches and
-   the lattice give two equations in `t_edge` and `t_lane`; the join against the branches gives
-   `t_join`, so the join's in-degree and the branch count at launch, which the table cannot tell
-   apart, come out as separate terms. Each shape is timed as the median of 5 samples of 8
-   back-to-back replays, and a negative term is clamped to zero.
-3. **Schedule**: for each K in 1, 2, 4 up to the plan's width, list-schedule the topological order
-   onto K lanes by upward rank (HEFT), with `t_edge` the cost of an edge between lanes, `t_join`
-   for each such edge past a node's first, and zero within one lane. The prediction is the larger
-   of `L` and the schedule's length plus `K * t_lane`. The smallest wins; a tie goes to the
-   smaller K. A plan of width 1 takes one lane without a probe, and a device whose probe failed
-   takes one lane.
+2. **Device constants** `ReplayCosts`, which a probe measures once per device per process. Phase 17
+   had one for a lane at launch and one for each further lane a node waits on. Phase 21 replaced
+   both with the costs of a root, a sink and an edge ([ROOTS_AND_SINKS.md](ROOTS_AND_SINKS.md)),
+   since the join's constant had measured roots.
+3. **Schedule**: for each K in 1, 2, 4 up to the plan's width or 128, list-schedule the topological
+   order onto K lanes by upward rank (HEFT), with `t_edge` the cost of an edge between lanes and
+   zero within one lane. Each schedule becomes the graph it records, and that graph is priced as
+   phase 21 says. The smallest price wins; a tie goes to the smaller K. A plan of width 1 takes one
+   lane without a probe, and a device whose probe failed takes one lane.
 4. **Edges**: within a lane each node follows the one before it. Between lanes an edge `u -> v` is
-   kept only when no kept edge already orders `u` before `v`. Each lane keeps a vector clock of
-   the last position it has synchronised with on every other lane, so pruning costs O(E + N K).
+   kept only when no kept edge already orders `u` before `v`. Each node keeps a vector clock of the
+   last position on every lane it is known to follow. Copying a clock and merging one per kept edge
+   take K steps each, so pruning costs O((N + E) K).
 
 The plan is computed once, when the plan is recorded. Every hazard of the compiled DAG is an
 emitted edge or implied by one, so a schedule is one valid order of the DAG and outputs stay
@@ -209,22 +205,19 @@ order the nodes are recorded in, and the sources of each node's kept edges by of
 comparison can replay one plan under each. A device that refuses the node-by-node recording with a
 SYCL exception records the plan on one in-order queue.
 
-On the test bed the probe gave `L` 5.9 to 7.7 us, `t_node` 0.93 to 1.0, `t_edge` 1.7 to 1.8,
-`t_lane` 0.70 to 0.97 and `t_join` 3.2 to 4.6 over three processes. The costed planner kept W2 at
-W = 256 on one lane and put W3 on 5 lanes at 8 x 8 and 8 at 16 x 16. The first comparison of
-2026-12-16 replayed W3 in 38.2 and 99.2 us a step against 74.9 and 321.0 on one lane, and against
-raw CUDA Graph's 22.4 and 57.8. The model prices a wavefront's two-input joins at `t_join` each,
-which the device does not pay, so phase 20 ([LANE_RACE.md](LANE_RACE.md)) races its plan against
-every edge and one lane on the plan's own steps. With the race, the comparison replays W3 in 22.6
-and 56.1 us in `run(steps)` against raw CUDA Graph's 23.7 and 57.4, and W2 at W = 256 in 257.4 us,
-26% of raw CUDA Graph's 999.5.
+Phase 17's own constants kept W2 at W = 256 on one lane, 257.4 us against raw CUDA Graph's 999.5,
+and put W3 on 5 lanes at 8 x 8 and 8 at 16 x 16, where it replayed in 38.2 and 99.2 us a step
+against raw CUDA Graph's 22.4 and 57.8. Phase 20 ([LANE_RACE.md](LANE_RACE.md)) raced that choice
+against every edge and one lane on the plan's own steps, which brought W3 to 22.6 and 56.1 us, and
+phase 21 found why the choice was wrong.
 
 ## Phase 18: several steps per launch
 
 When `L` exceeds a step's device time, a replay pays `L` every step. Recording k copies of the step
-into one graph pays it once per k steps. The factor is `k = floor(B / N)` for a node budget `B` of
-16 nodes, `K_LAUNCH_NODE_BUDGET` in `launch_budget.hpp`; a plan whose k is under two launches one
-step at a time. GRAPH_REPLAY's ruling against unrolling came from the finalize time of a large
+into one graph pays it once per k steps. The factor is `k = floor(B / N)` for a node budget `B`,
+`RuntimeConfig::replay_launch_nodes`, 16 by default; a plan whose k is under two launches one step
+at a time. Ekelund et al. measure their best batch at about 100 nodes on an A100; 16 bounds what
+recording the launch of a short-lived plan costs, and a run of many steps may ask for more. GRAPH_REPLAY's ruling against unrolling came from the finalize time of a large
 unrolled graph, and W4's `record` variant bears it out: a recording costs about 5 us per node from
 16 to 64 nodes, 8.06 at 256 and 20.1 at 1024. A 16-node launch costs 79 us, once per plan.
 
@@ -236,10 +229,9 @@ only its recording and the remainder. The remainder is the price of a large k: a
 `floor(steps / k)` unrolled graphs and `steps mod k` single steps, so at N = 1 a run of 31 steps
 pays 16 launches where k = 5 would pay 7.
 
-A recording from a `LanePlan` orders copy i + 1 after copy i at each boundary: the sources of copy
-i + 1 depend on the sinks of copy i directly when either side has one node, and otherwise through
-one empty node that the sinks precede and that precedes the sources, at most 2K edges for K lanes.
-The in-order queue recording orders the copies by itself.
+A recording from a `LanePlan` orders copy i + 1 after copy i at each boundary: every root of copy
+i + 1 depends on every sink of copy i. The budget keeps that to 64 edges at 16 nodes. The in-order
+queue recording orders the copies by itself.
 
 A run takes the unrolled recording only when all of these hold:
 
@@ -296,6 +288,19 @@ captures changed records it again as updatable, and later ones update it. The be
 `Benchmark_ReplayedRebuild` in `tests/surface/profiling` prints the `chain.replay`, `chain.update`
 and `chain.finalize` zones that compare them at N = 256.
 
+## Phase 24: a recording that never pays
+
+A plan rebuilt with new captures before every run records, or updates, before every run, and one
+replayed step may save less than that. `ReplayPayback` keeps an account per plan: the time its
+recordings took against the steps they replayed. The account closes when a reuse leaves a
+recording stale. A step saves `N * t_submit` less its replay, `max(L, t_gap + N * t_node)`, where
+the probe times `t_submit` as one kernel submitted by itself. Four accounts in a row that saved
+less than they cost refuse the plan, and it stays on layer 1 until it is classified again.
+
+Four, since one run of few steps says little of the next. An account a reuse keeps as it is stays
+open, so a plan whose captures do not change is never refused. The recordings of a race's later
+candidates are not on the account: a race runs on plans that live hundreds of steps.
+
 ## Where a replayed rebuild spends its time
 
 `Benchmark_ReplayedRebuild` in `tests/surface/profiling` records W4's chain of 256 nodes again
@@ -341,8 +346,8 @@ six runs on a quiet machine, against 40 to 68 before the wake.
 ## SOLID seams
 
 - `LanePlanner` is the interface of phase 17, with one type per policy: `SingleLanePlanner`,
-  today's shape and the fallback; `EveryEdgePlanner`, phase 9's; `CostedLanePlanner`. A new
-  policy is a new type.
+  the chain's shape and the fallback; `EveryEdgePlanner`, phase 9's; `CostedLanePlanner`;
+  `FixedLanePlanner`, a stated lane count (phase 25). A new policy is a new type.
 - `ReplayCosts` is a value. `ReplayCostSource` gives it, as `ProbedReplayCosts`; a test hands
   `CostedLanePlanner` its `ReplayCosts` directly.
 - `NodeCostSource` gives `c(v)`, as `LedgerNodeCosts` or `WaveNodeCosts`.

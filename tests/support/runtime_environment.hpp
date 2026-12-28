@@ -31,6 +31,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <map>
 #include <memory>
 #include <optional>
@@ -62,14 +63,21 @@ struct RuntimeShape
     bool submit_funnel = false;   /**< Whether the scheduler's kernel nodes go through a submit funnel. */
     bool force_chain = false;     /**< Whether a chained run never replays. */
     SushiRuntime::ReplayLanes replay_lanes = SushiRuntime::ReplayLanes::Costed; /**< How a replay lays its nodes out. */
+    /** @brief The lanes of a replay, or 0 for the ones the costs choose. */
+    std::uint32_t replay_lane_count = 0;
+    bool replay_race = true;             /**< Whether a replay's candidate layouts are raced. */
+    /** @brief Nodes of one launch at most. */
+    std::size_t replay_launch_nodes = SushiRuntime::RuntimeConfig{}.replay_launch_nodes;
 
     /** @brief Orders shapes field by field, so a shape can key the environment's runtimes. */
     [[nodiscard]] friend bool operator<(const RuntimeShape& left, const RuntimeShape& right) noexcept
     {
         return std::tie(left.force_scheduler, left.worker_count, left.rebalancer, left.instance,
-                        left.submit_funnel, left.force_chain, left.replay_lanes) <
+                        left.submit_funnel, left.force_chain, left.replay_lanes,
+                        left.replay_lane_count, left.replay_race, left.replay_launch_nodes) <
                std::tie(right.force_scheduler, right.worker_count, right.rebalancer, right.instance,
-                        right.submit_funnel, right.force_chain, right.replay_lanes);
+                        right.submit_funnel, right.force_chain, right.replay_lanes,
+                        right.replay_lane_count, right.replay_race, right.replay_launch_nodes);
     }
 
     /** @brief Returns the RuntimeConfig this shape names. */
@@ -82,6 +90,9 @@ struct RuntimeShape
         made.submit_funnel = submit_funnel;
         made.force_chain = force_chain;
         made.replay_lanes = replay_lanes;
+        made.replay_lane_count = replay_lane_count;
+        made.replay_race = replay_race;
+        made.replay_launch_nodes = replay_launch_nodes;
         return made;
     }
 };

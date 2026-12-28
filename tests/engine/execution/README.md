@@ -413,6 +413,35 @@ nodes that keep a plan off the chain. No test makes a context or a device.
 | `Small_ChainPlan.TwoUnorderedTasksStayOffWithoutTheOptIn` | Two unordered task nodes over disjoint data stay off the chain under `UnorderedHostWork::Refused`, and the refusal names the unordered host work. |
 | `Small_ChainPlan.TwoUnorderedTasksOverDisjointDataChainUnderTheOptIn` | The same two nodes chain under `UnorderedHostWork::InTurnWhenDisjoint`. |
 | `Small_ChainPlan.TwoUnorderedTasksReadingOneRegionStayOffUnderTheOptIn` | Two unordered task nodes that read one region stay off the chain under `InTurnWhenDisjoint`. |
+| `Small_ChainPlan.TwoUnorderedTasksThatOnlySubmitChainWithoutTheOptIn` | Two unordered task nodes that read one region and promise fixed work chain under `UnorderedHostWork::Refused`. |
+
+## test_chain_replay.cpp
+
+The file tests replay_refusal() on plans whose nodes the test chains by hand; it records nothing.
+
+| Test | What it proves |
+| --- | --- |
+| `Small_ChainReplay.APlanOffTheChainIsRefused` | A plan that was not classified as a chain is refused as such. |
+| `Small_ChainReplay.AFixedKernelRecords` | A chain of `SubmitForm::Fixed` kernels is not refused. |
+| `Small_ChainReplay.ADeviceSizedKernelRecords` | A `DeviceSized` kernel is not refused, since it launches at its capacity. |
+| `Small_ChainReplay.AStepBoundKernelIsRefused` | A `StepBound` kernel is refused for reading host state at submit. |
+| `Small_ChainReplay.ATaskBodyIsRefused` | A task body that does not promise fixed work is refused. |
+| `Small_ChainReplay.ATaskBodyThatMayIgnoreItsEventsIsRefused` | A body that promises fixed work and not to follow the events it is handed is refused. |
+| `Small_ChainReplay.ATaskBodyThatSubmitsFixedWorkRecords` | A body that promises both is not refused. |
+| `Medium_ChainReplay.TheCPUOfSushiSYCLReplays` | On SushiSYCL, replays_on() admits the CPU device. |
+
+## test_launch_budget.cpp
+
+The file tests launch_steps() under a budget of 16 nodes.
+
+| Test | What it proves |
+| --- | --- |
+| `Small_LaunchBudget.AOneNodeChainTakesTheBudgetInSteps` | A one-node chain runs 16 steps a launch. |
+| `Small_LaunchBudget.AThreeNodeChainTakesTheCopiesThatFitWhole` | A three-node chain runs five. |
+| `Small_LaunchBudget.AChainOfHalfTheBudgetTakesTwoSteps` | A chain of half the budget runs two. |
+| `Small_LaunchBudget.AChainOverHalfTheBudgetTakesOneStep` | A chain one node over half the budget runs one. |
+| `Small_LaunchBudget.ALateWindowTakesOneStep` | A chain with a late window runs one, since its copies would share its host words. |
+| `Small_LaunchBudget.ABudgetOfNoNodeTakesOneStep` | A budget of no node runs one. |
 
 ## test_chain_run.cpp
 
@@ -506,6 +535,8 @@ The file tests plan_on_lanes(), the edges a lane assignment keeps.
 | `Small_LanePlan.ALaneKeepsEachNodeAfterTheOneBeforeIt` | Each node on a lane keeps one edge, from the node before it. |
 | `Small_LanePlan.AnEdgeBetweenLanesIsKeptWhenNothingOrdersIt` | An edge between two lanes that nothing else orders is kept. |
 | `Small_LanePlan.AnEdgeKeptEdgesAlreadyOrderIsPruned` | An edge between lanes is pruned when lane order and a kept edge already order its nodes. |
+| `Small_LanePlan.RootsAndSinksAreTheEndsOfTheKeptEdges` | A node with two sources and two followers leaves a plan of two roots and of the sinks 3 and 4. |
+| `Small_LanePlan.OneLaneHasOneRootAndOneSink` | Three nodes with no dependency on one lane have one root and one sink, since the lane orders them. |
 
 ## test_single_lane_planner.cpp
 
@@ -525,10 +556,36 @@ The oracle of each test is the schedule worked by hand from the stated costs.
 
 | Test | What it proves |
 | --- | --- |
-| `Small_CostedLanePlanner.IndependentChainsTakeALaneEachWhenLanesAreCheap` | Four independent chains of four 1 us nodes take four lanes at 100 ns a lane, predicted at 4.4 us. |
-| `Small_CostedLanePlanner.CostlyLanesKeepOneLane` | The same chains stay on one lane when a lane costs 100 us. |
-| `Small_CostedLanePlanner.ATiedPredictionKeepsFewerLanes` | Two independent nodes predicted at 3 us on one lane and on two stay on one. |
+| `Small_CostedLanePlanner.IndependentChainsTakeALaneEachWhenNodesOverlap` | Four independent chains of four 1 us nodes that start 100 ns apart take four lanes, predicted at 4.3 us. |
+| `Small_CostedLanePlanner.CostlyEdgesKeepOneLane` | A diamond of 1 us nodes stays on one lane when an edge between lanes costs 100 us. |
+| `Small_CostedLanePlanner.ATiedPredictionKeepsFewerLanes` | Two independent 1 us nodes that start 1 us apart take 2 us on one lane and on two, and stay on one. |
 | `Small_CostedLanePlanner.EveryDependencyHoldsOnTheChosenLanes` | A diamond with long middle nodes takes two lanes, and every dependency follows from the kept edges. |
+
+## test_fixed_lane_planner.cpp
+
+| Test | What it proves |
+| --- | --- |
+| `Small_FixedLanePlanner.APlanTakesTheLanesAskedFor` | Four chains asked onto two lanes take two, with two roots, and the plan names its layout `FixedLanes`. |
+| `Small_FixedLanePlanner.APlanTakesNoLaneItHasNoNodesFor` | The same chains asked onto 64 lanes take four. |
+
+## test_replay_price.cpp
+
+The oracle of each test is the step worked by hand from the stated costs, on nodes of 1 us.
+
+| Test | What it proves |
+| --- | --- |
+| `Small_ReplayPrice.AChainTakesItsNodesAndTheGap` | A chain of four nodes takes 4.5 us with a gap of 0.5 us between two steps. |
+| `Small_ReplayPrice.ALongLaunchIsTheStep` | The same chain takes 10 us when its launch does. |
+| `Small_ReplayPrice.NodesThatOverlapStartAnIssueTimeApart` | Four loose nodes that start 100 ns apart take 1.3 us. |
+| `Small_ReplayPrice.EachRootPastTheFirstAddsToTheStep` | Four roots at 5 us each past the first add 15 to a step of 1.5. |
+| `Small_ReplayPrice.EachSinkPastTheFirstAddsToTheStep` | Four sinks at 2 us each past the first add 6 to a step of 1.5. |
+| `Small_ReplayPrice.OnlyTheDearerEndAddsToTheStep` | Of three further roots at 5 us and three further sinks at 2 only the roots add. |
+| `Small_ReplayPrice.ANodeWaitsAnEdgeForASourceAnotherNodeContinues` | A diamond takes 3.3 us with an edge of 300 ns, which its second branch waits. |
+| `Small_ReplayPrice.LaneLabelsDoNotChangeThePrice` | The same edges are priced alike whether the plan calls its nodes one lane or four. |
+| `Small_ReplayPrice.CostlyRootsTakeAnOpeningKernel` | Four roots at 5 us each take an idle kernel before them and none after, predicted at 2 us. |
+| `Small_ReplayPrice.CostlySinksTakeAClosingKernel` | Four sinks at 5 us each take an idle kernel after them and none before, predicted at 2 us. |
+| `Small_ReplayPrice.CheapEndsTakeNoKernel` | Roots and sinks of 10 ns take no kernel. |
+| `Small_ReplayPrice.AChainTakesNoKernel` | A chain has one root and one sink, and takes no kernel at any cost of an end. |
 
 ## test_wave_node_costs.cpp
 
@@ -556,28 +613,57 @@ or clock is involved.
 
 | Test | What it proves |
 | --- | --- |
-| `Small_LaneRace.TheFirstCandidateLeadsThenTheOthersWarmInOrder` | A race of three opens with `K_LEAD_TURNS` turns of candidate 0, then one of candidate 1 and one of candidate 2, none timed. |
-| `Small_LaneRace.ARoundTimesOneTurnOfEachCandidateInOrder` | After the lead and the warm turn of a race of two, the next two turns time candidate 0, then candidate 1. |
-| `Small_LaneRace.ARaceTakesTheLeadTheWarmTurnsAndEveryRound` | A race of three takes `K_LEAD_TURNS + 2 + 3 * K_TIMED_ROUNDS` turns before it is decided. |
-| `Small_LaneRace.TheFastestTimedTurnWins` | Candidates whose fastest timed turns are 300, 200 and 250 ns leave candidate 1 the winner, its 200 ns from the second round. |
+| `Small_LaneRace.TheLeaderLeadsThenTheOthersRunOnceInOrder` | A race of three opens with the leader's lead, then one turn of candidate 1 and one of candidate 2, none timed. |
+| `Small_LaneRace.ARoundTimesOneBurstOfEachCandidate` | The first and the last round of a race of three each hold every candidate once, and the race takes five rounds. |
+| `Small_LaneRace.TheOrderOfTheCandidatesChangesBetweenRounds` | The second round runs the three candidates in another order than the first. |
+| `Small_LaneRace.ALongRunIsTimedInFullBursts` | A run of 100 submissions is timed `K_BURST` at a time. |
+| `Small_LaneRace.AShortRunIsTimedAsOneBurst` | A run of three submissions is timed as one burst of three. |
+| `Small_LaneRace.TheRestOfARunIsUntimedOnTheLeader` | The two submissions a run has left after its last burst run on the leader, untimed. |
+| `Small_LaneRace.AShorterRunStartsTheRoundsAgain` | A run of two submissions after a full burst forgets that burst's time and is timed as a burst of two. |
+| `Small_LaneRace.ATurnNotMovedPastIsGivenAgain` | A timed turn no `advance()` followed is given again to the next run. |
+| `Small_LaneRace.OneFastBurstDoesNotWin` | A candidate at 140 ns once and 250 ns otherwise loses to one at 200 ns. |
+| `Small_LaneRace.TheLowestMedianWins` | A candidate at 150 ns three times and 290 ns twice beats one at 200 ns, though its mean is 206 ns. |
+| `Small_LaneRace.AMedianIsTheTimeOfOneSubmission` | Bursts of eight submissions of 120 ns and of 100 ns leave medians of 120 and 100. |
 | `Small_LaneRace.ATieKeepsTheEarlierCandidate` | Candidates 1 and 2 both at 200 ns leave candidate 1 the winner. |
-| `Small_LaneRace.AWithdrawnCandidateGetsNoTurnAndCannotWin` | A candidate withdrawn at its warm turn gets none of the remaining `1 + 2 * K_TIMED_ROUNDS` turns and does not win. |
+| `Small_LaneRace.ACandidateFarBehindTwiceLeavesTheRace` | A candidate ten times slower leaves after `K_DROP_ROUNDS` rounds, which decides a race of two. |
+| `Small_LaneRace.AWithdrawnCandidateGetsNoTurnAndCannotWin` | A candidate withdrawn before its first turn gets none and does not win. |
 | `Small_LaneRace.TheLastCandidateLeftWinsAtOnce` | Withdrawing one of two candidates decides the race for the other. |
 | `Small_LaneRace.ARaceOfOneIsDecidedAtOnce` | A race of one candidate is decided before any turn, with no time kept. |
+
+## test_drift_watch.cpp
+
+`DriftWatch` alone, on a winner of 1000 ns a submission; the samples are given by hand.
+
+| Test | What it proves |
+| --- | --- |
+| `Small_DriftWatch.ASmallChangeIsNoDrift` | Five samples at 1.1 times the winning time are no drift. |
+| `Small_DriftWatch.ASlowerWinnerDriftsAtTheLastSample` | Five samples at 1.3 times it are a drift, answered at the fifth. |
+| `Small_DriftWatch.AFasterWinnerDriftsToo` | Five samples at 0.7 times it are a drift. |
+| `Small_DriftWatch.TwoDisturbedSamplesAreNoDrift` | Two samples of five at 9 times it are no drift, since the median holds. |
+| `Small_DriftWatch.AKeptWinnerIsSampledHalfAsOften` | A race that keeps its winner doubles the submissions between two samples. |
+| `Small_DriftWatch.ANewWinnerIsSampledAtTheFirstInterval` | A race that changes its winner starts at the first interval again. |
+| `Small_DriftWatch.TheIntervalStopsAtItsLongest` | After 64 races that keep the winner, the interval is `K_LONGEST_INTERVAL`. |
 
 ## test_raced_steps.cpp
 
 `RacedSteps` over three fake recordings whose every submission moves a `ManualClock` by a fixed
-time, 300, 100 and 200 ns. The race waits on a queue of the default device, on which nothing runs.
+time, 130, 100 and 120 ns. The race waits on a queue of the default device, on which nothing runs.
+Unless a row says otherwise each run is one submission, so a timed turn is one submission.
 
 | Test | What it proves |
 | --- | --- |
 | `Medium_RacedSteps.EverySubmissionAfterTheRaceRunsTheFastestCandidate` | The five submissions after the race of three all run candidate 1. |
 | `Medium_RacedSteps.TheLosersAreFreedOnceTheRaceIsDecided` | Once the race is decided, candidates 0 and 2 are freed and candidate 1 is kept. |
-| `Medium_RacedSteps.TheLeadRecordsNoOtherCandidate` | The first `K_LEAD_TURNS` submissions call the recorder for no candidate. |
+| `Medium_RacedSteps.TheLeadRecordsNoOtherCandidate` | The first `K_LEAD` submissions call the recorder for no candidate. |
 | `Medium_RacedSteps.ACandidateIsRecordedAtItsFirstTurn` | The submission after the lead calls the recorder once, for candidate 1. |
 | `Medium_RacedSteps.ACandidateWhoseRecordingThrowsLeavesTheRace` | A candidate whose recording throws a `sycl::exception` hands its turn to the next one and never runs; candidate 2 wins the race of two. |
 | `Medium_RacedSteps.ARaceIsNotCurrentWhenARecordedCandidateIsNot` | A race holding a recorded candidate that is not current is not current. |
 | `Medium_RacedSteps.AMidRaceRefreshRefreshesTheStaleRecordings` | Mid-race, the race's refresh refreshes the recording that is not current and leaves the current one alone. |
 | `Medium_RacedSteps.AMidRaceRefreshFailsWhenAStaleRecordingOffersNone` | Mid-race, a stale recording with no refresh makes the race's refresh fail with nothing refreshed. |
-| `Medium_RacedSteps.ADecidedRaceOffersTheWinnersRefresh` | Once decided, the refresh the race offers is the winner's. |
+| `Medium_RacedSteps.ALongRunTimesFullBurstsOfOneCandidate` | In a run of 100 submissions the first timed turn is `K_BURST` submissions of one candidate. |
+| `Medium_RacedSteps.ABurstCutByTheEndOfARunIsRunAgain` | A run that ends three submissions into a burst leaves the whole burst to the next run. |
+| `Medium_RacedSteps.AWinnerThatSlowsDownIsRacedAgain` | The winner made 1.4 times slower is found by the drift watch, raced again and beaten by candidate 2. |
+| `Medium_RacedSteps.ALongerRunRacesTheCandidatesAgain` | A race decided on runs of one submission is run again by the first run of 1000 and not by the second. |
+| `Medium_RacedSteps.ADecidedRaceReportsTheWinnersStepTime` | The statistics are candidate 1's with 0.1 us as the measured step. |
+| `Medium_RacedSteps.AnUndecidedRaceReportsNoStepTime` | Before a race is decided the statistics are candidate 0's with no measured step. |
+| `Medium_RacedSteps.ADecidedRaceRefreshesItsStaleWinner` | Once decided, a refresh renews the winner when it is stale. |

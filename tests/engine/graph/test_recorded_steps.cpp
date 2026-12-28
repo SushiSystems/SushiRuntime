@@ -36,9 +36,11 @@
 #include <sycl/sycl.hpp>
 
 #include <SushiRuntime/graph/recorded_steps.hpp>
+#include <SushiRuntime/report/replay_statistics.hpp>
 
 namespace
 {
+    using SushiRuntime::RecordedLayout;
     using SushiRuntime::Internal::Graph::RecordedSteps;
 
     /** @brief Records that it was destroyed and replays nothing. */
@@ -64,7 +66,7 @@ namespace
             }
 
             /** @brief Submits nothing; no test calls it. */
-            void submit(sycl::queue&) override
+            void submit(sycl::queue&, std::size_t) override
             {
 
             }
@@ -98,6 +100,15 @@ TEST(Small_RecordedSteps, ARecordingGivesNoRefreshUnlessItHasOne)
     CountedSteps step(destroyed);
 
     EXPECT_EQ(step.refreshable(), nullptr);
+}
+
+/** @brief Tests that a recording with no statistics of its own reports no layout. */
+TEST(Small_RecordedSteps, ARecordingReportsNoLayoutUnlessItStatesOne)
+{
+    bool destroyed = false;
+    const CountedSteps step(destroyed);
+
+    EXPECT_EQ(step.statistics().layout, RecordedLayout::None);
 }
 
 /** @brief Tests that a recorded step can be neither copied nor moved, so one plan owns it. */

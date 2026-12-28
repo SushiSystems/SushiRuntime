@@ -33,6 +33,8 @@
 #include <cstddef>
 #include <sycl/sycl.hpp>
 
+#include <SushiRuntime/report/replay_statistics.hpp>
+
 namespace SushiRuntime
 {
     namespace Internal::Graph
@@ -53,12 +55,13 @@ namespace SushiRuntime
                 [[nodiscard]] virtual std::size_t steps() const noexcept = 0;
 
                 /**
-                 * @brief Submits the recorded step to @p queue without waiting for it, once the
-                 *        step before has read the host words this one rewrites.
+                 * @brief Submits the recorded steps to @p queue without waiting for them, once the
+                 *        submission before has read the host words this one rewrites.
+                 * @param before_drain Submissions the run makes before it waits, this one counted.
                  * @pre Every submission of this recording goes to @p queue.
-                 * @throws What waiting for the step before or submitting throws.
+                 * @throws What waiting for the submission before or submitting throws.
                  */
-                virtual void submit(sycl::queue& queue) = 0;
+                virtual void submit(sycl::queue& queue, std::size_t before_drain) = 0;
 
                 /**
                  * @brief Tells whether every recorded node still submits the type and bytes it
@@ -74,6 +77,12 @@ namespace SushiRuntime
                 [[nodiscard]] virtual RefreshableSteps* refreshable() noexcept
                 {
                     return nullptr;
+                }
+
+                /** @brief Returns what a run that replays this recording reports of it. */
+                [[nodiscard]] virtual ReplayStatistics statistics() const
+                {
+                    return {};
                 }
 
             protected:

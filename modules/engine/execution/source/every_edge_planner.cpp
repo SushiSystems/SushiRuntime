@@ -44,6 +44,7 @@ namespace SushiRuntime
         {
             const std::size_t nodes = dag.size();
             LanePlan plan;
+            plan.layout = RecordedLayout::EveryEdge;
             plan.lanes = static_cast<std::uint32_t>(nodes);
             plan.lane_of.resize(nodes);
             std::iota(plan.lane_of.begin(), plan.lane_of.end(), 0u);

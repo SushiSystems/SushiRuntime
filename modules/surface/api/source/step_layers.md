@@ -22,6 +22,8 @@ own unit so a new layer or rule changes it alone, not the loops or the books.
 
 One loop per way of driving steps: the scheduler's, which waits on each step; the in-order one,
 which `ChainRun`, `ChainReplay` and `HostStepRun` share; and the replay's launches of several steps.
+A replay is told how many submissions the run still makes before it waits, since a lane race times
+bursts of them, and the `SteppedRun` a loop returns carries the statistics of what was replayed.
 Each loop takes the engine's `CancelSignal` once and reads it before every step or launch, one
 atomic load, where asking the engine cost a virtual call and three pointers.
 

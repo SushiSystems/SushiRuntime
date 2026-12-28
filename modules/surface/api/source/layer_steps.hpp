@@ -34,6 +34,7 @@
 
 #include <SushiRuntime/api/detail/step_run.hpp>
 #include <SushiRuntime/core/result.hpp>
+#include <SushiRuntime/report/replay_statistics.hpp>
 #include <SushiRuntime/report/run_report.hpp>
 
 namespace SushiRuntime
@@ -47,15 +48,23 @@ namespace SushiRuntime
 
     namespace Detail
     {
+        /** @brief Holds what the steps of a blocking run came to. */
+        struct SteppedRun
+        {
+            std::size_t steps = 0;   /**< The number of steps run. */
+            /** @brief The recording replayed; its defaults on every other layer. */
+            ReplayStatistics replay;
+        };
+
         /**
          * @brief Runs the steps of a blocking run on @p layer from this thread, and stops at a
          *        cancel, which it reads before each step or launch.
          * @param keep_going Asked with the completed steps before each step run on its own.
          * @param fixed_steps The step count of a run whose @p sync is StepSync::AtEnd.
-         * @return The number of steps run, or the fault a step recorded.
+         * @return The steps run and the recording replayed, or the fault a step recorded.
          * @see modules/surface/api/include/SushiRuntime/api/graph/plumbing/README.md
          */
-        [[nodiscard]] Result<std::size_t> run_layer_steps(
+        [[nodiscard]] Result<SteppedRun> run_layer_steps(
             ExecutionLayer layer, const StepTarget& target, StepPredicate keep_going,
             Internal::Execution::RuntimeContext& context, Internal::Execution::ExecutionEngine& engine,
             StepSync sync, std::size_t fixed_steps);

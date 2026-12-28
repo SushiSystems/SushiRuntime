@@ -138,8 +138,10 @@ device layers, or on the calling thread when its graph's run placement policy se
   per device, with no worker hand-off and no polling. `run(steps)` submits every step and waits
   once; `run_for()` and `run_until()` wait after each step.
 - **The replay.** A chained plan whose graph opts in with `allow_replay(true)` is recorded once as
-  a SYCL command graph and replayed with one submission per step. A timed run, a task body, a
-  window whose count or base a kernel writes, or a failed recording keeps the plan on the chain.
+  a SYCL command graph and replayed with one submission per step. A timed run, a task body that
+  does not promise to submit the same work at every run, a window whose count or base a kernel
+  writes, or a failed recording keeps the plan on the chain. `RunReport::replay` describes the
+  recording.
 - **The host.** A graph given a `RunPlacementPolicy` with `set_run_placement_policy()` asks it once
   per blocking run. An answer of `RunPlacement::Host` runs every step on the calling thread
   through each node's host form, and the report names `ExecutionLayer::Host`; a plan with a node
@@ -158,8 +160,10 @@ plan. Every graph of a runtime created with `RuntimeConfig::force_scheduler` use
 `RuntimeConfig::force_chain` keeps a replay on the chain. `RuntimeConfig::replay_lanes` sets how a
 replay records a plan wider than one node. `Costed`, the default, records the lanes a cost model
 picks from the device's measured costs, every dependency as an edge, and one lane, times each on
-the plan's first steps and keeps the fastest; `Single` records one lane and `EveryEdge` every
-dependency as an edge. With `RuntimeConfig::submit_funnel` the
+the plan's first steps, keeps the fastest and times them again when its speed changes; `Single`
+records one lane and `EveryEdge` every dependency as an edge. A graph with many roots or sinks costs
+its launch host time for each, so a recording may open or close with a kernel that does nothing.
+With `RuntimeConfig::submit_funnel` the
 scheduler submits through one thread per device.
 [The execution README](../../modules/engine/execution/README.md) has the classification and the
 order of a run; [the scheduler README](../../modules/engine/scheduler/README.md) has the pool.

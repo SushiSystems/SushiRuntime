@@ -12,21 +12,28 @@ sushiruntime_add_module(
         chain_replay.cpp
         chain_run.cpp
         costed_lane_planner.cpp
+        drift_watch.cpp
         every_edge_planner.cpp
         explicit_recorded_graph.cpp
+        fixed_lane_planner.cpp
         host_execution_engine.cpp
         host_step_plan.cpp
         host_step_run.cpp
+        idle_kernel.cpp
         lane_candidates.cpp
         lane_plan.cpp
         lane_race.cpp
+        lane_schedule.cpp
         launch_budget.cpp
         ledger_node_costs.cpp
+        node_recording.cpp
         probed_replay_costs.cpp
         queue_recorded_chain.cpp
         raced_steps.cpp
         recorded_captures.cpp
+        recording_scope.cpp
         replay_executable.cpp
+        replay_price.cpp
         runs_in_flight.cpp
         scheduler_execution_engine.cpp
         single_lane_planner.cpp
@@ -41,6 +48,7 @@ sushiruntime_add_module(
         runtime_transfer_paths.cpp
         wave_node_costs.cpp
     DEVICE_SOURCES
+        idle_kernel.cpp
         probed_replay_costs.cpp
         runtime_probe_kernels.cpp
     DEPENDS

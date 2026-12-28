@@ -123,6 +123,8 @@ namespace SushiRuntime
             Determinism determinism = Determinism::Unstated;     /**< Stamped determinism. */
             std::optional<NodeCost> cost;                        /**< Stamped cost. */
             bool orders_after_dependencies = false;              /**< Stamped ordering promise. */
+            /** @brief Stamped promise of the same work at every run. */
+            bool submits_fixed_work = false;
             std::size_t stamp_width = K_WIDTH_UNKNOWN;           /**< Width the stamp bakes. */
             std::array<std::uint64_t, K_MAX_NODE_PARAMETERS> parameters{}; /**< Stamped parameters. */
             std::size_t parameter_count = 0;                     /**< How many parameters are stamped. */

@@ -80,6 +80,31 @@ namespace
         const char* refused = replay_refusal(plan);
         return refused == nullptr ? std::string() : std::string(refused);
     }
+
+    /**
+     * @brief Returns the refusal of a chain of a fixed kernel and a task body that submits in @p
+     *        form.
+     * @param orders_after Whether the body promises to order its work after the events it is
+     *        handed.
+     */
+    std::string refusal_of_a_body_in(SubmitForm form, bool orders_after)
+    {
+        int value = 0;
+        const std::vector<BufferRegion> region{TestSupport::region_at(&value)};
+        TaskGraph graph;
+        Node& kernel = graph.add_node(add_one(&value), region, region);
+        kernel.submit_form = SubmitForm::Fixed;
+        Node& body = graph.add_task(TaskMetadata{}, region, region,
+                                    [](sycl::queue&, const std::vector<sycl::event>&)
+                                    {
+                                        return sycl::event{};
+                                    });
+        body.submit_form = form;
+        body.metadata.orders_after_dependencies = orders_after;
+        const CompiledGraph plan = chained(graph, {&kernel, &body});
+        const char* refused = replay_refusal(plan);
+        return refused == nullptr ? std::string() : std::string(refused);
+    }
 } // namespace
 
 /** @brief Tests that a plan that does not run as a chain is refused as such. */
@@ -117,22 +142,31 @@ TEST(Small_ChainReplay, AStepBoundKernelIsRefused)
     EXPECT_NE(refused.find("reads host state at submit"), std::string::npos) << refused;
 }
 
-/** @brief Tests that a task body is refused, since a recording is not shown to capture its submissions. */
+/**
+ * @brief Tests that a task body is refused when it does not promise to submit the same work at
+ *        every run.
+ */
 TEST(Small_ChainReplay, ATaskBodyIsRefused)
 {
-    int value = 0;
-    const std::vector<BufferRegion> region{TestSupport::region_at(&value)};
-    TaskGraph graph;
-    Node& kernel = graph.add_node(add_one(&value), region, region);
-    kernel.submit_form = SubmitForm::Fixed;
-    Node& body = graph.add_task(TaskMetadata{}, region, region,
-                                [](sycl::queue&, const std::vector<sycl::event>&) { return sycl::event{}; });
-    const CompiledGraph plan = chained(graph, {&kernel, &body});
+    const std::string refused = refusal_of_a_body_in(SubmitForm::StepBound, true);
 
-    const char* refused = replay_refusal(plan);
+    EXPECT_NE(refused.find("promise to submit the same work"), std::string::npos) << refused;
+}
 
-    ASSERT_NE(refused, nullptr);
-    EXPECT_NE(std::string(refused).find("task body"), std::string::npos) << refused;
+/**
+ * @brief Tests that a task body that does not promise to follow the events it is handed is refused.
+ */
+TEST(Small_ChainReplay, ATaskBodyThatMayIgnoreItsEventsIsRefused)
+{
+    const std::string refused = refusal_of_a_body_in(SubmitForm::Fixed, false);
+
+    EXPECT_NE(refused.find("promise to order its work"), std::string::npos) << refused;
+}
+
+/** @brief Tests that a task body that promises fixed work after the events it is handed records. */
+TEST(Small_ChainReplay, ATaskBodyThatSubmitsFixedWorkRecords)
+{
+    EXPECT_EQ(refusal_of_a_body_in(SubmitForm::Fixed, true), "");
 }
 
 #if defined(SYCL_IMPLEMENTATION_SUSHISYCL)
