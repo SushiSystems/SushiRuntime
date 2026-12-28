@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 2026-12-28 — deps: Raised `sushicore` to 0.31.1, which goes on after a build error with `--keep-going` and fetches the processor's OpenCL driver (`cli/pyproject.toml`).
 - 2026-12-27 — cli: Added `sr build --keep-going`, which goes on after an error with every step that does not need the failed one; it needs `sushicore` 0.31.1.
 - 2026-12-27 — api: Added a debug-build `ERROR` naming the caller's line when the host touches a buffer a run in flight writes (`modules/surface/api/include/SushiRuntime/api/data/host_access_guard.hpp`).
 - 2026-12-27 — deps: Raised `sushicore` to 0.31.0, which reads both versions of a benchmark's results and leaves slowed rows out of a report (`cli/pyproject.toml`).
