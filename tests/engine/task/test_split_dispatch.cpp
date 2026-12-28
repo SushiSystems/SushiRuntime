@@ -411,9 +411,9 @@ namespace
         done.wait();
 
         EXPECT_FALSE(completed_with_a_part_held);
-        const std::vector<std::string> entries = log.entries();
-        EXPECT_EQ(entries.size(), 3u);
-        EXPECT_EQ(entries.back(), "complete 2");
+        std::vector<std::string> entries = log.entries();
+        std::sort(entries.begin(), entries.end());
+        EXPECT_EQ(entries, (std::vector<std::string>{"complete 0", "complete 1", "complete 2"}));
     }
 
     /** @brief Tests that the fold runs once, over the whole range, after every part, and reads the partials in range order. */
