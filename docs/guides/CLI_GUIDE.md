@@ -64,6 +64,7 @@ both files use the same `[tool.<platform>]` sections.
 | `sr devices` | Shows what each GPU and the processor are used for, or changes it |
 | `sr build`, `test`, `run`, `bench`, `clean`, `docs` | Build, test, run and document the C++ project |
 | `sr backlog`, `design` | Read and change the backlog in `docs/backlog/` and the design topics in `docs/design/` |
+| `sr map` | Shows which module depends on which, in a window or as a list |
 | `sr package` | Installs the Release tree built for any machine to a prefix and archives it with CPack |
 | `sr container` | Builds and runs the development container |
 | `sr config` | Prints the resolved configuration |
@@ -100,8 +101,8 @@ sr toolchain sushisycl        # SushiSYCL (sushisycl++)
 
 `sr setup` does not install SushiSYCL. Name the prefix of an installed one as `sushisycl_root` under
 `[tool]` in `cli/config.local.toml`, or in the environment variable `SR_SUSHISYCL_ROOT`; in a SushiSYCL
-checkout `sy build` and then `sy package --no-archive` install one into `build/dist`. Its kernels run on
-the CPU without a further driver, and on the GPUs `SR_GPU_BACKEND` resolves.
+checkout `sy build --type release` and then `sy package --no-archive` install one into `build/dist`. Its
+kernels run on the CPU without a further driver, and on the GPUs `SR_GPU_BACKEND` resolves.
 
 The trees of the toolchain you leave stay until `sr clean` removes them: `sr clean --type debug
 --toolchain oneapi --yes` names one, and `sr clean --yes` removes those of every toolchain. The
@@ -330,8 +331,9 @@ does not exist. The archive's layout and the keys of `docs/publish.toml` are in
 
 ## `sr package`
 
-Installs a built tree to a prefix and runs CPack over it: the tree of `--type` (Debug by
-default), or the one `--build-dir` names.
+Installs a built tree to a prefix and runs CPack over it: the tree of `--type` (Release by
+default) built for the machines `--runs-on` names (any machine by default), or the one
+`--build-dir` names.
 
 ```bash
 sr package                       # install to build/dist, then archive
