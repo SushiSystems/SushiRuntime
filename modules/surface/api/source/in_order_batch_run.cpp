@@ -35,22 +35,22 @@
 #include <utility>
 #include <vector>
 
+#include <SushiRuntime/api/api_log_category.hpp>
 #include <SushiRuntime/core/cancel_signal.hpp>
 #include <SushiRuntime/device/device_queue_set.hpp>
 #include <SushiRuntime/device/queue_flavour.hpp>
 #include <SushiRuntime/engine_handles/plan_access.hpp>
-#include <SushiRuntime/execution/chain_run.hpp>
 #include <SushiRuntime/execution/execution_engine.hpp>
 #include <SushiRuntime/execution/runtime_context.hpp>
 #include <SushiRuntime/graph/compiled_graph.hpp>
+#include <SushiRuntime/log/logger.hpp>
 #include <SushiRuntime/report/run_report.hpp>
 #include <SushiRuntime/sycl/error_translation.hpp>
 #include <SushiRuntime/sycl/event_wait.hpp>
 #include <SushiRuntime/sycl/queue_marker.hpp>
 
 #include "batch_steps.hpp"
-#include "replay_submitter.hpp"
-#include "single_step_submitter.hpp"
+#include "layer_submitters.hpp"
 
 namespace SushiRuntime
 {
@@ -62,11 +62,12 @@ namespace SushiRuntime
             std::unique_ptr<StepSubmitter>
             submitter_of(Internal::Execution::RuntimeContext& context, const BatchStep& entry)
             {
-                using Chained = SingleStepSubmitter<Internal::Execution::ChainRun>;
-                Internal::Graph::CompiledGraph& plan = *engine_plan(entry.target.plan);
-                if (entry.layer == ExecutionLayer::Replay)
-                    return std::make_unique<ReplaySubmitter>(context, plan, entry.steps);
-                return std::make_unique<Chained>(context, plan);
+                const auto make = [&context, &entry](auto kind) -> std::unique_ptr<StepSubmitter>
+                {
+                    return std::make_unique<typename decltype(kind)::Type>(
+                        context, *engine_plan(entry.target.plan), entry.steps);
+                };
+                return with_submitter_kind(entry.layer, make);
             }
         } // namespace
 
@@ -90,7 +91,7 @@ namespace SushiRuntime
 
         bool InOrderBatchRun::has_ended()
         {
-            return end_ && !Internal::SYCL::is_pending(*end_);
+            return !end_ || !Internal::SYCL::is_pending(*end_);
         }
 
         Result<void> InOrderBatchRun::finish()
@@ -105,6 +106,11 @@ namespace SushiRuntime
             if (failure_)
                 return make_error(std::move(*failure_));
             return {};
+        }
+
+        bool InOrderBatchRun::was_cut_short() const noexcept
+        {
+            return is_cut_short_;
         }
 
         void InOrderBatchRun::submit_entry(StepSubmitter& run, BatchStep& entry)
@@ -127,6 +133,7 @@ namespace SushiRuntime
                 }
                 submitted += launch.steps;
             }
+            is_cut_short_ = is_cut_short_ || submitted < entry.steps;
         }
 
         void InOrderBatchRun::mark_end(sycl::queue& queue)
@@ -136,8 +143,20 @@ namespace SushiRuntime
                 {
                     end_ = Internal::SYCL::submit_queue_marker(queue);
                 });
-            if (!marked && !failure_)
+            if (marked)
+                return;
+            if (!failure_)
                 failure_ = marked.error();
+            // finish() waits again and takes the errors the queue still holds.
+            const Result<void> drained = Internal::SYCL::translate_exceptions(
+                [&queue]()
+                {
+                    queue.wait();
+                });
+            if (!drained)
+                SR_LOG_WARN(K_API_LOG_CATEGORY,
+                            "Waiting for a batch whose end could not be marked failed: {}",
+                            drained.error().message);
         }
     } // namespace Detail
 } // namespace SushiRuntime

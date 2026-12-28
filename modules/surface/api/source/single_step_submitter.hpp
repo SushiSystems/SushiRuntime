@@ -63,9 +63,12 @@ namespace SushiRuntime
         class SingleStepSubmitter final : public StepSubmitter
         {
             public:
-                /** @brief Binds a run to @p plan, which must outlive this object. */
+                /**
+                 * @brief Binds a run to @p plan, which must outlive this object; the count of steps
+                 *        run unwaited changes nothing, as each is submitted alone.
+                 */
                 SingleStepSubmitter(Internal::Execution::RuntimeContext& context,
-                                    Internal::Graph::CompiledGraph& plan)
+                                    Internal::Graph::CompiledGraph& plan, std::size_t /*pipelined*/)
                     : run_(context, plan)
                 {
                 }

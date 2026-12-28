@@ -54,6 +54,8 @@ namespace SushiRuntime
             std::size_t steps = 0;   /**< The number of steps run. */
             /** @brief The recording replayed; its defaults on every other layer. */
             ReplayStatistics replay;
+            /** @brief Whether a cancel kept a step, or a node of the last one, from running. */
+            bool is_cut_short = false;
         };
 
         /**

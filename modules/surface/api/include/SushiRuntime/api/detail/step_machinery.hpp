@@ -43,6 +43,7 @@
 #include <SushiRuntime/api/detail/handle_access.hpp>
 #include <SushiRuntime/api/detail/late_controls.hpp>
 #include <SushiRuntime/api/vocabulary/dynamic.hpp>
+#include <SushiRuntime/api/vocabulary/late_count.hpp>
 #include <SushiRuntime/core/delegate.hpp>
 #include <SushiRuntime/core/error.hpp>
 #include <SushiRuntime/core/export.hpp>
@@ -124,6 +125,24 @@ namespace SushiRuntime
                 SUSHIRUNTIME_API void register_binding_updater(
                     std::shared_ptr<LateControls> lb, Dynamic dyn, std::size_t capacity,
                     std::uint32_t* fault);
+
+                /**
+                 * @brief Keeps a count a node of this graph resolves for asks_provider(), when a
+                 *        host provider feeds it.
+                 */
+                void register_host_count(const LateCount& count)
+                {
+                    if (LateCountAccess::host(count) != nullptr)
+                        host_counts_.push_back(count);
+                }
+
+                /**
+                 * @brief Returns whether a step calls a provider the caller wrote: one of a
+                 *        Dynamic, or that of a late count which @p given holds no value for.
+                 * @see modules/surface/api/include/SushiRuntime/api/detail/README.md
+                 */
+                [[nodiscard]] SUSHIRUNTIME_API bool asks_provider(
+                    const std::vector<LateCountValue>& given) const noexcept;
 
                 /**
                  * @brief Registers a fault record every finished step checks.
@@ -233,6 +252,8 @@ namespace SushiRuntime
                  *        was used.
                  */
                 std::vector<StepHook> binding_updaters_;
+                /** @brief The late counts of this graph's resolvers that a host provider feeds. */
+                std::vector<LateCount> host_counts_;
                 /**
                  * @brief Holds one live-field hook per State rule that names an operation, run
                  *        before each step.

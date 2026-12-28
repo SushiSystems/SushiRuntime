@@ -70,6 +70,13 @@ namespace SushiRuntime
                  */
                 [[nodiscard]] virtual Result<void> finish() = 0;
 
+                /**
+                 * @brief Returns whether a cancel kept a step of the batch, or a node of one, from
+                 *        running.
+                 * @pre finish() has returned.
+                 */
+                [[nodiscard]] virtual bool was_cut_short() const noexcept = 0;
+
             protected:
                 BatchRun() = default;
                 BatchRun(const BatchRun&) = delete;

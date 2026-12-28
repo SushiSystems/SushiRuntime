@@ -690,6 +690,8 @@ namespace SushiRuntime
                     return rule_count();
 
                 lives.insert(lives.end(), access.lives.begin(), access.lives.end());
+                for (const LateCount& count : counts)
+                    steps_.register_host_count(count);
                 return record(Detail::late_count_resolver_node(counts, *fault, std::move(fill),
                                                                std::move(access.reads),
                                                                std::move(access.writes),

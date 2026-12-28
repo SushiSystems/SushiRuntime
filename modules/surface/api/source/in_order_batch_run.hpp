@@ -36,11 +36,11 @@
 
 #include <sycl/sycl.hpp>
 
-#include <SushiRuntime/api/detail/batch_run.hpp>
 #include <SushiRuntime/api/detail/step_run.hpp>
 #include <SushiRuntime/core/error.hpp>
 #include <SushiRuntime/core/result.hpp>
 
+#include "batch_run.hpp"
 #include "step_submitter.hpp"
 
 namespace SushiRuntime
@@ -55,7 +55,7 @@ namespace SushiRuntime
     {
         /**
          * @brief Runs a batch as chains and replays on one in-order queue, with no wait of the host
-         *        between two steps.
+         *        but those of a lane race.
          * @see modules/surface/api/source/step_layers.md
          */
         class InOrderBatchRun final : public BatchRun
@@ -77,6 +77,7 @@ namespace SushiRuntime
 
                 [[nodiscard]] bool has_ended() override;
                 [[nodiscard]] Result<void> finish() override;
+                [[nodiscard]] bool was_cut_short() const noexcept override;
 
             private:
                 /**
@@ -84,7 +85,10 @@ namespace SushiRuntime
                  */
                 void submit_entry(StepSubmitter& run, BatchStep& entry);
 
-                /** @brief Submits the command whose event tells that every step before it ended. */
+                /**
+                 * @brief Submits the command whose event tells that every step before it ended, or
+                 *        waits for them when @p queue refuses it.
+                 */
                 void mark_end(sycl::queue& queue);
 
                 /** @brief The context the plans run on. */
@@ -98,8 +102,11 @@ namespace SushiRuntime
                  */
                 std::optional<Error> failure_;
 
-                /** @brief The event of the end mark; none when the queue refused it. */
+                /** @brief The event of the end mark; none once every step ended without one. */
                 std::optional<sycl::event> end_;
+
+                /** @brief Whether a cancel left a step of the batch unsubmitted. */
+                bool is_cut_short_ = false;
         };
     } // namespace Detail
 } // namespace SushiRuntime

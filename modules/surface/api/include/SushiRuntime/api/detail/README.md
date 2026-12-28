@@ -97,31 +97,27 @@ SYCL would give.
 
 ### StepMachinery
 
-Both the static Graph and the DynamicGraph composer drive the same compile-once, replay-many loop,
-and both need the identical four per-step hook lists run in the identical order. StepMachinery owns
-those lists, plus the State double-buffer bookkeeping that produces them. The ordering invariant is:
-re-point the live fields, refresh late-bound controls, execute, then advance every State. It
-lives in one place instead of being copied into each driver.
+Graph and the DynamicGraph composer drive the same compile-once, replay-many loop with the same four
+per-step hook lists. StepMachinery owns the lists and the State bookkeeping behind them, and keeps
+their order: re-point the live fields, refresh the late-bound controls, execute, then advance every
+State.
 
-The building side (view_for / register_advance / register_binding_updater) is used by Graph's add()
-overloads as they record tasks. The driving side (resync / before_step / after_step) is used by both
-drivers. The aggregation side (reset_updaters / aggregate_from) lets DynamicGraph gather every live
-region's hooks into one before a run.
+A graph's recording verbs fill it (view_for, register_advance, register_binding_updater,
+register_host_count), both drivers run it (resync, before_step, after_step), and DynamicGraph gathers
+every live region's hooks into one before a run (reset_updaters, aggregate_from).
 
 ### StepHook
 
-A StepHook is a per-step hook stored without heap allocation. Its capacity is derived from the
-largest hook and not written as a literal: a binding updater captures a whole Dynamic (one provider
-slot per late-bound control), a LateBindings shared pointer, the node's capacity and the address of
-its fault record, so adding a control widens the capacity automatically instead of tripping
-Delegate's static_assert in every translation unit.
+A StepHook is a per-step hook stored without heap allocation. Its capacity is computed from the
+largest hook, a binding updater, which captures a whole Dynamic (one provider slot per late-bound
+control), a LateBindings shared pointer, the node's capacity and the address of its fault record, so
+a new control widens it.
 
 ### view_for
 
 view_for() returns the view the State owns, through HandleAccess::view(), and registers that view's
 resync the first time this machinery sees it. It creates no view for a State that owns memory.
 Every kernel touching a State captures the same view, so one advance keeps all references current.
-Correct coupled (multi-field) updates rest on that.
 
 ### register_advance
 
@@ -138,16 +134,21 @@ view. The check of host accesses in a debug build asks it (`../data/README.md`).
 
 register_binding_updater() wires a Dynamic's providers to a node's bindings: it pushes a per-step
 updater that polls when()/sized() on the driver thread and stores the results into the shared block
-the kernel and scheduler read. It is skipped when the Dynamic carries no providers, because the
-defaults (always enabled, full range) already hold, so an unused tag costs nothing. It is defined
-in `source/step_machinery.cpp`, because the block is the engine's `LateBindings` and the header
-holds it as a `LateControls`. The updater keeps the engine's pointer, converted once when it is
-registered.
+the kernel and scheduler read. A Dynamic with no provider gets none, because the defaults (always
+enabled, full range) already hold. The block is the engine's `LateBindings`, which the header holds
+as a `LateControls`; the updater keeps the engine's pointer, converted once when it is registered.
 
 The updater then checks the window the providers left. One the host states whole, of a node the step
 runs, that does not fit the node's capacity is written to the node's fault record there, on the host
 and before the step, so the scheduler, the chain and a replay report the same fault. A window with a
 device slot is known only to the node's kernel, which checks it.
+
+### register_host_count and asks_provider
+
+asks_provider() returns whether a step calls a provider the caller wrote. A Dynamic with one always
+does. So does a `from_host()` count, which Recorder::resolve() hands to register_host_count(), unless
+the batch entry about to run gives it a value. The choice of a batch's layer asks it
+(`source/step_layers.md`).
 
 ### reset_updaters
 
@@ -158,9 +159,8 @@ region still owns them.
 ### aggregate_from
 
 aggregate_from() references another machinery's per-step hooks from this one, so a composer drives
-every live region's hooks without copying them (the hooks are move-only). The referenced machinery
-must outlive every run driven through this one. It is the region's own, owned for the region's
-lifetime.
+every live region's hooks without copying them (the hooks are move-only). The referenced machinery,
+which the region owns, must outlive every run driven through this one.
 
 ## before_step_hooks.hpp
 

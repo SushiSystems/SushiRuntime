@@ -22,7 +22,7 @@ the test's thread. `queue_of()` returns that queue through `Runtime::advanced()`
 what the step's check of them wrote. With no capacity given, every window fits. The emitter tests use
 them, so they need no graph and no plan.
 
-## compile_batch_run.cpp, compile_late_controls.cpp, compile_node_description.cpp, compile_node_spec.cpp, compile_plan.cpp, compile_recorded_nodes.cpp, compile_step_machinery.cpp
+## compile_late_controls.cpp, compile_node_description.cpp, compile_node_spec.cpp, compile_plan.cpp, compile_recorded_nodes.cpp, compile_step_machinery.cpp
 
 Each file includes one header of `api/detail/` and nothing else, so the header carries every include
 it needs. The headers declare an opaque name held by pointer, defaults, a value holder, an interface
@@ -339,7 +339,8 @@ parameters has no public reader and is in the backlog.
 ## test_step_machinery.cpp
 
 The file tests the check a step's binding updater makes of a window the host states whole, before any
-layer runs the step. Every window is checked against 8 elements.
+layer runs the step, and which steps ask a provider of the caller's. Every window is checked against
+8 elements.
 
 | Test | What it proves |
 | --- | --- |
@@ -347,6 +348,10 @@ layer runs the step. Every window is checked against 8 elements.
 | `AHostWindowThatFitsIsNoFault` | A window of 3 from 5 leaves no fault. |
 | `AWindowOfADisabledNodeIsNoFault` | A window that does not fit, of a node the step turns off, leaves no fault. |
 | `AWindowWithADeviceSlotIsLeftToItsKernel` | A window whose count lies in a device slot leaves no fault, whatever its host base. |
+| `AWindowWithAProviderAsksTheCaller` | A window whose base and count come from providers asks the caller. |
+| `ACountAsksItsProviderUnlessAValueIsGiven` | A `from_host()` count asks the caller, and not once a value is given for a copy of it; a value for another count changes nothing. |
+| `AFixedCountAsksNobody` | A `fixed()` count asks nobody. |
+| `AMachineryAsksTheProvidersOfTheOnesItDrives` | A machinery that drives another one asks for that one's count. |
 
 ## test_step_run.cpp
 

@@ -90,6 +90,8 @@ namespace SushiRuntime
 
     /**
      * @brief Holds opt-in late-binding controls for a task, resolved once per step.
+     * @pre A provider reads nothing that a kernel of the same run writes, since steps before may
+     *      still be running when it is called.
      * @see modules/surface/api/include/SushiRuntime/api/vocabulary/README.md
      */
     class Dynamic final

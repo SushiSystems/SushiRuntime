@@ -40,7 +40,12 @@
 #include <SushiRuntime/api/data/device_index.hpp>
 #include <SushiRuntime/api/data/residency.hpp>
 #include <SushiRuntime/api/detail/device_fault.hpp>
+#include <SushiRuntime/api/detail/emit_dynamic.hpp>
+#include <SushiRuntime/api/detail/step_machinery.hpp>
 #include <SushiRuntime/api/vocabulary/dynamic.hpp>
+#include <SushiRuntime/api/vocabulary/late_count.hpp>
+#include <SushiRuntime/region/buffer_region.hpp>
+#include <SushiRuntime/region/liveness.hpp>
 
 #include "description_runner.hpp"
 #include "support/host_runtime.hpp"
@@ -73,6 +78,16 @@ namespace
                 {
                     return base;
                 });
+    }
+
+    /** @brief Returns a count of at most K_CAPACITY that a provider gives. */
+    LateCount provided_count()
+    {
+        return LateCount::from_host(K_CAPACITY,
+                                    []
+                                    {
+                                        return std::size_t{1};
+                                    });
     }
 } // namespace
 
@@ -121,4 +136,55 @@ TEST_F(Small_StepMachinerySlots, AWindowWithADeviceSlotIsLeftToItsKernel)
         });
 
     EXPECT_EQ(fault_of_a_step(std::move(window))[0], Detail::K_DEVICE_FAULT_NONE);
+}
+
+/** @brief Tests that a window a provider sizes makes every step ask the caller. */
+TEST(Small_StepMachinery, AWindowWithAProviderAsksTheCaller)
+{
+    Detail::StepMachinery steps;
+    std::vector<std::uint32_t> fault(Detail::K_DEVICE_FAULT_WORDS, 0);
+    Dynamic window = host_window(0, 1);
+    std::vector<BufferRegion> reads;
+    std::vector<LivenessObserver> lives;
+    auto controls = Detail::make_late_bindings(window, reads, lives);
+
+    steps.register_binding_updater(std::move(controls), std::move(window), K_CAPACITY,
+                                   fault.data());
+
+    EXPECT_TRUE(steps.asks_provider({}));
+}
+
+/** @brief Tests that a count a provider gives asks it only while no value stands in for it. */
+TEST(Small_StepMachinery, ACountAsksItsProviderUnlessAValueIsGiven)
+{
+    const LateCount count = provided_count();
+    Detail::StepMachinery steps;
+
+    steps.register_host_count(count);
+
+    EXPECT_TRUE(steps.asks_provider({}));
+    EXPECT_FALSE(steps.asks_provider({{count, 2}}));
+    EXPECT_TRUE(steps.asks_provider({{provided_count(), 2}})) << "the value of another count";
+}
+
+/** @brief Tests that a fixed count asks nobody. */
+TEST(Small_StepMachinery, AFixedCountAsksNobody)
+{
+    Detail::StepMachinery steps;
+
+    steps.register_host_count(LateCount::fixed(K_CAPACITY));
+
+    EXPECT_FALSE(steps.asks_provider({}));
+}
+
+/** @brief Tests that a machinery asks what one it drives asks. */
+TEST(Small_StepMachinery, AMachineryAsksTheProvidersOfTheOnesItDrives)
+{
+    Detail::StepMachinery region;
+    region.register_host_count(provided_count());
+    Detail::StepMachinery steps;
+
+    steps.aggregate_from(region);
+
+    EXPECT_TRUE(steps.asks_provider({}));
 }

@@ -116,6 +116,12 @@ namespace SushiRuntime
                 return choose_device_layer(entry.target, context, *engine_plan(entry.target.plan));
             }
 
+            /** @brief Returns whether a step of the batch runs before one of @p entry's steps. */
+            bool follows_a_step(const BatchStep& entry) noexcept
+            {
+                return entry.previous != nullptr || entry.steps > 1;
+            }
+
             /**
              * @brief Returns why an entry cannot join a batch on the in-order queue of device
              *        @p device, a string literal, or null when it can.
@@ -133,6 +139,9 @@ namespace SushiRuntime
                 // A hook may write what the next step's kernels read, so the host waits for each.
                 if (!entry.target.hooks->empty())
                     return "a graph has a hook to call between two steps";
+                // A provider may read what the step before wrote, so the host waits first.
+                if (follows_a_step(entry) && entry.target.steps->asks_provider(entry.counts))
+                    return "a graph has a host provider to ask between two steps";
                 if (is_measured(entry.target.partition))
                     return "a graph's partition times the steps of each entry";
                 return nullptr;

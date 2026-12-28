@@ -89,8 +89,14 @@ participation vary every step without recompiling the graph. when() gates whethe
 all (a sleeping island, an LOD-disabled system); sized() sets how many elements it iterates, which
 must stay within the capacity its buffers were allocated for. The two compose as
 when(pred).sized(count). Each provider is called once per step, in StepMachinery::before_step(),
-on the thread that called run() or run_async(), before the plan replays. The compiled topology is
+on the thread that called run() or run_async(), before the step is submitted. The compiled topology is
 reused across steps and the graph compiles exactly once.
+
+A provider reads host state that no kernel of the same run writes. On the chain and in a replay,
+run(n) submits its steps back to back, so a provider is called while the steps before may still run.
+A count or a base that a kernel computes comes through sized_from_device() and based_at_device(). A
+graph with a before_each_step() hook ends each step before it calls the hook and the providers of
+the next. A `RunBatch` ends each step before it asks a provider for the next one.
 
 The providers are stored in allocation-free Delegate slots, so a Dynamic is move-only (a
 stored provider has one owner). A caller builds one from a when()/sized() temporary and passes it
@@ -204,7 +210,8 @@ checked_device_slot(), so no graph sees a count over a slot without an address o
 A from_host() provider and a Dynamic provider are the same type and are called at different
 points. The Dynamic one is called before the step, on the thread that called run() or run_async().
 The LateCount one is called inside the step, by late_count_source(), when the resolver node is
-submitted; which thread that is depends on the layer that runs the plan.
+submitted; which thread that is depends on the layer that runs the plan. It reads host state that no
+kernel of the same run writes, as a Dynamic's does.
 
 ### LateCountValue
 

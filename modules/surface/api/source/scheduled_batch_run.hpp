@@ -32,9 +32,10 @@
 
 #include <vector>
 
-#include <SushiRuntime/api/detail/batch_run.hpp>
 #include <SushiRuntime/api/detail/step_run.hpp>
 #include <SushiRuntime/core/result.hpp>
+
+#include "batch_run.hpp"
 
 namespace SushiRuntime
 {
@@ -61,6 +62,7 @@ namespace SushiRuntime
                 [[nodiscard]] Result<void> start(std::vector<BatchStep>& batch) override;
                 [[nodiscard]] bool has_ended() override;
                 [[nodiscard]] Result<void> finish() override;
+                [[nodiscard]] bool was_cut_short() const noexcept override;
 
             private:
                 /** @brief The engine the sequence runs on. */

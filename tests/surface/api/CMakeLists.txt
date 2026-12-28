@@ -19,7 +19,6 @@ sushiruntime_add_module_tests(
         data/test_alias_storage.cpp
         data/test_stated_storage.cpp
         data/test_state.cpp
-        detail/compile_batch_run.cpp
         detail/compile_late_controls.cpp
         detail/compile_node_description.cpp
         detail/compile_node_spec.cpp

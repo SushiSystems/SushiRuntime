@@ -37,7 +37,6 @@
 #include <optional>
 #include <vector>
 
-#include <SushiRuntime/api/detail/batch_run.hpp>
 #include <SushiRuntime/api/detail/before_step_hooks.hpp>
 #include <SushiRuntime/api/detail/plan.hpp>
 #include <SushiRuntime/api/detail/step_machinery.hpp>
@@ -56,6 +55,7 @@ namespace SushiRuntime
 
     namespace Detail
     {
+        class BatchRun;
         class GraphPartition;
 
         /**
@@ -136,13 +136,23 @@ namespace SushiRuntime
             std::uint64_t first_ns = 0;         /**< Engine clock when its first step started. */
         };
 
+        /** @brief Destroys a batch run, whose type only the library knows. */
+        struct BatchRunDeleter
+        {
+                /** @brief Waits for the steps of @p run still in flight, then destroys it. */
+                SUSHIRUNTIME_API void operator()(BatchRun* run) const noexcept;
+        };
+
+        /** @brief Owns a batch run the library made. */
+        using OwnedBatchRun = std::unique_ptr<BatchRun, BatchRunDeleter>;
+
         /**
          * @brief Holds what a pending batch must remember from the moment it started.
          * @see modules/surface/api/include/SushiRuntime/api/graph/plumbing/README.md
          */
         struct BatchRunState
         {
-            std::unique_ptr<BatchRun> run;         /**< The pending run; null before a start. */
+            OwnedBatchRun run;                     /**< The pending run; null before a start. */
             RunCounters before{};                  /**< Scheduler counters at submit. */
             std::size_t device_to_host_before = 0; /**< Transfer counter at submit. */
             std::size_t host_to_device_before = 0; /**< Transfer counter at submit. */
@@ -194,6 +204,12 @@ namespace SushiRuntime
          */
         [[nodiscard]] SUSHIRUNTIME_API Result<void> submit_batch(std::vector<BatchStep>& batch,
                                                                  BatchRunState& state);
+
+        /**
+         * @brief Returns whether finish_batch() would return without a wait; any thread may ask.
+         * @pre submit_batch() returned success for @p state, and finish_batch() has not returned.
+         */
+        [[nodiscard]] SUSHIRUNTIME_API bool batch_finished(const BatchRunState& state);
 
         /**
          * @brief Waits for a started batch, advances each graph's States and fills the report.

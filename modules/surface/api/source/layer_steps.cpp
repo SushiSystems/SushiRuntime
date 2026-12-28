@@ -37,14 +37,11 @@
 #include <SushiRuntime/core/cancel_signal.hpp>
 #include <SushiRuntime/core/error.hpp>
 #include <SushiRuntime/engine_handles/plan_access.hpp>
-#include <SushiRuntime/execution/chain_run.hpp>
 #include <SushiRuntime/execution/execution_engine.hpp>
-#include <SushiRuntime/execution/host_step_run.hpp>
 #include <SushiRuntime/execution/runtime_context.hpp>
 #include <SushiRuntime/graph/compiled_graph.hpp>
 
-#include "replay_submitter.hpp"
-#include "single_step_submitter.hpp"
+#include "layer_submitters.hpp"
 #include "step_submitter.hpp"
 
 namespace SushiRuntime
@@ -85,7 +82,8 @@ namespace SushiRuntime
                     steps.after_step();
                     ++executed;
                 }
-                return SteppedRun{executed, {}};
+                // A cancel makes the pool skip the rest of the step it meets.
+                return SteppedRun{executed, {}, cancel.is_cancelled()};
             }
 
             /**
@@ -118,8 +116,14 @@ namespace SushiRuntime
                 const StepMachinery& steps = *target.steps;
                 const bool wait_every_step = (sync == StepSync::EveryStep);
                 std::size_t executed = 0;
-                while (keep_going(executed) && !cancel.is_cancelled())
+                bool is_cut_short = false;
+                while (keep_going(executed))
                 {
+                    if (cancel.is_cancelled())
+                    {
+                        is_cut_short = true;
+                        break;
+                    }
                     const StepLaunch launch =
                         next_launch(run, executed, wait_every_step ? 1 : fixed_steps - executed);
                     // Each step of a launch readies the host as a step of its own would.
@@ -148,7 +152,7 @@ namespace SushiRuntime
                 // With one wait at the end the last step advances the States once checked.
                 if (!wait_every_step && executed != 0)
                     steps.after_step();
-                return SteppedRun{executed, run.statistics()};
+                return SteppedRun{executed, run.statistics(), is_cut_short};
             }
         } // namespace
 
@@ -158,29 +162,15 @@ namespace SushiRuntime
                                            std::size_t fixed_steps)
         {
             const CancelSignal& cancel = engine.cancel_signal();
-            CompiledGraph& plan = *engine_plan(target.plan);
-            switch (layer)
+            if (layer == ExecutionLayer::Scheduler)
+                return run_scheduled(target, keep_going, engine, cancel);
+            const auto run_on = [&](auto kind)
             {
-                case ExecutionLayer::Host:
-                {
-                    SingleStepSubmitter<Internal::Execution::HostStepRun> hosted(context, plan);
-                    return run_in_order(hosted, target, keep_going, cancel, sync, fixed_steps);
-                }
-                case ExecutionLayer::Replay:
-                {
-                    ReplaySubmitter replayed(context, plan,
-                                             sync == StepSync::AtEnd ? fixed_steps : 1);
-                    return run_in_order(replayed, target, keep_going, cancel, sync, fixed_steps);
-                }
-                case ExecutionLayer::Chain:
-                {
-                    SingleStepSubmitter<Internal::Execution::ChainRun> chained(context, plan);
-                    return run_in_order(chained, target, keep_going, cancel, sync, fixed_steps);
-                }
-                case ExecutionLayer::Scheduler:
-                    break;
-            }
-            return run_scheduled(target, keep_going, engine, cancel);
+                const std::size_t pipelined = sync == StepSync::AtEnd ? fixed_steps : 1;
+                typename decltype(kind)::Type run(context, *engine_plan(target.plan), pipelined);
+                return run_in_order(run, target, keep_going, cancel, sync, fixed_steps);
+            };
+            return with_submitter_kind(layer, run_on);
         }
     } // namespace Detail
 } // namespace SushiRuntime

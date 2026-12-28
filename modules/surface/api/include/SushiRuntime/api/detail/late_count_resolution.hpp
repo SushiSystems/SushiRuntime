@@ -110,7 +110,8 @@ namespace SushiRuntime
 
         /**
          * @brief Gives a host count the live value of the batch entry about to run.
-         * @pre The count has no device slot, and no step that resolves it is running.
+         * @pre The count has no device slot, and every step that resolves an earlier value has
+         *      submitted its resolver.
          * @see modules/surface/api/include/SushiRuntime/api/detail/README.md
          */
         inline void write_entry_count(const LateCount& count, std::size_t value) noexcept
@@ -120,8 +121,8 @@ namespace SushiRuntime
         }
 
         /**
-         * @brief Returns a host count to its own source once a batch has ended.
-         * @pre No step that resolves the count is running.
+         * @brief Returns a host count to its own source, after the last step of a batch entry.
+         * @pre Every step that resolves the entry's value has submitted its resolver.
          */
         inline void clear_entry_count(const LateCount& count) noexcept
         {

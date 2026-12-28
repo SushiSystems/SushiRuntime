@@ -6,8 +6,9 @@
 - 2026-12-28 — device: Added `DeviceQueueSet::admit()`, so a task body that a replay records finds its device with `device_of()` (`device_queue_set.hpp`).
 - 2026-12-28 — api: Added `RuntimeConfig::replay_lane_count`, `replay_race`, `replay_launch_nodes` and `replay_unverified_backends`, which fix one choice of a replay each (`runtime_config.hpp`).
 - 2026-12-28 — api: Added `RunReport::replay`, which holds a replayed run's layout, lanes, edges and idle kernels and its predicted and measured step (`replay_statistics.hpp`).
-- 2026-12-28 — api: Added batches on layers 1 and 2: a `RunBatch` whose graphs all run as chains on one device submits every step to one in-order queue, with no wait between them (`in_order_batch_run.cpp`).
+- 2026-12-28 — api: Added batches on layers 1 and 2: a `RunBatch` whose graphs all run as chains on one device, with no hook or provider to call between two steps, goes to one in-order queue (`in_order_batch_run.cpp`).
 - 2026-12-28 — api: Fixed a batch entry without counts resolving the counts given to the entry before it (`batch_steps.cpp`).
+- 2026-12-28 — api: Fixed `RunReport::cancelled` of a chained or replayed run being true when the cancel came after its last step was submitted (`layer_steps.cpp`).
 - 2026-12-28 — api: Fixed a replayed late-bound window past its capacity writing its fault into memory the device cannot reach; the host checks such a window before the step (`step_machinery.cpp`).
 - 2026-12-28 — api: Changed the slot of `sized_from_device()`, `based_at_device()` and `LateCount::from_device()` to lie in any memory with an address; only `Residency::Planned` is refused (`dynamic.hpp`).
 - 2026-12-28 — report: Added `RunReport::layer_steps`, the steps each layer of a run or a batch ran (`layer_steps.hpp`).

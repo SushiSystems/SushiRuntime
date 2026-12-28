@@ -451,10 +451,7 @@ namespace BatchLayerTests
         EXPECT_EQ(copied(field.current()), std::vector<Word>(K_N, 243u)) << "three to the fifth";
     }
 
-    /**
-     * @brief Tests that each entry of one graph resolves the count it was given, and the graph's
-     *        own without one.
-     */
+    /** @brief Tests that each entry of one graph resolves the count it was given. */
     TEST_F(Medium_BatchLayers, EachEntryOfAnInOrderBatchResolvesItsOwnCount)
     {
         Buffer<Word> seen = runtime().buffer<Word>(4).value();
@@ -471,14 +468,63 @@ namespace BatchLayerTests
         BatchRunHandle handle = RunBatch()
                                     .add(graph, 1, {{count, 1}})
                                     .add(graph, 2, {{count, 3}})
-                                    .add(graph)
                                     .run_async()
                                     .value();
         const RunReport report = handle.wait().value();
 
-        EXPECT_EQ(report.layer_steps.chain, 4u);
+        EXPECT_EQ(report.layer_steps.chain, 3u);
         EXPECT_EQ((std::vector<Word>{seen[0], seen[1], seen[2], seen[3]}),
-                  (std::vector<Word>{1u, 1u, 0u, 2u}));
+                  (std::vector<Word>{0u, 1u, 0u, 2u}));
+    }
+
+    /** @brief Tests that a provider sees what the entry before wrote, on the scheduler. */
+    TEST_F(Medium_BatchLayers, RegressionAProviderSeesWhatTheEntryBeforeWrote)
+    {
+        Buffer<Word> live = seeded(runtime(), 0);
+        Buffer<Word> out = seeded(runtime(), 0);
+        Word* counted = live.data();
+        Graph first = runtime().graph();
+        Graph second = runtime().graph();
+        first.add(K_N, Reads{}, Writes(live),
+                  [counted](std::size_t i)
+                  {
+                      counted[i] = 3u;
+                  });
+        record_counted(second, out,
+                       [counted]()
+                       {
+                           return static_cast<std::size_t>(counted[0]);
+                       });
+
+        BatchRunHandle handle = RunBatch().add(first).add(second).run_async().value();
+        const RunReport report = handle.wait().value();
+
+        EXPECT_EQ(report.layer, ExecutionLayer::Scheduler);
+        EXPECT_EQ(out[2], 1000u) << "the last element of the count the first graph wrote";
+        EXPECT_EQ(out[3], 3u) << "the element after it keeps its seed";
+    }
+
+    /**
+     * @brief Tests that a count's provider, asked after a step, keeps the batch on the scheduler.
+     */
+    TEST_F(Medium_BatchLayers, ACountThatAsksItsProviderAfterAStepKeepsTheBatchOnTheScheduler)
+    {
+        Buffer<Word> seen = seeded(runtime(), 0);
+        const LateCount count = LateCount::from_host(3,
+                                                     []()
+                                                     {
+                                                         return std::size_t{2};
+                                                     });
+        Graph graph = runtime().graph();
+        record_seen_count(graph, seen, count);
+
+        BatchRunHandle handle =
+            RunBatch().add(graph, 1, {{count, 1}}).add(graph).run_async().value();
+        const RunReport report = handle.wait().value();
+
+        EXPECT_EQ(report.layer, ExecutionLayer::Scheduler);
+        EXPECT_EQ(seen[1], 2u) << "the seed and the first entry's own count";
+        EXPECT_EQ(seen[2], 3u) << "the seed and the provider's count";
     }
 
     /**
@@ -514,29 +560,21 @@ namespace BatchLayerTests
     {
         Buffer<Word> first_out = seeded(runtime(), 0);
         Buffer<Word> second_out = seeded(runtime(), 0);
-        std::size_t calls = 0;
         Graph first = runtime().graph();
         Graph second = runtime().graph();
         record_counted(first, first_out,
-                       [&calls]() -> std::size_t
+                       []() -> std::size_t
                        {
-                           if (++calls == 2)
-                               throw std::runtime_error("no count for the second step");
-                           return 1;
+                           throw std::runtime_error("no count for the step");
                        });
-        record_counted(second, second_out,
-                       []()
-                       {
-                           return K_N;
-                       });
+        record_fold(second, second_out, first_out);
 
-        BatchRunHandle handle = RunBatch().add(first, 3).add(second).run_async().value();
+        BatchRunHandle handle = RunBatch().add(first).add(second).run_async().value();
         const auto report = handle.wait();
 
         ASSERT_FALSE(report.has_value());
         EXPECT_EQ(report.error().code, ErrorCode::KernelFailed);
-        EXPECT_EQ(calls, 2u);
-        EXPECT_EQ(first_out[0], 1000u) << "the first step ran";
+        EXPECT_EQ(first_out[0], 0u) << "the step without a count must not run";
         EXPECT_EQ(second_out[0], 0u) << "the second graph must not run";
     }
 
@@ -551,11 +589,63 @@ namespace BatchLayerTests
                            return K_N + 1;
                        });
 
-        BatchRunHandle handle = RunBatch().add(graph, 2).run_async().value();
+        BatchRunHandle handle = RunBatch().add(graph).run_async().value();
         const auto report = handle.wait();
 
         ASSERT_FALSE(report.has_value());
         EXPECT_EQ(report.error().code, ErrorCode::InvalidGraph);
+    }
+
+    /** @brief Tests that a cancel sent once an in-order batch is submitted leaves it whole. */
+    TEST_F(Medium_BatchLayers, ACancelAfterAnInOrderBatchIsSubmittedLeavesItWhole)
+    {
+        CoupledPair alone(runtime(), true, false);
+        CoupledPair batched(runtime(), true, false);
+        alone.run_alone();
+
+        BatchRunHandle handle = batched.start_batch();
+        batched.first().cancel();
+        const RunReport report = handle.wait().value();
+
+        EXPECT_FALSE(report.cancelled);
+        EXPECT_EQ(batched.image(), alone.image());
+    }
+
+    /** @brief Tests that a cancel sent while the batch records its replays starts no step. */
+    TEST_F(Medium_BatchLayers, RegressionACancelWhileABatchIsRecordedIsKept)
+    {
+        if (!replays(runtime()))
+            GTEST_SKIP() << "device 0 replays no plan, so the batch records nothing.";
+        Buffer<Word> out = seeded(runtime(), 0);
+        Word* written = out.data();
+        NodeOptions promises;
+        promises.orders_after_dependencies = true;
+        promises.submits_fixed_work = true;
+        Graph graph = runtime().graph();
+        graph.add_task(
+            Reads{}, Writes(out),
+            [&graph, written](sycl::queue& queue, const std::vector<sycl::event>& after)
+            {
+                graph.cancel();
+                return queue.submit(
+                    [&after, written](sycl::handler& h)
+                    {
+                        h.depends_on(after);
+                        h.single_task(
+                            [written]()
+                            {
+                                written[0] = 1000u;
+                            });
+                    });
+            },
+            promises);
+        graph.allow_replay(true);
+
+        BatchRunHandle handle = RunBatch().add(graph).run_async().value();
+        const RunReport report = handle.wait().value();
+
+        EXPECT_TRUE(report.cancelled);
+        EXPECT_EQ(out[0], 0u) << "no step may start after the cancel";
     }
 
     /** @brief Tests that a handle dropped without a wait still ends its in-order batch. */

@@ -88,7 +88,8 @@ namespace SushiRuntime
              * @brief Builds a count a host provider returns, polled once per step.
              * @param capacity Plan size; the provider must not return more. Must fit a uint32.
              * @param provider Called once per step when the resolver node is submitted, on the
-             *        thread that dispatches the node; must not be empty.
+             *        thread that dispatches the node; must not be empty, and reads nothing that a
+             *        kernel of the same run writes.
              */
             [[nodiscard]] static LateCount from_host(std::size_t capacity, Provider provider)
             {

@@ -157,14 +157,16 @@ pure device kernel behind an opaque `ExecutionMode::Host` wrapper.
 A batch runs on the highest layer its plans support (`choose_batch_layers()` in
 `modules/surface/api/source/layer_choice.cpp`):
 
-- **In order.** When every plan runs as a chain on one device, no graph has a
-  `before_each_step()` hook and no partition times a step, `InOrderBatchRun` submits the whole batch
-  to the device's untimed in-order queue from the thread that calls `run_async()`. An entry whose
-  graph allows a replay and records cleanly submits its recording, several steps a launch when they
-  fit; the others submit their chain. The host waits nowhere between two graphs or two steps.
-- **Scheduled.** Any other batch keeps `SchedulerExecutionEngine::submit_sequence()`. A hook may
-  write what the next step's kernels read, so the host has to wait before it calls one; the pool's
-  threads can do that while the caller goes on, the calling thread cannot.
+- **In order.** When every plan runs as a chain on one device, no partition times a step and nothing
+  of the caller's is called between two steps, `InOrderBatchRun` submits the whole batch to the
+  device's untimed in-order queue from the thread that calls `run_async()`. An entry whose graph
+  allows a replay and records cleanly submits its recording, several steps a launch when they fit;
+  the others submit their chain. The host waits only for the bursts a lane race times.
+- **Scheduled.** Any other batch keeps `SchedulerExecutionEngine::submit_sequence()`. A
+  `before_each_step()` hook may write what the next step's kernels read, and a provider of a
+  `Dynamic` or of a `from_host()` count may read what the step before wrote, so the host has to wait
+  before it calls either; the pool's threads can do that while the caller goes on, the calling
+  thread cannot. An entry that gives the count a value asks no provider.
 - **An entry with counts of its own is chained,** also when its graph allows a replay. The
   resolver of a `LateCount::fixed()` is recorded with the value it held, and one recording serves
   every entry of the graph.
@@ -177,9 +179,9 @@ A batch runs on the highest layer its plans support (`choose_batch_layers()` in
   (decision 2 below).
 
 Two things change for a caller whose batch now runs in order. `run_async()` returns once every step
-is submitted, where it returned after the first; a `cancel()` after that stops nothing. An
-asynchronous device error is found at `wait()`, by when the later steps have run. An error at
-submission still starts no later step.
+is submitted, where it returned after the first; a `cancel()` after that stops nothing, and the
+report does not say `cancelled`. An asynchronous device error is found at `wait()`, by when the later
+steps have run. An error at submission still starts no later step.
 
 ## SOLID seams and boundaries
 

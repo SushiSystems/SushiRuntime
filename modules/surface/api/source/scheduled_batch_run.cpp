@@ -32,6 +32,7 @@
 
 #include <vector>
 
+#include <SushiRuntime/core/cancel_signal.hpp>
 #include <SushiRuntime/engine_handles/plan_access.hpp>
 #include <SushiRuntime/execution/execution_engine.hpp>
 #include <SushiRuntime/graph/compiled_graph.hpp>
@@ -66,6 +67,12 @@ namespace SushiRuntime
         Result<void> ScheduledBatchRun::finish()
         {
             return engine_.complete();
+        }
+
+        bool ScheduledBatchRun::was_cut_short() const noexcept
+        {
+            // A cancel makes the pool skip the rest of the step it meets.
+            return engine_.cancel_signal().is_cancelled();
         }
     } // namespace Detail
 } // namespace SushiRuntime

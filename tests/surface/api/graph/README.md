@@ -621,10 +621,14 @@ three runs of their own. The file is left out on AdaptiveCpp, where every batch 
 | `AnInOrderBatchBecomesReadyWithoutAWait` | `ready()` turns true while nothing waits, `pending()` stays true, and `wait()` then succeeds. |
 | `ASecondBatchWhileAnInOrderBatchIsPendingIsRefused` | A second batch returns `InvalidState`, also after the device ended the first, and runs once the first was waited for. |
 | `AStateAdvancesOnceAStepAcrossTheEntriesOfAnInOrderBatch` | A rule that triples a `State` runs 2 and 3 steps as two entries of one graph and leaves three to the fifth. |
-| `EachEntryOfAnInOrderBatchResolvesItsOwnCount` | Entries of one step with the value 1, two with 3 and one with none resolve 1, 3, 3 and the provider's 0. |
+| `EachEntryOfAnInOrderBatchResolvesItsOwnCount` | An entry of one step with the value 1 and one of two steps with 3 resolve 1, 3 and 3, and never the 0 of the provider. |
+| `RegressionAProviderSeesWhatTheEntryBeforeWrote` | A `sized()` provider that reads the word the entry before writes sizes its window with the new 3, and the batch runs on the scheduler. |
+| `ACountThatAsksItsProviderAfterAStepKeepsTheBatchOnTheScheduler` | An entry with no value for a `from_host()` count, behind another entry, sends the batch to the scheduler and resolves the provider's 2. |
 | `AReplayingGraphResolvesTheCountOfItsEntry` | An entry that gives a `fixed()` count a value is chained and resolves it, and the next entry, which gives none, is replayed with the count's own. |
-| `AThrowingProviderFailsAnInOrderBatchAndStartsNoLaterStep` | A provider that throws at its second call fails the batch with `KernelFailed`; the first step ran and the second graph did not. |
+| `AThrowingProviderFailsAnInOrderBatchAndStartsNoLaterStep` | A provider that throws before the first step fails the batch with `KernelFailed`, and neither graph runs. |
 | `ACountPastItsCapacityFailsAnInOrderBatch` | A window one wider than its capacity fails the batch with `InvalidGraph`, as it fails a run. |
+| `ACancelAfterAnInOrderBatchIsSubmittedLeavesItWhole` | `cancel()` after `run_async()` returned leaves the bytes of three runs, and the report says it was not cancelled. |
+| `RegressionACancelWhileABatchIsRecordedIsKept` | A task body that cancels its graph while it is recorded leaves no step started and a cancelled report. Skipped where device 0 replays nothing. |
 | `ADroppedHandleEndsItsInOrderBatch` | A handle destroyed without a wait leaves the bytes of the whole batch. |
 
 ## test_run_handle.cpp

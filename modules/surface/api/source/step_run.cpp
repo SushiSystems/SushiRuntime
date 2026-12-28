@@ -32,7 +32,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <memory>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -58,6 +57,7 @@
 #include <SushiRuntime/report/run_report.hpp>
 
 #include <SushiRuntime/engine_handles/plan_access.hpp>
+#include "batch_run.hpp"
 #include "batch_steps.hpp"
 #include "in_order_batch_run.hpp"
 #include "layer_choice.hpp"
@@ -246,12 +246,11 @@ namespace SushiRuntime
             /**
              * @brief Returns the run of a batch on the layers its entries allow, not started yet.
              */
-            std::unique_ptr<BatchRun> make_batch_run(RuntimeContext& context,
-                                                     std::vector<BatchStep>& batch)
+            OwnedBatchRun make_batch_run(RuntimeContext& context, std::vector<BatchStep>& batch)
             {
                 if (choose_batch_layers(batch, context))
-                    return std::make_unique<InOrderBatchRun>(context);
-                return std::make_unique<ScheduledBatchRun>(context.execution_engine());
+                    return OwnedBatchRun(new InOrderBatchRun(context));
+                return OwnedBatchRun(new ScheduledBatchRun(context.execution_engine()));
             }
 
             /**
@@ -317,7 +316,7 @@ namespace SushiRuntime
 
             const std::size_t total_tasks = target.node_count * executed;
             fill_run_report(report, context, before, after, total_tasks);
-            report.cancelled = engine.cancel_signal().is_cancelled();
+            report.cancelled = stepped->is_cut_short;
             report.layer = layer;
             add_layer_steps(report.layer_steps, layer, executed);
             report.replay = stepped->replay;
@@ -456,8 +455,9 @@ namespace SushiRuntime
                 // A batch is not timed, so no observer is handed a part of it.
                 engine_plan(entry.target.plan)->profiling = false;
             }
-            state.run = make_batch_run(context, batch);
+            // Making the run records its replays, and a cancel sent meanwhile counts.
             engine.reset_cancellation();
+            state.run = make_batch_run(context, batch);
             state.before = counters_of(engine.metrics());
             const Internal::Observability::TransferCounters& transfers = context.transfers();
             state.device_to_host_before = transfers.device_to_host();
@@ -473,6 +473,16 @@ namespace SushiRuntime
                         plan_in_flight(entry.target, entry.steps > 1 || entry.follows_itself,
                                        RunEnd{state.run.get(), &batch_run_ended}));
             return started;
+        }
+
+        void BatchRunDeleter::operator()(BatchRun* run) const noexcept
+        {
+            delete run;
+        }
+
+        bool batch_finished(const BatchRunState& state)
+        {
+            return state.run->has_ended();
         }
 
         Result<void> finish_batch(std::vector<BatchStep>& batch, const BatchRunState& state,
@@ -520,7 +530,7 @@ namespace SushiRuntime
             const ExecutionMetrics before = metrics_of(state.before);
             const ExecutionMetrics after = engine.metrics();
             fill_run_report(report, context, before, after, total_tasks);
-            report.cancelled = engine.cancel_signal().is_cancelled();
+            report.cancelled = state.run->was_cut_short();
             report_batch_layers(batch, report);
             const Internal::Observability::TransferCounters& transfers = context.transfers();
             write_run_counters(context.profile_collector(), before, after, total_tasks,

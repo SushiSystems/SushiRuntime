@@ -49,7 +49,7 @@ namespace SushiRuntime
 {
     /**
      * @brief Lists graphs and their step counts, then starts them in list order as one pending
-     *        run of the runtime's engine.
+     *        run of the runtime.
      * @see modules/surface/api/include/SushiRuntime/api/graph/plumbing/README.md
      */
     class RunBatch
@@ -79,7 +79,8 @@ namespace SushiRuntime
             }
 
             /**
-             * @brief Starts every entry's steps in list order and returns without waiting.
+             * @brief Starts every entry's steps in list order without waiting for the last one; a
+             *        batch of chains returns once they are submitted, any other batch at once.
              * @return The handle, or the Error that kept the batch from starting: InvalidArgument
              *         for an entry of no step, InvalidState while another run is in flight on the
              *         runtime, a pending batch included, or a graph's own refusal. An empty batch

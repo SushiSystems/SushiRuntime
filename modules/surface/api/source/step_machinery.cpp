@@ -35,10 +35,12 @@
 #include <cstdint>
 #include <memory>
 #include <utility>
+#include <vector>
 
 #include <SushiRuntime/api/detail/device_fault.hpp>
 #include <SushiRuntime/api/detail/late_window.hpp>
 #include <SushiRuntime/api/vocabulary/dynamic.hpp>
+#include <SushiRuntime/api/vocabulary/late_count.hpp>
 #include <SushiRuntime/task/late_bindings.hpp>
 
 #include <SushiRuntime/engine_handles/late_controls_access.hpp>
@@ -67,6 +69,15 @@ namespace SushiRuntime
                     record_device_fault(fault, K_DEVICE_FAULT_WINDOW, live.base, live.count,
                                         capacity);
             }
+
+            /** @brief Returns whether @p given holds a value for @p count or a copy of it. */
+            bool is_given(const LateCount& count, const std::vector<LateCountValue>& given) noexcept
+            {
+                for (const LateCountValue& value : given)
+                    if (&LateCountAccess::entry(value.count) == &LateCountAccess::entry(count))
+                        return true;
+                return false;
+            }
         } // namespace
 
         void StepMachinery::register_binding_updater(
@@ -90,6 +101,19 @@ namespace SushiRuntime
                     lb->base.store(base(), std::memory_order_relaxed);
                 check_host_window(*lb, capacity, fault);
             });
+        }
+
+        bool StepMachinery::asks_provider(const std::vector<LateCountValue>& given) const noexcept
+        {
+            if (!binding_updaters_.empty())
+                return true;
+            for (const LateCount& count : host_counts_)
+                if (!is_given(count, given))
+                    return true;
+            for (const StepMachinery* other : aggregated_)
+                if (other->asks_provider(given))
+                    return true;
+            return false;
         }
     } // namespace Detail
 } // namespace SushiRuntime

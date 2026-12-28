@@ -96,7 +96,7 @@ namespace SushiRuntime
              */
             [[nodiscard]] bool ready() const
             {
-                return !pending_ || state_.run->has_ended();
+                return !pending_ || Detail::batch_finished(state_);
             }
 
             /**
