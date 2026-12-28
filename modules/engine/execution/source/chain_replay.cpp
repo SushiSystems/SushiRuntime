@@ -142,11 +142,12 @@ namespace SushiRuntime
                     names.reserve(plans.size());
                     for (const LanePlan& plan : plans)
                         names.push_back(name_of(plan.layout));
-                    RacedSteps::Recorder record = [queue, order, plans = std::move(plans), copies, updatable,
+                    RacedSteps::Recorder record = [&devices = context.devices(), queue, order,
+                                                   plans = std::move(plans), copies, updatable,
                                                    &collector](std::size_t candidate)
                     {
-                        return std::make_unique<ExplicitRecordedGraph>(queue, order, plans[candidate], copies,
-                                                                       updatable, collector);
+                        return std::make_unique<ExplicitRecordedGraph>(
+                            devices, queue, order, plans[candidate], copies, updatable, collector);
                     };
                     RacedSteps::Recording first = record(0);
                     if (names.size() == 1)
@@ -161,7 +162,8 @@ namespace SushiRuntime
                                 "in-order lane.",
                                 order.size(), refused.what());
                 }
-                return std::make_unique<QueueRecordedChain>(queue, order, copies, collector);
+                return std::make_unique<QueueRecordedChain>(context.devices(), queue, order, copies,
+                                                            collector);
             }
 
             /**

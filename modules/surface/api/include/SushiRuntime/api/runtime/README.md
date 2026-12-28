@@ -98,10 +98,11 @@ while any handle of the runtime lives. A device the runtime does not have stops 
 ### device_of
 
 `device_of(queue)` returns the device a queue belongs to. The queue can be any queue the runtime
-built for that device: the plain one, the in-order one a chain runs on, or a profiling one. A
-task body receives one of these queues, and a library that keeps memory per device uses this
-call to find the device. Comparing the queue with `queue(device)` matches only the plain queue.
-It returns nothing for a queue the runtime did not build, and it builds no queue itself.
+built for that device: the plain one, the in-order one a chain runs on, a profiling one, or the
+private one a replay records through, for as long as it records. A task body receives one of these
+queues, and a library that keeps memory per device uses this call to find the device. Comparing the
+queue with `queue(device)` matches only the plain queue. It returns nothing for a queue the runtime
+did not build, and it builds no queue itself.
 
 ### live_allocation_count
 

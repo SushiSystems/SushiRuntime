@@ -56,6 +56,11 @@ namespace SushiRuntime
         struct Node;
     }
 
+    namespace Internal::Device
+    {
+        class DeviceQueueSet;
+    }
+
     namespace Internal::Execution
     {
         /**
@@ -71,11 +76,12 @@ namespace SushiRuntime
                 /**
                  * @brief Records @p copies copies of @p order's nodes with @p lanes's edges, each copy
                  *        after the one before it, and finalizes the graph, updatable if @p updatable.
-                 * @param collector Outlives this object; records the zones of recording and refresh.
+                 * @param devices The set @p queue is one of; outlives this object, as @p collector.
                  * @pre @p copies is at least one; one when a node of @p order is LateWindow.
                  * @throws What a node's command group, the recording or the finalize throws.
                  */
-                ExplicitRecordedGraph(const sycl::queue& queue, const std::vector<Internal::Graph::Node*>& order,
+                ExplicitRecordedGraph(Device::DeviceQueueSet& devices, const sycl::queue& queue,
+                                      const std::vector<Internal::Graph::Node*>& order,
                                       LanePlan lanes, std::size_t copies, bool updatable,
                                       Profile::Collector& collector);
 
@@ -123,6 +129,9 @@ namespace SushiRuntime
                  * @brief Records every copy of the plan's nodes into a new graph and returns it.
                  */
                 [[nodiscard]] ModifiableGraph record();
+
+                Device::DeviceQueueSet& devices_; /**< The set the plan's queue is one of. */
+                std::size_t device_;              /**< The device of the plan's queue. */
 
                 /** @brief The private out-of-order queue the nodes are recorded through. */
                 sycl::queue recording_;

@@ -3,6 +3,7 @@
 ## Unreleased
 
 - 2026-12-28 — api: Added `NodeOptions::submits_fixed_work`, the promise with which a replay takes a task body and two unordered ones run on the chain (`node_options.hpp`).
+- 2026-12-28 — device: Added `DeviceQueueSet::admit()`, so a task body that a replay records finds its device with `device_of()` (`device_queue_set.hpp`).
 - 2026-12-28 — api: Added `RuntimeConfig::replay_lane_count`, `replay_race`, `replay_launch_nodes` and `replay_unverified_backends`, which fix one choice of a replay each (`runtime_config.hpp`).
 - 2026-12-28 — api: Added `RunReport::replay`, which holds a replayed run's layout, lanes, edges and idle kernels and its predicted and measured step (`replay_statistics.hpp`).
 - 2026-12-28 — api: Added batches on layers 1 and 2: a `RunBatch` whose graphs all run as chains on one device submits every step to one in-order queue, with no wait between them (`in_order_batch_run.cpp`).

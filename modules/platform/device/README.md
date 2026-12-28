@@ -43,7 +43,7 @@ The sources are `modules/platform/device/source/device_queue_set.cpp`, `numa_rou
 
 ## Behaviour of the set
 
-`DeviceQueueSet` owns every device queue. Four rules hold.
+`DeviceQueueSet` owns every device queue. Five rules hold.
 
 1. **`wait_all()` waits for every built queue**, including profiling and chain queues. It calls
    `wait_and_throw()` inside a `try`, so the asynchronous handler rethrows where the wait is, and it
@@ -58,6 +58,10 @@ The sources are `modules/platform/device/source/device_queue_set.cpp`, `numa_rou
    message carries the index and the device count.
 4. **A device whose plain queue is in-order has two queues.** See "One slot per flavour" below.
    No CPU or GPU is affected.
+5. **`device_of()` also answers for an admitted queue.** `admit(queue, index)` names the device of a
+   queue the runtime built outside the set, such as the private queue a replay records, and
+   `dismiss(queue)` ends that. The admitted queues have a lock of their own, which `device_of()`
+   takes only when no built slot holds the queue it was asked for.
 
 ## device_queue_set.hpp
 

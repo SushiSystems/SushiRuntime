@@ -54,9 +54,11 @@ records graphs. A refusal is kept through `ReplayRecordings::refuse()` and logge
 
 `ExplicitRecordedGraph` records the plan node by node through a private out-of-order queue in
 recording mode, so it captures nothing another thread submits. `RecordingScope` puts the queue in
-that mode and takes it out again, also when a node throws. `record_node()` submits one node after the
-events of the nodes the lane plan keeps as its sources, and the events become the graph's edges;
-`make_edge` is not called, since it checks for a cycle at every edge.
+that mode and takes it out again, also when a node throws. For as long, the queue is admitted to the
+`DeviceQueueSet`, so `AdvancedControls::device_of()` answers a task body that asks for its device.
+`record_node()` submits one node after the events of the nodes the lane plan keeps as its sources,
+and the events become the graph's edges; `make_edge` is not called, since it checks for a cycle at
+every edge.
 
 A task body submits as many kernels as it likes: each one is recorded, ordered as the body orders it,
 and the event the body returns stands for the node in what follows it. A body that recorded nothing

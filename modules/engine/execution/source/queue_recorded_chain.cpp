@@ -38,6 +38,7 @@
 #include <sycl/sycl.hpp>
 
 #include <SushiRuntime/core/assert.hpp>
+#include <SushiRuntime/device/device_queue_set.hpp>
 #include <SushiRuntime/task/node.hpp>
 
 #include "node_recording.hpp"
@@ -53,8 +54,10 @@ namespace SushiRuntime
             using Internal::Graph::Node;
         } // namespace
 
-        QueueRecordedChain::QueueRecordedChain(const sycl::queue& queue, const std::vector<Node*>& order,
-                                               std::size_t copies, Profile::Collector& collector)
+        QueueRecordedChain::QueueRecordedChain(Device::DeviceQueueSet& devices,
+                                               const sycl::queue& queue,
+                                               const std::vector<Node*>& order, std::size_t copies,
+                                               Profile::Collector& collector)
             : recording_(queue.get_context(), queue.get_device(),
                          sycl::property_list{sycl::property::queue::in_order{}}),
               copies_(copies),
@@ -67,7 +70,7 @@ namespace SushiRuntime
             ModifiableGraph graph(queue.get_context(), queue.get_device());
             {
                 SR_ZONE(collector, "chain.record");
-                RecordingScope scope(graph, recording_);
+                RecordingScope scope(graph, recording_, devices, devices.device_of(queue).value());
                 // The in-order queue orders each node, and each copy, after the one before it.
                 for (std::size_t copy = 0; copy < copies_; ++copy)
                     for (std::size_t position = 0; position < order.size(); ++position)

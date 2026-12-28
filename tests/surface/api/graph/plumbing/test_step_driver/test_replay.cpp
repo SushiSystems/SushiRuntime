@@ -28,9 +28,11 @@
  * @author Mustafa Garip
  */
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -47,6 +49,7 @@
 #include <SushiRuntime/api/graph/dynamic_graph.hpp>
 #include <SushiRuntime/api/graph/graph.hpp>
 #include <SushiRuntime/api/graph/node_options.hpp>
+#include <SushiRuntime/api/runtime/advanced_controls.hpp>
 #include <SushiRuntime/api/runtime/runtime.hpp>
 #include <SushiRuntime/api/runtime/runtime_config.hpp>
 #include <SushiRuntime/api/vocabulary/dependencies.hpp>
@@ -632,6 +635,33 @@ namespace ReplayTests
         EXPECT_EQ(chained.run(K_LONG_RUN), ExecutionLayer::Chain);
 
         expect_same_bytes(chained.image(), replayed.image(), 0);
+    }
+
+    /** @brief Tests that a task body recorded into a replay finds its device by its queue. */
+    TEST_F(Medium_Replay, ARecordedBodyFindsTheDeviceOfItsQueue)
+    {
+        Buffer<Word> words = seeded(runtime());
+        std::vector<std::optional<DeviceIndex>> found;
+        NodeOptions promises;
+        promises.orders_after_dependencies = true;
+        promises.submits_fixed_work = true;
+        Graph graph = runtime().graph();
+        graph.add_task(
+            Reads{}, Writes(words),
+            [&found, controls = runtime().advanced(), fold = folds_twice(words.data(), 3u)](
+                sycl::queue& queue, const std::vector<sycl::event>& after)
+            {
+                found.push_back(controls.device_of(queue));
+                return fold(queue, after);
+            },
+            promises);
+        graph.allow_replay(true);
+
+        ASSERT_EQ(graph.run(K_STEPS).value().layer, replay_layer(runtime()));
+
+        ASSERT_FALSE(found.empty());
+        EXPECT_EQ(std::count(found.begin(), found.end(), DeviceIndex{0}),
+                  static_cast<std::ptrdiff_t>(found.size()));
     }
 
     /**

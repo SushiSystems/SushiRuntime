@@ -41,6 +41,7 @@
 
 #include <SushiRuntime/core/assert.hpp>
 #include <SushiRuntime/core/span.hpp>
+#include <SushiRuntime/device/device_queue_set.hpp>
 #include <SushiRuntime/task/node.hpp>
 
 #include "idle_kernel.hpp"
@@ -57,10 +58,14 @@ namespace SushiRuntime
             using Internal::Graph::Node;
         } // namespace
 
-        ExplicitRecordedGraph::ExplicitRecordedGraph(const sycl::queue& queue, const std::vector<Node*>& order,
-                                                     LanePlan lanes, std::size_t copies, bool updatable,
-                                                     Profile::Collector& collector)
-            : recording_(queue.get_context(), queue.get_device()),
+        ExplicitRecordedGraph::ExplicitRecordedGraph(Device::DeviceQueueSet& devices,
+                                                     const sycl::queue& queue,
+                                                     const std::vector<Node*>& order,
+                                                     LanePlan lanes, std::size_t copies,
+                                                     bool updatable, Profile::Collector& collector)
+            : devices_(devices),
+              device_(devices.device_of(queue).value()),
+              recording_(queue.get_context(), queue.get_device()),
               lanes_(std::move(lanes)),
               ends_(lanes_.sinks()),
               copies_(copies),
@@ -102,7 +107,7 @@ namespace SushiRuntime
             SR_ZONE(collector_, "chain.record");
             const std::vector<Node*>& order = captures_.order();
             ModifiableGraph graph(recording_.get_context(), recording_.get_device());
-            RecordingScope scope(graph, recording_);
+            RecordingScope scope(graph, recording_, devices_, device_);
             // A copy's roots run after the copy before it, the first copy's after the idle kernel.
             std::vector<sycl::event> copy_after;
             if (lanes_.opens_idle)

@@ -380,6 +380,7 @@ backends on layer 1; the tests that need a recording skip on those.
 | `AWideGraphOnOneLaneLeavesTheBytesOfTheChain` | The same under `ReplayLanes::Single`. |
 | `AWideGraphWithEveryEdgeLeavesTheBytesOfTheChain` | The same under `ReplayLanes::EveryEdge`. |
 | `BodiesThatSubmitFixedWorkLeaveTheBytesOfTheChain` | Two unordered `add_task()` bodies of two kernels each and a third that reads what both wrote, all promising `submits_fixed_work` and `orders_after_dependencies`, replay and leave the chain twin's bytes after each of three runs. |
+| `ARecordedBodyFindsTheDeviceOfItsQueue` | A body asks `AdvancedControls::device_of()` for the queue it is handed at each recording, and each answer is device 0. |
 | `AWideGraphOnTheLanesAskedForLeavesTheBytesOfTheChain` | Under `replay_lane_count` 2 the report names `RecordedLayout::FixedLanes` and two lanes, and the bytes are the chain twin's. |
 | `AVerbatimRecordingReportsThePlansEdges` | Under `ReplayLanes::EveryEdge` the report counts the plan's 12 dependencies, no idle kernel and one step a launch. |
 | `ARunOfLaunchesReportsTheStepsOfOne` | A run of a launch and three steps of one kernel reports the steps one launch runs, 16 by default. |

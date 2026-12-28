@@ -147,10 +147,21 @@ namespace SushiRuntime
                 [[nodiscard]] sycl::queue& queue(std::size_t index, QueueFlavour flavour);
 
                 /**
-                 * @brief Returns the device one of whose built queues, of any flavour, is queue.
-                 * @return Nothing when no built queue of the set is queue; builds nothing.
+                 * @brief Returns the device one of whose built queues, of any flavour, is queue, or
+                 *        the one queue is admitted for.
+                 * @return Nothing when queue is neither; builds nothing.
                  */
                 [[nodiscard]] std::optional<std::size_t> device_of(const sycl::queue& queue) const noexcept;
+
+                /**
+                 * @brief Makes device_of() answer @p index for @p queue, one the runtime built on
+                 *        that device outside the set, until dismiss(queue).
+                 * @pre index names a device of the set.
+                 */
+                void admit(const sycl::queue& queue, std::size_t index);
+
+                /** @brief Ends what admit(queue) began; a queue never admitted is ignored. */
+                void dismiss(const sycl::queue& queue) noexcept;
 
                 /**
                  * @brief Returns whether a profiling queue of a device exists; builds nothing.
@@ -201,6 +212,13 @@ namespace SushiRuntime
                     std::optional<sycl::queue> queue; /**< Empty until once fires. */
                     std::once_flag once;              /**< Guards the single build of queue. */
                     std::atomic<bool> built{false};   /**< Set after queue is constructed. */
+                };
+
+                /** @brief Holds a queue built outside the set and the device it runs on. */
+                struct AdmittedQueue
+                {
+                    sycl::queue queue;  /**< The queue admitted. */
+                    std::size_t device; /**< The index device_of() answers for it. */
                 };
 
                 /** @brief Counts the flavours: in-order or not, times profiling or not. */
@@ -261,6 +279,12 @@ namespace SushiRuntime
 
                 /// @brief Queue table, K_FLAVOUR_COUNT slots per device, each filled on first use.
                 mutable std::vector<LazyQueue> slots_;
+
+                /// @brief Serialises every read and write of admitted_.
+                mutable std::mutex admitted_guard_;
+
+                /// @brief The queues admitted now, in the order they were.
+                std::vector<AdmittedQueue> admitted_;
 
                 /// @brief Routes of every NUMA node to the devices that serve it.
                 NUMARouteTable numa_routes_;

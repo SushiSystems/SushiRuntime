@@ -34,10 +34,17 @@
 
 #if SR_HAS_SYCL_GRAPH
 
+#include <cstddef>
+
 #include <sycl/sycl.hpp>
 
 namespace SushiRuntime
 {
+    namespace Internal::Device
+    {
+        class DeviceQueueSet;
+    }
+
     namespace Internal::Execution
     {
         /**
@@ -48,8 +55,13 @@ namespace SushiRuntime
         class RecordingScope final
         {
             public:
-                /** @brief Starts recording @p queue into @p graph; both outlive this object. */
-                RecordingScope(ModifiableGraph& graph, sycl::queue& queue);
+                /**
+                 * @brief Starts recording @p queue into @p graph and admits it to @p devices, so a
+                 *        body handed it finds its device; all three outlive this object.
+                 * @param device The device of @p devices the queue was built on.
+                 */
+                RecordingScope(ModifiableGraph& graph, sycl::queue& queue,
+                               Device::DeviceQueueSet& devices, std::size_t device);
 
                 /** @brief Ends the recording unless end() already did; a failure is logged. */
                 ~RecordingScope();
@@ -63,9 +75,10 @@ namespace SushiRuntime
                 void end();
 
             private:
-                ModifiableGraph& graph_; /**< The graph recorded into. */
-                sycl::queue& queue_;     /**< The private queue recorded. */
-                bool ended_ = false;     /**< Whether end() ran. */
+                ModifiableGraph& graph_;          /**< The graph recorded into. */
+                sycl::queue& queue_;              /**< The private queue recorded. */
+                Device::DeviceQueueSet& devices_; /**< The set the queue is admitted to. */
+                bool ended_ = false;              /**< Whether end() ran. */
         };
 
     } // namespace Internal::Execution

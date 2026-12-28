@@ -30,10 +30,12 @@
 
 #include <SushiRuntime/device/device_queue_set.hpp>
 
+#include <algorithm>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <utility>
@@ -291,7 +293,29 @@ namespace SushiRuntime
                 if (slot.built.load(std::memory_order_acquire) && *slot.queue == queue)
                     return position / K_FLAVOUR_COUNT;
             }
+            const std::lock_guard<std::mutex> lock(admitted_guard_);
+            for (const AdmittedQueue& admitted : admitted_)
+            {
+                if (admitted.queue == queue)
+                    return admitted.device;
+            }
             return std::nullopt;
+        }
+
+        void DeviceQueueSet::admit(const sycl::queue& queue, std::size_t index)
+        {
+            require_index(index);
+            const std::lock_guard<std::mutex> lock(admitted_guard_);
+            admitted_.push_back(AdmittedQueue{queue, index});
+        }
+
+        void DeviceQueueSet::dismiss(const sycl::queue& queue) noexcept
+        {
+            const std::lock_guard<std::mutex> lock(admitted_guard_);
+            admitted_.erase(std::remove_if(admitted_.begin(), admitted_.end(),
+                                           [&queue](const AdmittedQueue& admitted)
+                                           { return admitted.queue == queue; }),
+                            admitted_.end());
         }
 
         bool DeviceQueueSet::has_profiling_queue(std::size_t index) const noexcept

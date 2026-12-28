@@ -43,7 +43,8 @@ none, `TheDeviceLineNamesTheBackendAndTheDriver` reads the constructor's device 
 for a queue is `Medium_DeviceQueueSetBuild`, the queue-building path: the plain queue built once
 on first use, the lazy flavours in the plain queue's context, the in-order rule as the factory
 sees it, the profiling flag, the `DEBUG` line of a first build, and `device_of` over an
-in-order queue and over a queue another set built. The in-order rule itself is
+in-order queue, over a queue another set built, and over such a queue after `admit()` and after
+`dismiss()`. The in-order rule itself is
 `Small_QueueFlavourServed`, rows over `served_flavour()` in `test_queue_flavour.cpp`.
 
 ### `AnInvalidNUMAIDInADescriptionBecomesNodeZero`

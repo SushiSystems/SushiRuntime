@@ -53,6 +53,11 @@ namespace SushiRuntime
         struct Node;
     }
 
+    namespace Internal::Device
+    {
+        class DeviceQueueSet;
+    }
+
     namespace Internal::Execution
     {
         /**
@@ -66,11 +71,13 @@ namespace SushiRuntime
                 /**
                  * @brief Records every node of @p order @p copies times on a private in-order queue
                  *        of @p queue's device, then finalizes the graph.
+                 * @param devices The set @p queue is one of.
                  * @param order Nodes replay_refusal() accepted, in the chain's order.
                  * @pre @p copies is at least one; one when a node of @p order is LateWindow.
                  * @throws What allocating, recording or finalizing throws.
                  */
-                QueueRecordedChain(const sycl::queue& queue, const std::vector<Internal::Graph::Node*>& order,
+                QueueRecordedChain(Device::DeviceQueueSet& devices, const sycl::queue& queue,
+                                   const std::vector<Internal::Graph::Node*>& order,
                                    std::size_t copies, Profile::Collector& collector);
 
                 /** @brief Returns how many copies of the step the graph holds. */

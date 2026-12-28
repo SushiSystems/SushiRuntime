@@ -663,6 +663,31 @@ TEST(Medium_DeviceQueueSetBuild, DeviceOfFindsTheDeviceOfAnInOrderQueue)
     EXPECT_EQ(built.set.device_of(in_order), std::optional<std::size_t>{1});
 }
 
+/** @brief Tests that device_of finds the device a queue built outside the set was admitted for. */
+TEST(Medium_DeviceQueueSetBuild, DeviceOfAnAdmittedQueueIsTheDeviceItWasAdmittedFor)
+{
+    InMemorySet built({0, 0});
+    InMemorySet other({0});
+    const sycl::queue& guest = other.set.queue(0);
+
+    built.set.admit(guest, 1);
+
+    EXPECT_EQ(built.set.device_of(guest), std::optional<std::size_t>{1});
+}
+
+/** @brief Tests that device_of answers nothing for a queue that was dismissed. */
+TEST(Medium_DeviceQueueSetBuild, DeviceOfADismissedQueueIsNothing)
+{
+    InMemorySet built({0});
+    InMemorySet other({0});
+    const sycl::queue& guest = other.set.queue(0);
+    built.set.admit(guest, 0);
+
+    built.set.dismiss(guest);
+
+    EXPECT_EQ(built.set.device_of(guest), std::nullopt);
+}
+
 /** @brief Tests that device_of answers nothing for a queue the set did not build. */
 TEST(Medium_DeviceQueueSetBuild, DeviceOfAQueueTheSetDidNotBuildIsNothing)
 {

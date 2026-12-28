@@ -36,6 +36,7 @@
 
 #include <SushiRuntime/core/error.hpp>
 #include <SushiRuntime/core/result.hpp>
+#include <SushiRuntime/device/device_queue_set.hpp>
 #include <SushiRuntime/log/logger.hpp>
 #include <SushiRuntime/sycl/error_translation.hpp>
 #include <SushiRuntime/execution/execution_log_category.hpp>
@@ -44,14 +45,17 @@ namespace SushiRuntime
 {
     namespace Internal::Execution
     {
-        RecordingScope::RecordingScope(ModifiableGraph& graph, sycl::queue& queue)
-            : graph_(graph), queue_(queue)
+        RecordingScope::RecordingScope(ModifiableGraph& graph, sycl::queue& queue,
+                                       Device::DeviceQueueSet& devices, std::size_t device)
+            : graph_(graph), queue_(queue), devices_(devices)
         {
             graph_.begin_recording(queue_);
+            devices_.admit(queue_, device);
         }
 
         RecordingScope::~RecordingScope()
         {
+            devices_.dismiss(queue_);
             if (ended_)
                 return;
             const Result<void> ended = SYCL::translate_exceptions(
