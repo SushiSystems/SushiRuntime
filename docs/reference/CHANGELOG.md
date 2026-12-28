@@ -15,6 +15,7 @@
 - 2026-12-28 — execution: Added an idle kernel before a replayed plan's roots and one after its sinks where that is cheaper, since each root past the first adds about 4 us to a launch (`replay_price.hpp`).
 - 2026-12-28 — execution: Fixed the price of a replayed plan depending on the names of its lanes; it reads the nodes, edges and order that are recorded (`replay_price_ns()`).
 - 2026-12-28 — execution: Fixed the replay cost probe charging a join for the launch cost of seven roots; it now prices roots, sinks and edges apart and times its shapes in rounds (`probed_replay_costs.cpp`).
+- 2026-12-28 — execution: Fixed the replay cost probe slowing every later launch on CUDA by about 0.5 us; it frees its graphs last to first (`probed_replay_costs.cpp`).
 - 2026-12-28 — execution: Changed the lane race to time bursts of submissions in a random order, to compare medians and to drop a slow candidate early (`lane_race.hpp`).
 - 2026-12-28 — execution: Fixed a run that failed when a task body threw while a later candidate of the lane race was recorded; the candidate leaves the race (`raced_steps.hpp`).
 - 2026-12-28 — execution: Fixed a plan replaying the same recording after a replay of it failed; it runs on the chain until it is compiled or composed again (`chain_replay.cpp`).

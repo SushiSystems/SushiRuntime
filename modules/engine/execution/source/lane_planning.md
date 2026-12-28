@@ -138,8 +138,10 @@ All are recorded and replayed twice before the first is timed. Five rounds then 
 once, 8 replays back to back, and a shape's time is its median over the rounds; a clock that rises
 during the probe so raises every shape alike. The shapes that price a join or a branch have one root
 and one sink, and the two that price a root or a sink are compared with the fork and join of as many
-branches, so a term is not charged for another's work. A negative term is clamped to zero. A probe
-that throws is logged at `WARN` and the device keeps no costs.
+branches, so a term is not charged for another's work. A negative term is clamped to zero. The
+graphs are freed last to first, which keeps the probe from slowing the plans recorded after it
+([measured](../../../../docs/design/GRAPH_REPLAY/ROOTS_AND_SINKS.md#the-order-the-probe-frees-its-graphs-in)).
+A probe that throws is logged at `WARN` and the device keeps no costs.
 
 `LedgerNodeCosts` gives each node the median time its previous timed runs recorded in the plan's
 profiling ledger, by registration index. A node with no record takes the cost of `WaveNodeCosts`:

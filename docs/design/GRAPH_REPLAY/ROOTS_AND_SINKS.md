@@ -127,6 +127,26 @@ device raises its clock while a probe runs; in rounds they differ by at most 2.7
 what each gives are in
 [lane_planning.md](../../../modules/engine/execution/source/lane_planning.md#costs).
 
+### The order the probe frees its graphs in
+
+A probe that frees its eight graphs in the order it recorded them slows every launch after it. The
+table gives microseconds a step of W3 at 8 by 8, recorded with every edge, by what the process did
+before it recorded the wavefront: medians of 16 processes, taken in random order in two sessions.
+
+| Before the wavefront | `run(steps)` | `run(1)` |
+| --- | ---: | ---: |
+| Nothing | 22.52, 22.43 | 28.74, 28.66 |
+| The whole probe, graphs freed first to last | 23.02 | 29.23 |
+| The graphs recorded, never launched, freed first to last | 23.11 | 29.26 |
+| The graphs recorded and kept | 22.58 | 28.99 |
+| Each graph freed before the next was recorded | 22.52 | 28.73 |
+| The graphs recorded, never launched, freed last to first | 22.32 | 28.74 |
+| The whole probe, graphs freed last to first | 22.31 | 28.77 |
+
+So the order of the frees costs 0.5 to 0.6 us a launch, and the probe's launches cost nothing. The
+probe frees its graphs last to first. What the driver does with the order is not known, and Linux
+has no measurement.
+
 ## What the price leaves out
 
 - **Kernels that fill the device.** The walk lets every ready kernel run beside the others. Two that

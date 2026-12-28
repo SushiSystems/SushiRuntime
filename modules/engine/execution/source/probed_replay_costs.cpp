@@ -299,6 +299,15 @@ namespace SushiRuntime
                 return took.count() / static_cast<double>(count);
             }
 
+            /** @brief Returns the median of @p samples, which it reorders. */
+            double median_of(std::vector<double>& samples)
+            {
+                const auto middle =
+                    samples.begin() + static_cast<std::ptrdiff_t>(samples.size() / 2);
+                std::nth_element(samples.begin(), middle, samples.end());
+                return *middle;
+            }
+
             /**
              * @brief Times every shape once a round and returns their medians, so a clock that
              *        rises meanwhile raises all of them alike.
@@ -313,12 +322,9 @@ namespace SushiRuntime
                         step.samples.push_back(time_of(queue, step, K_STEPS_PER_SAMPLE));
 
                 ProbeTimes times;
-                for (TimedStep& step : steps)
-                {
-                    const auto middle = step.samples.begin() + K_ROUNDS / 2;
-                    std::nth_element(step.samples.begin(), middle, step.samples.end());
-                    times.*step.time = *middle;
-                }
+                // Freed last to first; graphs freed in order slow every launch after them.
+                for (; !steps.empty(); steps.pop_back())
+                    times.*steps.back().time = median_of(steps.back().samples);
                 return times;
             }
 
