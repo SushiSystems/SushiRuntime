@@ -434,6 +434,11 @@ this repository's `cli/sushistack.deps.toml`. It installs into `~/.sushisystems`
 toolchain already installed in the `dependencies/` tree of a SushiStack workspace counts as
 present. `sr` does not read a `dependencies/` folder inside this repository.
 
+Where no OpenCL driver runs on the processor, `sr setup` asks for Intel's two licences and downloads
+one from PyPI, about 120 MB on Windows and 235 MB on Linux. Programs `sr` starts find it; others do
+not. `sr devices cpu off` leaves it out, and the `processor` row of `sr doctor` names the driver in
+use.
+
 `sr doctor` exits non-zero when a check fails, and each failed row names the command that fixes
 it.
 

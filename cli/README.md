@@ -63,6 +63,10 @@ for the machine's cards, on Windows and on Linux. `StackBuildEnv` names a ROCm t
 puts its folders behind the ones the caller has, so `cmake/gpu/Rocm.cmake` finds it at the configure and the
 HIP adapter finds its runtime at the run. A `ROCM_PATH` the caller set is kept.
 
+So does the OpenCL driver of the processor. `cli/sushistack.deps.toml` pins it, `sr setup` downloads it
+where the processor has none, and `StackBuildEnv` points the OpenCL loader of what `sr` starts at it. A
+program started without `sr` does not see it. `sr doctor` names the driver in use in its `processor` row.
+
 ## sushiruntime/services/diag.py
 
 Read-only troubleshooting. When a build picks the "wrong" compiler or a path looks off,

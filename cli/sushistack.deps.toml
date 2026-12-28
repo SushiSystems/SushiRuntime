@@ -18,6 +18,8 @@
 #   windows_vcpkg  vcpkg port names; empty list = not an apt/vcpkg package.
 #   check_cmd      Optional command; exit 0 means "already installed".
 #
+#   version, url, sha256   The file an installer downloads, per platform, with its digest.
+#
 # Toolchains with empty package lists (intel-llvm, adaptivecpp, oneapi, cuda) are
 # not apt/vcpkg ports — `hub install` fetches them with its toolchain installer.
 # They appear here so the dependency picture is complete and `hub`
@@ -62,6 +64,45 @@ gpu_only      = true
 linux_apt     = []
 windows_vcpkg = []
 check_cmd     = ["nvcc", "--version"]
+
+# The OpenCL driver of the processor, as four wheels sushicore unpacks into toolchains/intel-opencl-rt.
+# The digests are the sha256 PyPI's JSON metadata lists for each file. The other three are what the
+# metadata of intel-opencl-rt and tbb requires; renew the four together.
+[intel-opencl-rt]
+description   = "Intel's OpenCL driver of the processor, which makes it a SYCL device. sr setup downloads it from PyPI where no such driver is present; 119 MB on Windows, 224 MB on Linux."
+required      = false
+linux_apt     = []
+windows_vcpkg = []
+version       = "2026.3.0"
+url           = { windows = "https://files.pythonhosted.org/packages/76/3f/ebd013cf71936cacead99c5004684d85c9b3c85fdeaf65259754250caa4b/intel_opencl_rt-2026.3.0-py2.py3-none-win_amd64.whl", linux = "https://files.pythonhosted.org/packages/05/ba/63dd9c02bbf9b19315d51fa85ea8b718add0326d1a858575b1faa9d177b4/intel_opencl_rt-2026.3.0-py2.py3-none-manylinux_2_28_x86_64.whl" }
+sha256        = { windows = "349f47d46219b7575753fdd11444220d25e7d33ab980756e772726c6a3320413", linux = "a7a9d04ac24bfe3b82d3d65fcd77e68fc59d70acc45d1b8b69f6c278d3e260f4" }
+
+[tbb]
+description   = "oneTBB, which intel-opencl-rt runs its work on; 0.4 MB on Windows, 6.9 MB on Linux."
+required      = false
+linux_apt     = []
+windows_vcpkg = []
+version       = "2023.3.0"
+url           = { windows = "https://files.pythonhosted.org/packages/b1/0d/2f9f97ed42fc6960ca3a638dbbddccc32243565f955fb6436f60ac75854b/tbb-2023.3.0-py3-none-win_amd64.whl", linux = "https://files.pythonhosted.org/packages/c6/b8/e0bdb87b49975cb183c74a81b3967df3c88a49a2669541c06d6e4b0973d7/tbb-2023.3.0-py2.py3-none-manylinux_2_28_x86_64.whl" }
+sha256        = { windows = "5c17113101423a7ca6e6b5054ee45645f552c0c29d55c497d382dadf1bd8060c", linux = "ad884a8b7b2f7dcc80fbfc995b8d54778a73b1a2cbe7dcf9e867224ccfea25ed" }
+
+[tcmlib]
+description   = "The Thread Composability Manager, which tbb needs; 0.4 MB on Windows, 3.1 MB on Linux."
+required      = false
+linux_apt     = []
+windows_vcpkg = []
+version       = "1.7.0"
+url           = { windows = "https://files.pythonhosted.org/packages/dd/95/bde5f9c26b551f5c52d56da0d7c9f86d1b9dd8f12d3fc6916236e7a97ea7/tcmlib-1.7.0-py2.py3-none-win_amd64.whl", linux = "https://files.pythonhosted.org/packages/84/5e/c04170b254b1a963c39aa8b084c28fac2d6975fc6dd7a4e3253f2aa3d0d6/tcmlib-1.7.0-py2.py3-none-manylinux_2_28_x86_64.whl" }
+sha256        = { windows = "ffef1e8368f110a31096314fad3de2177a89f5b030fa79ed2d1674f83011d208", linux = "e697db83e6aea89854ddb128f93834eceb03415358c3ff7fde7c4792dadc25d5" }
+
+[intel-cmplr-lic-rt]
+description   = "The licence texts of intel-opencl-rt; under 0.1 MB."
+required      = false
+linux_apt     = []
+windows_vcpkg = []
+version       = "2026.3.0"
+url           = { windows = "https://files.pythonhosted.org/packages/79/43/3cb5b7c9ba4749427987be34bedaf5f7869d64888da38a6db97c8a2be6f8/intel_cmplr_lic_rt-2026.3.0-py2.py3-none-win_amd64.whl", linux = "https://files.pythonhosted.org/packages/c7/d5/68b7e7a1d1135245d0b228d4e45640588569f8747a9f5e8f78157e3b17e7/intel_cmplr_lic_rt-2026.3.0-py2.py3-none-manylinux_2_28_x86_64.whl" }
+sha256        = { windows = "b9aa87128b037267a9454fca2de6800e32c6af05d23d53f87d08b80337886b9b", linux = "4b0086bf15eaf9c2e2d8b65cd0186e2720e8ded3a7be6d51784d2235ef3a9383" }
 
 [module]
 depends_on = ["sushilog", "sushiprofiler"]
