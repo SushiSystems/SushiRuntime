@@ -28,6 +28,8 @@
  * @author Mustafa Garip
  */
 
+#include <cstddef>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -35,13 +37,16 @@
 #include <sycl/sycl.hpp>
 
 #include <SushiRuntime/graph/compiled_graph.hpp>
+#include <SushiRuntime/graph/recorded_steps.hpp>
 #include <SushiRuntime/graph/task_graph.hpp>
 #include <SushiRuntime/region/buffer_region.hpp>
+#include <SushiRuntime/runtime_assembly/context_factory.hpp>
 #include <SushiRuntime/task/node.hpp>
 #include <SushiRuntime/task/submit_form.hpp>
 #include <SushiRuntime/task/task_work.hpp>
 
 #include <SushiRuntime/execution/chain_replay.hpp>
+#include <SushiRuntime/execution/runtime_context.hpp>
 #include "support/handle_table.hpp"
 
 using namespace SushiRuntime;
@@ -105,6 +110,33 @@ namespace
         const char* refused = replay_refusal(plan);
         return refused == nullptr ? std::string() : std::string(refused);
     }
+
+    /** @brief Stands for a recording of one step whose every launch the driver refuses. */
+    class RefusedSteps final : public RecordedSteps
+    {
+        public:
+            /** @brief Returns one. */
+            [[nodiscard]] std::size_t steps() const noexcept override
+            {
+                return 1;
+            }
+
+            /**
+             * @brief Submits nothing.
+             * @throws sycl::exception at every call.
+             */
+            void submit(sycl::queue& /*queue*/, std::size_t /*before_drain*/) override
+            {
+                throw sycl::exception(sycl::make_error_code(sycl::errc::runtime),
+                                      "the launch was refused");
+            }
+
+            /** @brief Says the recording is current. */
+            [[nodiscard]] bool is_current() override
+            {
+                return true;
+            }
+    };
 } // namespace
 
 /** @brief Tests that a plan that does not run as a chain is refused as such. */
@@ -167,6 +199,28 @@ TEST(Small_ChainReplay, ATaskBodyThatMayIgnoreItsEventsIsRefused)
 TEST(Small_ChainReplay, ATaskBodyThatSubmitsFixedWorkRecords)
 {
     EXPECT_EQ(refusal_of_a_body_in(SubmitForm::Fixed, true), "");
+}
+
+/** @brief Tests that a plan whose replay failed keeps no recording and records no other. */
+TEST(Medium_ChainReplay, APlanWhoseReplayFailedReplaysNoMore)
+{
+    const auto context = SushiRuntime::Test::make_context();
+    int value = 0;
+    const std::vector<BufferRegion> region{TestSupport::region_at(&value)};
+    TaskGraph graph;
+    Node& node = graph.add_node(add_one(&value), region, region);
+    node.submit_form = SubmitForm::Fixed;
+    CompiledGraph plan = chained(graph, {&node});
+    plan.chain.replay.keep_step(std::make_unique<RefusedSteps>());
+
+    {
+        ChainReplay run(*context, plan);
+        EXPECT_FALSE(run.submit(1, 1).has_value());
+        EXPECT_TRUE(run.finish().has_value()) << "nothing was submitted, so the wait succeeds";
+    }
+
+    EXPECT_EQ(plan.chain.replay.step(), nullptr);
+    EXPECT_FALSE(prepare_replay(*context, plan));
 }
 
 #if defined(SYCL_IMPLEMENTATION_SUSHISYCL)

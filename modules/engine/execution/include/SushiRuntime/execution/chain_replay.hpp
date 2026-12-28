@@ -112,6 +112,9 @@ namespace SushiRuntime
                 /**
                  * @brief Drains the queue unless finish() already did, logs the errors it held,
                  *        and ends the run for ExecutionEngine::run_in_progress().
+                 *
+                 * After an error of the run it drops the plan's recordings and refuses the plan, so
+                 * prepare_replay() returns false until the plan is compiled or composed again.
                  */
                 ~ChainReplay();
 
@@ -152,6 +155,8 @@ namespace SushiRuntime
                 Internal::Graph::ReplayRecordings& recordings_;
                 /** @brief Whether the run launched several steps at once. */
                 bool launched_several_ = false;
+                /** @brief Whether a submission or a wait of the run returned an error. */
+                bool has_failed_ = false;
                 Profile::Collector& collector_;   /**< The context's collector this run's zones record into. */
                 sycl::queue& queue_;              /**< Untimed in-order queue on the plan's device. */
                 bool finished_ = false;           /**< Whether finish() drained the queue. */

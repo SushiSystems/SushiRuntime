@@ -428,6 +428,7 @@ The file tests replay_refusal() on plans whose nodes the test chains by hand; it
 | `Small_ChainReplay.ATaskBodyIsRefused` | A task body that does not promise fixed work is refused. |
 | `Small_ChainReplay.ATaskBodyThatMayIgnoreItsEventsIsRefused` | A body that promises fixed work and not to follow the events it is handed is refused. |
 | `Small_ChainReplay.ATaskBodyThatSubmitsFixedWorkRecords` | A body that promises both is not refused. |
+| `Medium_ChainReplay.APlanWhoseReplayFailedReplaysNoMore` | A recording whose launch throws returns the error from submit(), and once the run is destroyed the plan holds no recording and prepare_replay() returns false. |
 | `Medium_ChainReplay.TheCPUOfSushiSYCLReplays` | On SushiSYCL, replays_on() admits the CPU device. |
 
 ## test_launch_budget.cpp
@@ -657,7 +658,7 @@ Unless a row says otherwise each run is one submission, so a timed turn is one s
 | `Medium_RacedSteps.TheLeadRecordsNoOtherCandidate` | The first `K_LEAD` submissions call the recorder for no candidate. |
 | `Medium_RacedSteps.ACandidateIsRecordedAtItsFirstTurn` | The submission after the lead calls the recorder once, for candidate 1. |
 | `Medium_RacedSteps.ACandidateWhoseRecordingThrowsLeavesTheRace` | A candidate whose recording throws a `sycl::exception` hands its turn to the next one and never runs; candidate 2 wins the race of two. |
-| `Medium_RacedSteps.ACandidateWhoseTaskBodyThrowsLeavesTheRace` | A candidate whose recording throws a `std::runtime_error`, as a failed task body does, leaves the race in the same way. |
+| `Medium_RacedSteps.ACandidateWhoseTaskBodyThrowsLeavesTheRace` | A candidate whose recording throws an `int`, as a task body may, leaves the race in the same way. |
 | `Medium_RacedSteps.ARaceIsNotCurrentWhenARecordedCandidateIsNot` | A race holding a recorded candidate that is not current is not current. |
 | `Medium_RacedSteps.AMidRaceRefreshRefreshesTheStaleRecordings` | Mid-race, the race's refresh refreshes the recording that is not current and leaves the current one alone. |
 | `Medium_RacedSteps.AMidRaceRefreshFailsWhenAStaleRecordingOffersNone` | Mid-race, a stale recording with no refresh makes the race's refresh fail with nothing refreshed. |

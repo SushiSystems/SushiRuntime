@@ -83,7 +83,7 @@ namespace
     struct RaceSetup
     {
         std::size_t fails = K_NONE;  /**< The candidate whose recording the device refuses. */
-        std::size_t breaks = K_NONE; /**< The candidate whose recording a task body's error ends. */
+        std::size_t breaks = K_NONE; /**< The candidate whose recording throws an int. */
         std::size_t stale = K_NONE;  /**< The candidate recorded as not current. */
         std::size_t fixed = K_NONE;  /**< The candidate whose recording offers no refresh. */
     };
@@ -176,7 +176,7 @@ namespace
                     if (candidate == setup_.fails)
                         throw sycl::exception(sycl::make_error_code(sycl::errc::feature_not_supported), "refused");
                     if (candidate == setup_.breaks)
-                        throw std::runtime_error("a task body failed");
+                        throw 42;
                     return make(candidate);
                 };
                 steps_ = std::make_unique<RacedSteps>(make(0), std::vector<const char*>{"a", "b", "c"},
@@ -289,7 +289,7 @@ TEST(Medium_RacedSteps, ACandidateWhoseRecordingThrowsLeavesTheRace)
     EXPECT_EQ(race.last_submitted(1), std::vector<std::size_t>{2});
 }
 
-/** @brief Tests that a candidate a task body fails in leaves the race as a refused one does. */
+/** @brief Tests that a candidate leaves the race whatever type a task body throws in it. */
 TEST(Medium_RacedSteps, ACandidateWhoseTaskBodyThrowsLeavesTheRace)
 {
     RaceSetup setup;

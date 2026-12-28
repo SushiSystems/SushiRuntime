@@ -33,7 +33,6 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <exception>
 #include <limits>
 #include <memory>
 #include <utility>
@@ -42,7 +41,9 @@
 #include <sycl/sycl.hpp>
 
 #include <SushiRuntime/core/assert.hpp>
+#include <SushiRuntime/core/result.hpp>
 #include <SushiRuntime/log/logger.hpp>
+#include <SushiRuntime/sycl/error_translation.hpp>
 #include <SushiRuntime/execution/execution_log_category.hpp>
 
 namespace SushiRuntime
@@ -204,17 +205,17 @@ namespace SushiRuntime
             Recording& recording = recordings_[candidate];
             if (recording != nullptr)
                 return recording.get();
-            try
-            {
-                recording = record_(candidate);
+            const Result<void> recorded = SYCL::translate_exceptions(
+                [this, &recording, candidate]()
+                {
+                    recording = record_(candidate);
+                });
+            if (recorded)
                 return recording.get();
-            }
-            catch (const std::exception& refused)
-            {
-                SR_LOG_DEBUG(K_EXECUTION_LOG_CATEGORY,
-                             "Recording the {} candidate of a raced plan failed: {}; it leaves the race.",
-                             names_[candidate], refused.what());
-            }
+            SR_LOG_DEBUG(
+                K_EXECUTION_LOG_CATEGORY,
+                "Recording the {} candidate of a raced plan failed: {}; it leaves the race.",
+                names_[candidate], recorded.error().message);
             is_refused_[candidate] = true;
             race_.withdraw(candidate);
             return nullptr;

@@ -80,6 +80,9 @@ namespace SushiRuntime
             using Internal::Graph::Node;
             using Internal::Graph::SubmitForm;
 
+            /** @brief Names the reason a plan stays on layer 1 after a replay of it failed. */
+            constexpr const char* K_REPLAY_FAILED = "a replay of the plan failed";
+
 #if SR_HAS_SYCL_GRAPH
             /** @brief Names the reason a plan stays on layer 1 after its recording threw. */
             constexpr const char* K_RECORDING_FAILED = "recording or finalizing the command graph threw";
@@ -482,18 +485,32 @@ namespace SushiRuntime
         }
 
         /**
-         * @brief Drains the queue unless finish() already did, and logs the errors it held.
+         * @brief Drains the queue unless finish() already did, logs the errors it held, and
+         *        withdraws a plan whose replay failed from layer 2.
          */
         ChainReplay::~ChainReplay()
         {
-            if (finished_)
+            if (!finished_)
+            {
+                // wait_and_throw() takes the queue's asynchronous errors off it.
+                const Result<void> drained = SYCL::translate_exceptions(
+                    [this]()
+                    {
+                        queue_.wait_and_throw();
+                    });
+                has_failed_ = has_failed_ || !drained;
+                if (!drained)
+                    SR_LOG_WARN(K_EXECUTION_LOG_CATEGORY,
+                                "Device error while draining an abandoned replay: {}",
+                                drained.error().message);
+            }
+            if (!has_failed_)
                 return;
-
-            // wait_and_throw() takes the queue's asynchronous errors, so the next run meets none.
-            const Result<void> drained = SYCL::translate_exceptions([this]() { queue_.wait_and_throw(); });
-            if (!drained)
-                SR_LOG_WARN(K_EXECUTION_LOG_CATEGORY, "Device error while draining an abandoned replay: {}",
-                            drained.error().message);
+            SR_LOG_WARN(K_EXECUTION_LOG_CATEGORY,
+                        "A replay of a plan failed; the plan runs as a chain until it is compiled "
+                        "or composed again.");
+            recordings_.drop();
+            recordings_.refuse(K_REPLAY_FAILED);
         }
 
         /**
@@ -508,10 +525,13 @@ namespace SushiRuntime
                       "A launch of several steps runs the launch recording prepare_launch_steps() kept.");
             launched_several_ = launched_several_ || steps != 1;
             recordings_.payback().add_steps(steps);
-            return SYCL::translate_exceptions([this, recorded, before_drain]()
-            {
-                recorded->submit(queue_, before_drain);
-            });
+            Result<void> submitted = SYCL::translate_exceptions(
+                [this, recorded, before_drain]()
+                {
+                    recorded->submit(queue_, before_drain);
+                });
+            has_failed_ = has_failed_ || !submitted;
+            return submitted;
         }
 
         /**
@@ -520,7 +540,13 @@ namespace SushiRuntime
         Result<void> ChainReplay::wait()
         {
             SR_ZONE(collector_, "chain.wait");
-            return SYCL::translate_exceptions([this]() { queue_.wait_and_throw(); });
+            Result<void> waited = SYCL::translate_exceptions(
+                [this]()
+                {
+                    queue_.wait_and_throw();
+                });
+            has_failed_ = has_failed_ || !waited;
+            return waited;
         }
 
         /**

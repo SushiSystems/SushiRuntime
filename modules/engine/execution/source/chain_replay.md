@@ -24,6 +24,11 @@ and `RunReport::replay` carries it. Like ChainRun it returns `Result<void>` thro
 reached, and marks itself on the engine with a `ChainedRunMark`. The zones are `chain.replay` and
 `chain.wait`.
 
+A replay that failed may have left the memory a recorded body keeps for itself half written. The
+destructor of such a run drops the plan's recordings and refuses the plan, with a line at `WARN`, so
+its next runs go through ChainRun until it is compiled or composed again. A fault the step machinery
+found, such as a window past its capacity, is no failure of the replay and keeps the recording.
+
 `ReplayExecutable` submits a recording through `execute_graph()` of
 `sycl_ext_oneapi_enqueue_functions`, which asks the queue for no event, so steps go back to back. Its
 `WindowWords` go first: the enabled flag, count and base of each late-bound node, in one block of
