@@ -48,18 +48,18 @@ namespace SushiRuntime
         class RecordedSteps
         {
             public:
-                /** @brief Frees the recorded graph and the host words it reads. */
+                /** @brief Frees the recorded graph and the words it reads. */
                 virtual ~RecordedSteps() = default;
 
                 /** @brief Returns how many steps of the plan one submission runs, at least one. */
                 [[nodiscard]] virtual std::size_t steps() const noexcept = 0;
 
                 /**
-                 * @brief Submits the recorded steps to @p queue without waiting for them, once the
-                 *        submission before has read the host words this one rewrites.
+                 * @brief Submits the recorded steps to @p queue without waiting for them, with the
+                 *        nodes' late-bound controls as they are now.
                  * @param before_drain Submissions the run makes before it waits, this one counted.
-                 * @pre Every submission of this recording goes to @p queue.
-                 * @throws What waiting for the submission before or submitting throws.
+                 * @pre @p queue runs in order, and every submission of this recording goes to it.
+                 * @throws What submitting throws.
                  */
                 virtual void submit(sycl::queue& queue, std::size_t before_drain) = 0;
 

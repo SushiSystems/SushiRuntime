@@ -258,7 +258,8 @@ namespace SushiRuntime
                         bindings, *fault, std::move(access.reads), std::move(access.writes),
                         capacity, std::forward<F>(kernel_body), width)),
                     access.lives, options);
-                steps_.register_binding_updater(std::move(bindings), std::move(window));
+                steps_.register_binding_updater(std::move(bindings), std::move(window), capacity,
+                                                *fault);
                 return rule;
             }
 
@@ -601,13 +602,15 @@ namespace SushiRuntime
 
                 Detail::gather_life(lives, state);
                 Detail::LiveFields live = live_fields_of(options, view);
+                const std::size_t capacity = view->size;
                 const std::size_t rule = record(
                     Detail::with_device_slots(window, Detail::dynamic_state_node(
-                        view, view->size, bindings, *fault, std::move(slot_reads),
+                        view, capacity, bindings, *fault, std::move(slot_reads),
                         std::forward<F>(kernel_body), std::move(live))),
                     lives, options);
                 steps_.register_advance(std::move(view));
-                steps_.register_binding_updater(std::move(bindings), std::move(window));
+                steps_.register_binding_updater(std::move(bindings), std::move(window), capacity,
+                                                *fault);
                 return rule;
             }
 
@@ -906,8 +909,8 @@ namespace SushiRuntime
 
             /**
              * @brief Stops the process unless the device count slot and the base slot of a
-             *        Dynamic are null or lie in host USM this runtime allocated.
-             * @pre Each slot window names lies in a Residency::Host buffer of this runtime.
+             *        Dynamic are null or lie in USM of a buffer this runtime holds.
+             * @pre Each slot window names lies in a live buffer of this runtime.
              */
             SUSHIRUNTIME_API void require_device_slots(const Dynamic& window) const;
 

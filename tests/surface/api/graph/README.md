@@ -85,7 +85,9 @@ The file covers the launches of phase 4 of `docs/design/GRAPH_REPLAY/README.md` 
 predecessor wrote in the same step. `Small_SizedFromDevice` and `Small_DeviceSizedLaunch` run on a host
 runtime, where a device-sized launch and a resolver have a host form that loops on the calling thread.
 The three rows of `Medium_DeviceSizedLayers` run the kernel on the device: on a runtime forced onto the
-scheduler, on the in-order chain and as a replay. Each row also checks the layer the run reports.
+scheduler, on the in-order chain and as a replay. `Medium_SlotWindowLayers` runs an `add_dynamic` window
+on the same three layers, with its count and base in host memory and in device memory. Each row also
+checks the layer the run reports.
 
 ### `record_marking_rule`
 
@@ -118,6 +120,7 @@ runtime calls it.
 | Test | What it proves |
 | --- | --- |
 | `SizedFromDeviceMatchesTheHostModelAsTheCountChanges` | The same comparison for a `sized_from_device` task, whose live size comes from the same counter. |
+| `ASlotWindowMatchesTheHostModelAsItsCountAndBaseChange` | The same comparison for a window whose count and base two predecessors write in the same step, the base cycling through eight values, on every layer and with the slots in host and in device memory. |
 | `DeviceCountOverCapacityFailsTheRun` | A producer writes a count one above the capacity. The resolver cannot throw from a kernel, so it writes a fault record and the run fails when the step ends. |
 | `AGraphRunsCleanAfterARunFailedForACountOverTheCapacity` | A second graph on the same runtime, with a count that fits, runs clean after the failed run. |
 

@@ -122,8 +122,11 @@ The member that sets one source clears the other, so the source set last decides
 ### checked_device_slot and DeviceSlot
 
 checked_device_slot() is the one check a device slot passes, for sized_from_device(),
-based_at_device() and LateCount::from_device() alike: the buffer is Residency::Host and the index
-is inside it. It returns a DeviceSlot: the buffer's first word and the index, which is what
+based_at_device() and LateCount::from_device() alike: the buffer is not Residency::Planned, which
+has no address, and the index is inside it. A slot may lie in device, shared or host memory, because
+the consuming kernel reads it on its own device, where the node's pointer table binds the slot's
+buffer like any other operand. It returns a DeviceSlot: the buffer's first word and the index, which
+is what
 Internal::Graph::LateBindings stores, and the buffer's liveness observer. The members take the Buffer and
 never a bare pointer, because a pointer carries neither a residency nor a size to check.
 
@@ -146,9 +149,9 @@ command group waits for the last one's event on the device, so the kernel still 
 predecessor wrote. The task that consumes the count is ordered after whoever writes `counter`,
 because add() registers `counter` as one of its reads.
 
-Two constraints are enforced in code. `counter` must be Residency::Host, and sized_from_device()
-checks it. The live count must not exceed the capacity the node was compiled for; dispatch checks
-that, and exceeding it fails the run instead of silently truncating the work.
+Two constraints are enforced in code. sized_from_device() refuses a `counter` that has no address
+(checked_device_slot(), above). The live count must not exceed the capacity the node was compiled
+for; the kernel checks that, and exceeding it fails the run instead of silently truncating the work.
 
 sized_from_device() replaces any sized() provider on the same Dynamic, and sized() replaces the
 device slot; when() still composes.
@@ -196,8 +199,7 @@ It has three factories and no public constructor, so a LateCount has exactly one
 Each factory checks its arguments where it is called, with `SR_VERIFY`, and stops the process on
 one that breaks its rule. The capacity must fit a uint32, because a live count is published as a
 uint32 word. The provider of from_host() must hold a callable. from_device() runs
-checked_device_slot(), which needs a Residency::Host slot and an index inside the buffer, so no
-graph sees a count over a slot the host cannot read.
+checked_device_slot(), so no graph sees a count over a slot without an address or past its buffer.
 
 A from_host() provider and a Dynamic provider are the same type and are called at different
 points. The Dynamic one is called before the step, on the thread that called run() or run_async().

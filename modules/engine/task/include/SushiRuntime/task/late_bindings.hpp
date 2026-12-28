@@ -54,8 +54,8 @@ namespace SushiRuntime
             std::atomic<std::size_t> count{K_USE_BAKED};
 
             /**
-             * @brief Points at the host-readable location a predecessor writes the live count to.
-             * @pre The allocation is Residency::Host.
+             * @brief Points at the word a predecessor writes the live count to, which the node's
+             *        kernel reads.
              * @see modules/engine/graph/README.md
              */
             const std::uint32_t* device_count = nullptr;
@@ -70,7 +70,8 @@ namespace SushiRuntime
             std::atomic<std::size_t> base{0};
 
             /**
-             * @brief Points at the host-readable location a predecessor writes the live base into.
+             * @brief Points at the word a predecessor writes the live base to, which the node's
+             *        kernel reads.
              * @see modules/engine/graph/README.md
              */
             const std::uint32_t* device_base = nullptr;
@@ -91,11 +92,11 @@ namespace SushiRuntime
             static constexpr std::size_t K_REPLAY_WORDS = 3;
 
             /**
-             * @brief Points, while a recording submits the node, at the host-USM words its
+             * @brief Points, while a recording submits the node, at the device words its
              *        recorded kernel reads in place of enabled, count and base; null otherwise.
              * @see docs/design/GRAPH_REPLAY/README.md
              */
-            std::uint64_t* replay_words = nullptr;
+            const std::uint64_t* replay_words = nullptr;
         };
 
     } // namespace Graph

@@ -103,9 +103,10 @@ namespace SushiRuntime
             /**
              * @brief Builds a count a predecessor kernel writes, read on the device each step.
              * @param capacity Plan size; the slot must not hold more. Must fit a uint32.
-             * @param slot     Residency::Host buffer; a graph that recorded the count refuses
-             *        to run with DanglingResource once the buffer is destroyed.
-             * @pre slot is Residency::Host, index is below slot.size(), and capacity fits a uint32.
+             * @param slot     A graph that recorded the count refuses to run with
+             *        DanglingResource once the buffer is destroyed.
+             * @pre slot is not Residency::Planned, index is below slot.size(), and capacity fits
+             *      a uint32.
              */
             [[nodiscard]] static LateCount from_device(std::size_t capacity,
                                                        const Buffer<std::uint32_t>& slot,

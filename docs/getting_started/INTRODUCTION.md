@@ -345,8 +345,8 @@ and `when()` whether the node runs at all.
 
 Source: `applications/examples/operating_path_demo.cpp`
 
-When a kernel of the same step produces the count, `sized_from_device(counter)` reads it after
-that kernel has finished. The counter is a `Residency::Host` buffer:
+When a kernel of the same step produces the count, `sized_from_device(counter)` reads it on the
+device after that kernel has finished. The counter may live in device, shared or host memory:
 
 ```cpp
     // Producer: derive the count on the device from data the kernel reads.

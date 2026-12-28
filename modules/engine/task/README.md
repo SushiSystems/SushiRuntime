@@ -138,8 +138,9 @@ A planned buffer with no home instance yet, and device USM, are not host visible
 
 A `Dynamic`'s device count and device base slots go through the same table: the recorder appends
 the count slot's buffer, then the base slot's, to the node's pointers, and `read_late_window()`
-reads both addresses from the table the dispatching node bound. Those slots are `Residency::Host`,
-so on another device they keep their home address legitimately.
+reads both addresses from the table the dispatching node bound. A slot in host or shared USM keeps
+its home address on another device legitimately; one in device USM is bound to that device's instance
+like any operand.
 
 ### The parts of a split node
 

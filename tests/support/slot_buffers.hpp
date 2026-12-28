@@ -23,7 +23,7 @@
 
 /**
  * @file slot_buffers.hpp
- * @brief Holds one device-resident, one shared and one host-resident counter buffer, the three residencies a late-bound slot is checked against.
+ * @brief Holds a counter buffer a late-bound slot may name and one it may not.
  * @see tests/README.md
  * @author Mustafa Garip
  */
@@ -40,28 +40,21 @@
 namespace TestSupport
 {
 
-/**
- * @brief Holds one counter buffer of each residency, so a test can name a slot a late-bound word refuses or accepts.
- */
+/** @brief Holds the counter buffers a test of the slot checks names. */
 struct SlotBuffers
 {
-    SushiRuntime::Buffer<std::uint32_t> device; /**< One element in device memory, which the host cannot read. */
-    SushiRuntime::Buffer<std::uint32_t> shared; /**< One element in shared memory, which a run may move. */
-    SushiRuntime::Buffer<std::uint32_t> host;   /**< Four elements in host memory, the only residency a slot may have. */
+    /** @brief One element the runtime places, which has no address. */
+    SushiRuntime::Buffer<std::uint32_t> planned;
+    SushiRuntime::Buffer<std::uint32_t> host;    /**< Four elements in host memory. */
 };
 
-/**
- * @brief Allocates a SlotBuffers on device 0 of @p runtime.
- * @param runtime The runtime to allocate from.
- * @return One buffer of each residency.
- */
+/** @brief Allocates a SlotBuffers from @p runtime, the host buffer on device 0. */
 [[nodiscard]] inline SlotBuffers make_slot_buffers(SushiRuntime::Runtime& runtime)
 {
     using SushiRuntime::DeviceIndex;
     using SushiRuntime::Residency;
     return SlotBuffers{
-        runtime.buffer<std::uint32_t>(1, DeviceIndex{0}, Residency::Device).value(),
-        runtime.buffer<std::uint32_t>(1, DeviceIndex{0}, Residency::Shared).value(),
+        runtime.buffer<std::uint32_t>(1, Residency::Planned).value(),
         runtime.buffer<std::uint32_t>(4, DeviceIndex{0}, Residency::Host).value()};
 }
 

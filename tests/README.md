@@ -38,7 +38,7 @@ of a `RuntimeShape` (forced onto the scheduler, a worker count, the rebalancer, 
 shape; `LayerRuntimeTest` runs a row on the default runtime (false) and on the one forced onto the
 scheduler (true). `stepping_tick_source.hpp` is a SushiProfiler tick source that moves by one on every reading, so the zones of a
 collector built over it nest the same on every run, and `buffer_contents.hpp` reads, fills and windows a buffer's contents,
-`slot_buffers.hpp` makes one device, one shared and one host counter buffer, and
+`slot_buffers.hpp` makes one planned and one host counter buffer, and
 `adopted_handles.hpp` builds a `Buffer` or `State` over a made-up address with
 `RecordingAllocationOwner`, `installed_offload.hpp` installs an offload coordinator on a runtime for one
 scope, `accepting_offload_coordinator.hpp` takes every node it is offered and completes it from a thread it

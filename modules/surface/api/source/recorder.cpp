@@ -57,7 +57,7 @@
 #include <SushiRuntime/task/handle_location.hpp>
 
 #include "context_memory.hpp"
-#include "host_slot_check.hpp"
+#include "device_slot_check.hpp"
 
 namespace SushiRuntime
 {
@@ -256,7 +256,7 @@ namespace SushiRuntime
 
     void Recorder::require_device_slots(const Dynamic& window) const
     {
-        const std::optional<Error> refusal = Detail::host_device_slots_refusal(
+        const std::optional<Error> refusal = Detail::device_slots_refusal(
             Internal::ContextAccess::context(context_), window, next_rule());
         SR_VERIFY(!refusal, refusal->message.c_str());
     }

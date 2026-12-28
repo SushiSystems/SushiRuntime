@@ -5,12 +5,16 @@
 - 2026-12-28 — api: Added `NodeOptions::submits_fixed_work`, the promise with which a replay takes a task body and two unordered ones run on the chain (`node_options.hpp`).
 - 2026-12-28 — api: Added `RuntimeConfig::replay_lane_count`, `replay_race`, `replay_launch_nodes` and `replay_unverified_backends`, which fix one choice of a replay each (`runtime_config.hpp`).
 - 2026-12-28 — api: Added `RunReport::replay`, which holds a replayed run's layout, lanes, edges and idle kernels and its predicted and measured step (`replay_statistics.hpp`).
+- 2026-12-28 — api: Fixed a replayed late-bound window past its capacity writing its fault into memory the device cannot reach; the host checks such a window before the step (`step_machinery.cpp`).
+- 2026-12-28 — api: Changed the slot of `sized_from_device()`, `based_at_device()` and `LateCount::from_device()` to lie in any memory with an address; only `Residency::Planned` is refused (`dynamic.hpp`).
 - 2026-12-28 — execution: Added an idle kernel before a replayed plan's roots and one after its sinks where that is cheaper, since each root past the first adds about 4 us to a launch (`replay_price.hpp`).
 - 2026-12-28 — execution: Fixed the price of a replayed plan depending on the names of its lanes; it reads the nodes, edges and order that are recorded (`replay_price_ns()`).
 - 2026-12-28 — execution: Fixed the replay cost probe charging a join for the launch cost of seven roots; it now prices roots, sinks and edges apart and times its shapes in rounds (`probed_replay_costs.cpp`).
 - 2026-12-28 — execution: Changed the lane race to time bursts of submissions in a random order, to compare medians and to drop a slow candidate early (`lane_race.hpp`).
 - 2026-12-28 — execution: Added a watch over the race's winner, which runs the race again when its speed has moved by more than a quarter (`drift_watch.hpp`).
 - 2026-12-28 — execution: Fixed a graph whose captures change before every run recording a replay each time; it runs on the chain after four recordings that did not pay (`replay_payback.hpp`).
+- 2026-12-28 — execution: Added the replay of windows whose count or base a kernel of the same step writes; such a plan ran as a chain (`chain_replay.cpp`).
+- 2026-12-28 — execution: Changed the late-bound words of a recording to device memory that one copy a step writes, so a replay of several steps no longer waits after each (`window_words.hpp`).
 - 2026-12-28 — benchmarks: Added `--layout` and `--launch-nodes` to `graph_runtimes`, which choose how a replay row is recorded (`applications/benchmarks/graph_runtimes/README.md`).
 - 2026-12-28 — benchmarks: Changed the result file of `graph_runtimes` to format 4, with nine columns on a row's recording (breaking) (`csv_report.cpp`).
 - 2026-12-28 — benchmarks: Changed the default `--warmup` of `graph_runtimes` to 30 runs, which leaves the lane race out of the samples (`run_options.hpp`).

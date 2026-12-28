@@ -5,8 +5,8 @@ words the fluent calls take: `In`, `Out`, `InOut`, `Coupled`, `Reads`, `Writes` 
 of `sr_surface_tests`; [the page of the module's tests](../README.md) says how to run them.
 
 Each small test takes a host runtime from `TestSupport::HostRuntimeTest`. A death test row that
-names a slot takes its three buffers from `TestSupport::make_slot_buffers`, one device-resident, one
-shared and one host-resident.
+names a slot takes its two buffers from `TestSupport::make_slot_buffers`, one planned, which has no
+address, and one host-resident.
 
 ## test_captures.cpp, test_coupled.cpp, test_dependencies.cpp, test_placement.cpp
 
@@ -41,14 +41,14 @@ runs, `Graph::compile_count() == 1`.
 | `BaseOffsetIteratesASlice` | Rows of four windows: `based_at()` with `sized()` runs exactly the window, and the callable receives absolute indices. Graph colouring has this shape: each colour is a contiguous slice of one constraint buffer. |
 | `MovingTheWindowDoesNotRecompile` | Moving the window between two runs leaves `compile_count()` at one. |
 | `BaseAndSizeBothFromTheDevice` | `based_at_device()` and `sized_from_device()` take the offset and the length from slots a predecessor wrote; the slot is registered as a read, so the producer is ordered first without the caller naming it. |
-| `ALaterWindowThatFitsRunsAfterOnePastTheCapacityFailed` | A window that runs off the end of the capacity fails the run, and the next run with a window that fits succeeds. That the failure is `InvalidGraph` and names what the window asked for is held by `Small_LateWindow.AWindowPastTheCapacityIsAFault`. |
+| `ALaterWindowThatFitsRunsAfterOnePastTheCapacityFailed` | A window that runs off the end of the capacity fails the run, and the next run with a window that fits succeeds. That the fault names the base, the count and the capacity is held by `Small_StepMachinery.AHostWindowPastItsCapacityIsAFaultOfTheStep`. |
 
 ### `Medium_LateBindingsDeathTest`
 
-Rows of nine calls, each of which stops the process at the call site and not in the middle of a run:
-`based_at_device` on a device-resident buffer, on a shared buffer and on an index past the slot;
-`sized_from_device` on the same three; and the member `Dynamic::sized_from_device` on a device-resident
-and a shared buffer, and the member `Dynamic::based_at_device` on an index past the slot.
+Rows of six calls, each of which stops the process at the call site and not in the middle of a run:
+`based_at_device` and `sized_from_device` on a planned buffer and on an index past the slot, the member
+`Dynamic::sized_from_device` on a planned buffer, and the member `Dynamic::based_at_device` on an index
+past the slot.
 
 ### `sized_from_device`
 
@@ -108,7 +108,7 @@ small by `HostCountsResolveOnTheHost` in `tests/surface/api/detail/test_late_cou
 
 | Test | What it proves |
 | --- | --- |
-| `Medium_LateCountDeathTest.ASlotThatCannotBeReadStopsTheCallThatNamesIt` | Rows of `from_device` on a device-resident buffer, on a shared buffer and on an index one past the slot. The residency rows ask for `Residency::Host`; the index row names the buffer's size. |
+| `Medium_LateCountDeathTest.ASlotThatCannotBeReadStopsTheCallThatNamesIt` | Rows of `from_device` on a planned buffer and on an index one past the slot. The first message names the residency; the second names the buffer's size. |
 | `Small_LateCountFromDevice.AcceptsTheLastIndexOfItsSlot` | The last index of the slot is accepted and the capacity is the one given. |
 | `Medium_LateCountEmptyProviderDeathTest.FromHostStopsOnAnEmptyProvider` | `from_host` stops on a provider that holds no callable. It needs no device. |
 | `Medium_LateCountCapacityDeathTest.AFactoryStopsOnACapacityPastAUint32` | Rows of `fixed`, `from_host` and `from_device` over a capacity a uint32 live-count word cannot hold. The fixture skips on a target whose `size_t` is as narrow as a uint32. |

@@ -318,7 +318,10 @@ TEST_F(Small_LateBindings, ALaterWindowThatFitsRunsAfterOnePastTheCapacityFailed
     EXPECT_TRUE(g.run().has_value());
 }
 
-/** @brief Holds one call that must stop the process because a slot cannot be read, and the text the stop names. */
+/**
+ * @brief Holds one call that must stop the process because no kernel can read the slot, and the
+ *        text the stop names.
+ */
 struct StoppedSlotCall
 {
     const char* name;                              /**< Names the row. */
@@ -331,7 +334,7 @@ class Medium_LateBindingsDeathTest : public TestSupport::RuntimeTest,
                                      public ::testing::WithParamInterface<StoppedSlotCall>
 {
     protected:
-        /** @brief Allocates one buffer of each residency. */
+        /** @brief Allocates the buffers the calls name. */
         void SetUp() override { slots_.emplace(TestSupport::make_slot_buffers(runtime())); }
 
         /** @brief Drops the buffers. */
@@ -345,55 +348,57 @@ class Medium_LateBindingsDeathTest : public TestSupport::RuntimeTest,
         std::optional<TestSupport::SlotBuffers> slots_;
 };
 
-/** @brief Tests that a call that names a slot the host cannot read stops the process at the call. */
-TEST_P(Medium_LateBindingsDeathTest, ASlotTheHostCannotReadStopsTheCallThatNamesIt)
+/** @brief Tests that a call that names a slot no kernel can read stops the process at the call. */
+TEST_P(Medium_LateBindingsDeathTest, ASlotNoKernelCanReadStopsTheCallThatNamesIt)
 {
     EXPECT_DEATH(GetParam().call(slots()), GetParam().pattern);
 }
 
 INSTANTIATE_TEST_SUITE_P(
     Calls, Medium_LateBindingsDeathTest,
-    ::testing::Values(
-        StoppedSlotCall{"BasedAtDeviceOnADeviceBuffer",
-                        [](const TestSupport::SlotBuffers& s) { static_cast<void>(based_at_device(s.device)); },
-                        "based_at_device: the buffer is Residency::Device"},
-        StoppedSlotCall{"BasedAtDeviceOnASharedBuffer",
-                        [](const TestSupport::SlotBuffers& s) { static_cast<void>(based_at_device(s.shared)); },
-                        "based_at_device: the buffer is Residency::Shared"},
-        StoppedSlotCall{"BasedAtDeviceOnAnIndexPastTheSlot",
-                        [](const TestSupport::SlotBuffers& s) { static_cast<void>(based_at_device(s.host, 7)); },
-                        "based_at_device: index 7 is out of range"},
-        StoppedSlotCall{"SizedFromDeviceOnADeviceBuffer",
-                        [](const TestSupport::SlotBuffers& s) { static_cast<void>(sized_from_device(s.device)); },
-                        "sized_from_device: the buffer is Residency::Device.*Residency::Host"},
-        StoppedSlotCall{"SizedFromDeviceOnASharedBuffer",
-                        [](const TestSupport::SlotBuffers& s) { static_cast<void>(sized_from_device(s.shared)); },
-                        "sized_from_device: the buffer is Residency::Shared.*Residency::Host"},
-        StoppedSlotCall{"SizedFromDeviceOnAnIndexPastTheSlot",
-                        [](const TestSupport::SlotBuffers& s) { static_cast<void>(sized_from_device(s.host, 5)); },
-                        "sized_from_device: index 5 is out of range"},
-        StoppedSlotCall{"TheMemberSizedFromDeviceOnADeviceBuffer",
-                        [](const TestSupport::SlotBuffers& s)
-                        {
-                            Dynamic dyn;
-                            static_cast<void>(dyn.sized_from_device(s.device, 1));
-                        },
-                        "sized_from_device: the buffer is Residency::Device"},
-        StoppedSlotCall{"TheMemberSizedFromDeviceOnASharedBuffer",
-                        [](const TestSupport::SlotBuffers& s)
-                        {
-                            Dynamic dyn;
-                            static_cast<void>(dyn.sized_from_device(s.shared, 1));
-                        },
-                        "sized_from_device: the buffer is Residency::Shared"},
-        StoppedSlotCall{"TheMemberBasedAtDeviceOnAnIndexPastTheSlot",
-                        [](const TestSupport::SlotBuffers& s)
-                        {
-                            Dynamic dyn;
-                            static_cast<void>(dyn.based_at_device(s.host, 4));
-                        },
-                        "based_at_device: index 4 is out of range"}),
-    [](const ::testing::TestParamInfo<StoppedSlotCall>& info) { return std::string(info.param.name); });
+    ::testing::Values(StoppedSlotCall{"BasedAtDeviceOnAPlannedBuffer",
+                                      [](const TestSupport::SlotBuffers& s)
+                                      {
+                                          static_cast<void>(based_at_device(s.planned));
+                                      },
+                                      "based_at_device: the buffer is Residency::Planned.*allocate "
+                                      "it with Residency::Device"},
+                      StoppedSlotCall{"BasedAtDeviceOnAnIndexPastTheSlot",
+                                      [](const TestSupport::SlotBuffers& s)
+                                      {
+                                          static_cast<void>(based_at_device(s.host, 7));
+                                      },
+                                      "based_at_device: index 7 is out of range"},
+                      StoppedSlotCall{"SizedFromDeviceOnAPlannedBuffer",
+                                      [](const TestSupport::SlotBuffers& s)
+                                      {
+                                          static_cast<void>(sized_from_device(s.planned));
+                                      },
+                                      "sized_from_device: the buffer is Residency::Planned"},
+                      StoppedSlotCall{"SizedFromDeviceOnAnIndexPastTheSlot",
+                                      [](const TestSupport::SlotBuffers& s)
+                                      {
+                                          static_cast<void>(sized_from_device(s.host, 5));
+                                      },
+                                      "sized_from_device: index 5 is out of range"},
+                      StoppedSlotCall{"TheMemberSizedFromDeviceOnAPlannedBuffer",
+                                      [](const TestSupport::SlotBuffers& s)
+                                      {
+                                          Dynamic dyn;
+                                          static_cast<void>(dyn.sized_from_device(s.planned));
+                                      },
+                                      "sized_from_device: the buffer is Residency::Planned"},
+                      StoppedSlotCall{"TheMemberBasedAtDeviceOnAnIndexPastTheSlot",
+                                      [](const TestSupport::SlotBuffers& s)
+                                      {
+                                          Dynamic dyn;
+                                          static_cast<void>(dyn.based_at_device(s.host, 4));
+                                      },
+                                      "based_at_device: index 4 is out of range"}),
+    [](const ::testing::TestParamInfo<StoppedSlotCall>& info)
+    {
+        return std::string(info.param.name);
+    });
 
 /** @brief Fixture of the device count tests, which run on a host runtime. */
 class Small_DeviceCount : public TestSupport::HostRuntimeTest

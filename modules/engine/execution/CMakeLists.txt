@@ -47,6 +47,7 @@ sushiruntime_add_module(
         runtime_transfer_cost.cpp
         runtime_transfer_paths.cpp
         wave_node_costs.cpp
+        window_words.cpp
     DEVICE_SOURCES
         idle_kernel.cpp
         probed_replay_costs.cpp

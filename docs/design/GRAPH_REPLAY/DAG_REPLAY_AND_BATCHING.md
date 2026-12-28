@@ -25,9 +25,9 @@ simulation graph of SushiEngine entered it:
   once its caller promises fixed work ([phase 23](README.md#what-a-recording-refuses)).
 - **Late-window refusal.** Every late-count `for_each` (every ECS chunk system and dynamic
   `CONTINUUM` tile or particle kernel) lowers through `sized_from_device(...)`, which sets
-  `bindings->device_count`. `ChainReplay` refuses every `LateWindow` with a device count or base
+  `bindings->device_count`. `ChainReplay` refused every `LateWindow` with a device count or base
   slot, although `late_window.hpp` launches those kernels at a fixed `capacity` and reads the slot on
-  the device. This refusal stands.
+  the device. Phase 10 records them, the slot read where the predecessor wrote it.
 - **Device-sized primitives and resolvers.** Late-count reductions, prefix scans, segmented
   reductions and counting sorts emit `SubmitForm::DeviceSized` plus a count-resolver node. Both were
   refused; both record now, the resolver as `Fixed` when no host provider feeds it.
@@ -56,13 +56,13 @@ CPU runs independent nodes across cores.
 
 ### 3. Host-USM replay words stall warps over PCIe and serialize multi-step runs
 
-Under phase 6, `ChainReplay` stores late-window control values in host-USM words
-(`LateBindings::replay_words`) and waits for the step before it whenever the recording reads host
-words. That causes two penalties:
+Under phase 6, `ChainReplay` stored late-window control values in host-USM words
+(`LateBindings::replay_words`) and waited for the step before it whenever the recording read host
+words. That caused two penalties, which phase 11 removes:
 
-1. Every work-item of every `LateWindow` kernel dereferences host-USM pointers across PCIe instead
+1. Every work-item of every `LateWindow` kernel dereferenced host-USM pointers across PCIe instead
    of reading device L2/VRAM.
-2. Multi-step `run(steps)` drains the entire GPU on the host between every step, eliminating
+2. Multi-step `run(steps)` drained the entire GPU on the host between every step, eliminating
    back-to-back device pipelining.
 
 ### 4. `RunBatch` bypasses Layer 1 and Layer 2
@@ -109,32 +109,32 @@ record time and belongs in Layer 2:
    parameter slab stays `StepBound`.
 2. **`DeviceSized` nodes (`emit_device_sized.hpp`).** Recorded: the recording holds the
    capacity-sized kernel that reads `*live_count` from device memory, as its Layer 1 launch does.
-3. **`LateWindow` nodes with `device_count` or `device_base` (`late_window.hpp`).** Lift the
-   refusal in `node_refusal()` (`chain_replay.cpp`). These nodes already launch at fixed `capacity`
-   and read their count and base slots inside the kernel.
+3. **`LateWindow` nodes with `device_count` or `device_base` (`late_window.hpp`).** Recorded: these
+   nodes launch at their capacity on every layer and read their count and base slots inside the
+   kernel. A node with a slot for one control and a host value for the other reads the slot and the
+   word (`Detail::LateWindow::live_range()`).
 4. **Refusal boundary stays narrow.** Only native host nodes, task bodies without phase 23's
    promise, host-swapped `State` rules, and untested backends remain refused from Layer 2.
 
-### Device-resident parameter slab for replay words (phase 11)
+### Device-resident words of a recording (phase 11)
 
-Replace scattered host-USM `replay_words` allocations with a single contiguous parameter slab per
-recorded plan:
+`WindowWords` (`modules/engine/execution/source/window_words.hpp`) keeps the words of one recording's
+late-bound nodes, three each, in one block of device memory:
 
-- **Layout:** At record time, `RecordedChain` assigns each `LateWindow` (and any host-provided
-  count slot) a 32-byte aligned offset inside one device-resident `USMKind::Device` buffer, backed
-  by a matching pinned host staging buffer (`USMKind::Host`) of the same size.
-- **Ring depth `D` (default 2 or step-windowed):** Allocate `D` contiguous slots in both the host
-  staging slab and the device parameter slab (`slot = step_index % D`).
-- **Coalesced upload node:** Add one `h.memcpy(device_slab + slot_off, host_slab + slot_off,
-  slab_bytes)` root node at the front of the `command_graph` (or submit one async `memcpy` before
-  `ext_oneapi_graph` when stepping across ring slots with an offset or graph-node parameter).
-  Every `LateWindow` kernel reads its enabled flag, count, and base from the device slab in VRAM/L2
-  rather than over PCIe.
-- **Eliminating the inter-step host stall:** For `run(steps)` where host-provided words are
-  constant across substeps or pre-populated per step into distinct ring slots, `ChainReplay` stops
-  calling `last_->wait_and_throw()` between steps. A host wait happens only when a caller's
-  `before_step` callback mutates the single active slot while `D == 1` or when all `D` slots are
-  in flight.
+- **One copy a step.** Before a replay the host gathers the enabled flag, count and base of every
+  window. When they differ from the values last copied, one `memcpy` goes to the same in-order queue
+  ahead of the replay; when they do not, nothing is submitted. A window that stays the same costs the
+  host a comparison and no transfer.
+- **A ring on the host side only.** The copy leaves from the next of 32 host blocks and the host waits
+  for a block's last copy before it writes the block again, so 32 copies may be in flight. The
+  device needs one block: the in-order queue runs each copy after the replay before it, which has
+  finished reading, and before the replay that needs the new values. A ring of device blocks would
+  have needed a recording for each slot, because a recorded kernel keeps the address it captured.
+- **Copy outside the graph.** A `memcpy` node at the front of the command graph would have read one
+  fixed host block and brought the wait back.
+- **Slots of predecessors.** A device slot may lie in device, shared or host memory. The node's
+  pointer table binds it on the consuming device like any operand, so the engine side of SushiEngine's
+  `require_host_count` is lifted; a planned buffer is refused, since it has no address.
 
 ### Direct replayable kernel contract for BLAS and consumer adapters (phase 12)
 
@@ -178,15 +178,16 @@ the highest layer all constituent plans support instead of hardcoding `Execution
 - **Explicit graph construction** stays inside `ChainReplay` (`modules/engine/execution`),
   behind the same `RecordedChain` abstraction; `ChainRun`, `CompiledGraph` callers, and the public
   `Graph` API do not change.
-- **Parameter slab management** belongs to `ChainReplay` and `LateBindings`; step providers keep
-  writing plain values without knowing whether the words land in host memory or a device slab.
+- **The words of a recording** belong to `WindowWords`, which each recording owns through its
+  `ReplayExecutable`; step providers keep writing plain values into `LateBindings` and know of no
+  words.
 - **`RunBatch` layer dispatch** reuses `ChainRun` and `ChainReplay` step submitters through one
   internal sequence interface rather than duplicating submission loops inside `step_run.cpp`.
 - **Cross-repo contract:** Phase 12 requires a matching update in `SushiBLAS`
   (`LAYERED_EXECUTION` phase 28: `GraphTaskSink::add_pair` / `TaskRecorder::record_pair`) so
   fixed-count `IndexOps::for_each` targets `Recorder`'s `SubmitForm::Fixed` command-group path
-  rather than `Recorder::task`. Phase 11 pairs with SushiEngine lifting `require_host_count` so
-  `Residency::Device` count buffers flow directly into device-resident parameter slabs.
+  rather than `Recorder::task`. Phase 11 pairs with SushiEngine lifting `require_host_count` so a
+  count buffer in `Residency::Device` sizes a window as it lies.
 
 ## Verification and measurement plan
 

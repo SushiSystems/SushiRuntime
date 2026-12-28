@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -65,7 +66,9 @@ namespace SushiRuntime
                  */
                 using StepHook = Delegate<void(),
                     sizeof(Dynamic) +
-                    sizeof(std::shared_ptr<LateControls>)>;
+                    sizeof(std::shared_ptr<LateControls>) +
+                    sizeof(std::size_t) +
+                    sizeof(std::uint32_t*)>;
 
                 /**
                  * @brief Returns the view a State owns and registers its resync on first use.
@@ -112,11 +115,15 @@ namespace SushiRuntime
 
                 /**
                  * @brief Wires a Dynamic's providers to a node's bindings through a per-step
-                 *        updater.
+                 *        updater, which also checks a window the host states whole.
+                 * @param capacity Elements the window must fit.
+                 * @param fault The node's registered fault record, which such a window that does
+                 *        not fit is written to.
                  * @see modules/surface/api/include/SushiRuntime/api/detail/README.md
                  */
                 SUSHIRUNTIME_API void register_binding_updater(
-                    std::shared_ptr<LateControls> lb, Dynamic dyn);
+                    std::shared_ptr<LateControls> lb, Dynamic dyn, std::size_t capacity,
+                    std::uint32_t* fault);
 
                 /**
                  * @brief Registers a fault record every finished step checks.

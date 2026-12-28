@@ -47,9 +47,10 @@ namespace SushiRuntime
                           K_LATE_WORD_COUNT == Internal::Graph::LateBindings::K_REPLAY_WORD_COUNT &&
                           K_LATE_WORD_BASE == Internal::Graph::LateBindings::K_REPLAY_WORD_BASE,
                       "The surface reads the words in the order the engine's replay writes them.");
-        static_assert(K_LATE_REST_OF_CAPACITY ==
-                          static_cast<std::uint64_t>(Internal::Graph::LateBindings::K_USE_BAKED),
-                      "The replay writes K_USE_BAKED as the count that takes the rest of the capacity.");
+        static_assert(
+            K_LATE_REST_OF_CAPACITY ==
+                static_cast<std::uint64_t>(Internal::Graph::LateBindings::K_USE_BAKED),
+            "A count of K_USE_BAKED takes the rest of the capacity, at a submit and in a replay.");
 
         LateWindow read_late_window(const LateControls* controls) noexcept
         {
@@ -57,8 +58,6 @@ namespace SushiRuntime
             LateWindow window;
             window.count = bindings.count.load(std::memory_order_relaxed);
             window.base = bindings.base.load(std::memory_order_relaxed);
-            window.rest_of_capacity =
-                (window.count == Internal::Graph::LateBindings::K_USE_BAKED);
             const std::uint32_t* count_words = bindings.device_count;
             const std::uint32_t* base_words = bindings.device_base;
             // The node's table holds the count slot's buffer, then the base slot's, bound on its device.

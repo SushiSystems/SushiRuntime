@@ -31,6 +31,8 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
+#include <limits>
 #include <memory>
 #include <type_traits>
 #include <utility>
@@ -75,16 +77,21 @@ namespace SushiRuntime
 
         /**
          * @brief Builds the controls of a late-bound node for @p dynamic and applies the first step's hooks.
+         * @param capacity Elements the window must fit.
+         * @param fault Record a window the host states whole that does not fit is written to, or
+         *        null.
          * @return Controls whose count and base are the values the providers of @p dynamic returned.
          */
-        inline std::shared_ptr<Detail::LateControls> bound_controls(Dynamic dynamic)
+        inline std::shared_ptr<Detail::LateControls> bound_controls(
+            Dynamic dynamic, std::size_t capacity = std::numeric_limits<std::size_t>::max(),
+            std::uint32_t* fault = nullptr)
         {
             std::vector<BufferRegion> reads;
             std::vector<LivenessObserver> lives;
             std::shared_ptr<Detail::LateControls> controls =
                 Detail::make_late_bindings(dynamic, reads, lives);
             Detail::StepMachinery machinery;
-            machinery.register_binding_updater(controls, std::move(dynamic));
+            machinery.register_binding_updater(controls, std::move(dynamic), capacity, fault);
             machinery.before_step();
             return controls;
         }

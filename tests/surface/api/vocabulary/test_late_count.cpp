@@ -364,7 +364,7 @@ class Medium_LateCountDeathTest : public TestSupport::RuntimeTest,
                                   public ::testing::WithParamInterface<StoppedCountCall>
 {
     protected:
-        /** @brief Allocates one buffer of each residency. */
+        /** @brief Allocates the buffers the calls name. */
         void SetUp() override { slots_.emplace(TestSupport::make_slot_buffers(runtime())); }
 
         /** @brief Drops the buffers. */
@@ -378,7 +378,10 @@ class Medium_LateCountDeathTest : public TestSupport::RuntimeTest,
         std::optional<TestSupport::SlotBuffers> slots_;
 };
 
-/** @brief Tests that a LateCount built over a slot the host cannot read, or past it, stops the process. */
+/**
+ * @brief Tests that a LateCount built over a slot no kernel can read, or past it, stops the
+ *        process.
+ */
 TEST_P(Medium_LateCountDeathTest, ASlotThatCannotBeReadStopsTheCallThatNamesIt)
 {
     EXPECT_DEATH(GetParam().call(slots()), GetParam().pattern);
@@ -387,19 +390,23 @@ TEST_P(Medium_LateCountDeathTest, ASlotThatCannotBeReadStopsTheCallThatNamesIt)
 INSTANTIATE_TEST_SUITE_P(
     Calls, Medium_LateCountDeathTest,
     ::testing::Values(
-        StoppedCountCall{"FromDeviceOnADeviceBuffer",
-                         [](const TestSupport::SlotBuffers& s) { static_cast<void>(LateCount::from_device(8, s.device)); },
-                         "allocate it with Residency::Host"},
-        StoppedCountCall{"FromDeviceOnASharedBuffer",
-                         [](const TestSupport::SlotBuffers& s) { static_cast<void>(LateCount::from_device(8, s.shared)); },
-                         "allocate it with Residency::Host"},
-        StoppedCountCall{"FromDeviceOnAnIndexPastTheSlot",
+        StoppedCountCall{"FromDeviceOnAPlannedBuffer",
                          [](const TestSupport::SlotBuffers& s)
                          {
-                             static_cast<void>(LateCount::from_device(64, s.host, s.host.size()));
+                             static_cast<void>(LateCount::from_device(8, s.planned));
                          },
-                         "LateCount::from_device: index 4 is out of range for a buffer of 4 elements"}),
-    [](const ::testing::TestParamInfo<StoppedCountCall>& info) { return std::string(info.param.name); });
+                         "LateCount::from_device: the buffer is Residency::Planned"},
+        StoppedCountCall{
+            "FromDeviceOnAnIndexPastTheSlot",
+            [](const TestSupport::SlotBuffers& s)
+            {
+                static_cast<void>(LateCount::from_device(64, s.host, s.host.size()));
+            },
+            "LateCount::from_device: index 4 is out of range for a buffer of 4 elements"}),
+    [](const ::testing::TestParamInfo<StoppedCountCall>& info)
+    {
+        return std::string(info.param.name);
+    });
 
 /** @brief Fixture of the from_device factory test, which allocates its slot on a host runtime. */
 class Small_LateCountFromDevice : public TestSupport::HostRuntimeTest

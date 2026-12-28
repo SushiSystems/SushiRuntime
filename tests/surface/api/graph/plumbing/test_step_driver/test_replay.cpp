@@ -51,6 +51,7 @@
 #include <SushiRuntime/api/runtime/runtime_config.hpp>
 #include <SushiRuntime/api/vocabulary/dependencies.hpp>
 #include <SushiRuntime/api/vocabulary/dynamic.hpp>
+#include <SushiRuntime/core/error.hpp>
 #include <SushiRuntime/execution/chain_replay.hpp>
 #include <SushiRuntime/machine/replay_lanes.hpp>
 #include <SushiRuntime/report/replay_statistics.hpp>
@@ -74,6 +75,9 @@ namespace ReplayTests
         constexpr std::size_t K_MAX_BASE = 7;
         constexpr std::size_t K_STEPS = 24;
         constexpr std::size_t K_RUNS = 3;
+
+        /** @brief Counts more steps than a recording keeps copies of its windows in flight. */
+        constexpr std::size_t K_LONG_RUN = 100;
 
         /** @brief Counts the nodes one launch of the default runtime records at most. */
         const std::size_t K_LAUNCH_NODES = RuntimeConfig{}.replay_launch_nodes;
@@ -613,6 +617,58 @@ namespace ReplayTests
             EXPECT_EQ(chained.run(K_STEPS), ExecutionLayer::Chain);
             expect_same_bytes(chained.image(), replayed.image(), run);
         }
+    }
+
+    /**
+     * @brief Tests that a replay whose window changes at every step of a long run leaves layer 1's
+     *        bytes.
+     */
+    TEST_F(Medium_Replay, ALongReplayOfChangingWindowsLeavesTheBytesOfTheChain)
+    {
+        GraphWorkload replayed(runtime(), true);
+        GraphWorkload chained(runtime(), false);
+
+        EXPECT_EQ(replayed.run(K_LONG_RUN), replay_layer(runtime()));
+        EXPECT_EQ(chained.run(K_LONG_RUN), ExecutionLayer::Chain);
+
+        expect_same_bytes(chained.image(), replayed.image(), 0);
+    }
+
+    /**
+     * @brief Tests that a replay whose window does not fit its capacity fails the run as an invalid
+     *        graph.
+     */
+    TEST_F(Medium_Replay, AReplayedWindowPastItsCapacityIsAnInvalidGraph)
+    {
+        Buffer<Word> out = seeded(runtime());
+        Word* o = out.data();
+        auto g = runtime().graph();
+        g.add_dynamic(sized([] { return K_N + 1; }), K_N, Reads{}, Writes(out),
+                      [o](std::size_t i) { o[i] = 0u; });
+        g.allow_replay(true);
+
+        const auto report = g.run(2);
+
+        ASSERT_FALSE(report.has_value());
+        EXPECT_EQ(report.error().code, ErrorCode::InvalidGraph);
+    }
+
+    /** @brief Tests that a graph replays its next run after one whose window did not fit. */
+    TEST_F(Medium_Replay, AGraphReplaysOnceItsWindowFitsAgain)
+    {
+        Buffer<Word> out = seeded(runtime());
+        Word* o = out.data();
+        std::size_t count = K_N + 1;
+        auto g = runtime().graph();
+        g.add_dynamic(sized([&count] { return count; }), K_N, Reads{}, Writes(out),
+                      [o](std::size_t i) { o[i] = 0u; });
+        g.allow_replay(true);
+        ASSERT_FALSE(g.run(2).has_value());
+
+        count = K_N;
+
+        EXPECT_EQ(g.run(2).value().layer, replay_layer(runtime()));
+        EXPECT_EQ(words_of(out), std::vector<Word>(K_N, 0u));
     }
 
     /** @brief Tests that a graph that never called allow_replay() runs on the chain. */

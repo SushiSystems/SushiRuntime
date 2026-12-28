@@ -23,7 +23,7 @@
 
 /**
  * @file replay_executable.cpp
- * @brief Implements ReplayExecutable and WordsLoan, the finalized side of a recording.
+ * @brief Implements ReplayExecutable, the finalized side of a recording.
  * @author Mustafa Garip
  * @see modules/engine/execution/source/chain_replay.md
  */
@@ -32,68 +32,26 @@
 
 #if SR_HAS_SYCL_GRAPH
 
-#include <atomic>
-#include <cstddef>
-#include <cstdint>
-#include <limits>
-#include <memory>
-#include <new>
 #include <vector>
 
 #include <sycl/sycl.hpp>
 
 #include <SushiRuntime/profile/profile.hpp>
-#include <SushiRuntime/task/late_bindings.hpp>
-#include <SushiRuntime/task/node.hpp>
-#include <SushiRuntime/task/submit_form.hpp>
 
 namespace SushiRuntime
 {
     namespace Internal::Execution
     {
-        namespace
+        ReplayExecutable::ReplayExecutable(const sycl::queue& queue,
+                                           const std::vector<Internal::Graph::Node*>& order)
+            : words_(queue, order)
         {
-            using Internal::Graph::LateBindings;
-            using Internal::Graph::Node;
-            using Internal::Graph::SubmitForm;
 
-            /** @brief Marks a position whose node reads no host words. */
-            constexpr std::uint32_t K_NO_WINDOW = std::numeric_limits<std::uint32_t>::max();
-        } // namespace
-
-        ReplayExecutable::ReplayExecutable(const sycl::queue& queue, const std::vector<Node*>& order)
-            : context_(queue.get_context()), window_of_(order.size(), K_NO_WINDOW)
-        {
-            rebind(order);
-            if (windows_.empty())
-                return;
-            words_ = sycl::malloc_host<std::uint64_t>(windows_.size() * LateBindings::K_REPLAY_WORDS, context_);
-            if (words_ == nullptr)
-                throw std::bad_alloc();
         }
 
-        ReplayExecutable::~ReplayExecutable()
+        void ReplayExecutable::rebind(const std::vector<Internal::Graph::Node*>& order)
         {
-            if (words_ != nullptr)
-                sycl::free(words_, context_);
-        }
-
-        std::uint64_t* ReplayExecutable::words_for(std::size_t position) const noexcept
-        {
-            const std::uint32_t window = window_of_[position];
-            return window == K_NO_WINDOW ? nullptr : words_ + std::size_t{window} * LateBindings::K_REPLAY_WORDS;
-        }
-
-        void ReplayExecutable::rebind(const std::vector<Node*>& order)
-        {
-            windows_.clear();
-            for (std::size_t position = 0; position < order.size(); ++position)
-            {
-                if (order[position]->submit_form != SubmitForm::LateWindow)
-                    continue;
-                window_of_[position] = static_cast<std::uint32_t>(windows_.size());
-                windows_.push_back(order[position]->bindings_);
-            }
+            words_.rebind(order);
         }
 
         void ReplayExecutable::finalize(const ModifiableGraph& graph, bool updatable, Profile::Collector& collector)
@@ -113,44 +71,8 @@ namespace SushiRuntime
 
         void ReplayExecutable::submit(sycl::queue& queue)
         {
-            if (windows_.empty())
-            {
-                GraphExtension::execute_graph(queue, *executable_);
-                return;
-            }
-
-            // The words of the replay in flight are read on the device; they change only after it.
-            if (in_flight_)
-                in_flight_->wait_and_throw();
-            write_words();
-            in_flight_ = queue.ext_oneapi_graph(*executable_);
-        }
-
-        void ReplayExecutable::write_words() noexcept
-        {
-            for (std::size_t window = 0; window < windows_.size(); ++window)
-            {
-                const LateBindings& bindings = *windows_[window];
-                std::uint64_t* words = words_ + window * LateBindings::K_REPLAY_WORDS;
-                words[LateBindings::K_REPLAY_WORD_ENABLED] = bindings.enabled.load(std::memory_order_relaxed) ? 1u : 0u;
-                words[LateBindings::K_REPLAY_WORD_COUNT] =
-                    static_cast<std::uint64_t>(bindings.count.load(std::memory_order_relaxed));
-                words[LateBindings::K_REPLAY_WORD_BASE] =
-                    static_cast<std::uint64_t>(bindings.base.load(std::memory_order_relaxed));
-            }
-        }
-
-        WordsLoan::WordsLoan(Node& node, std::uint64_t* words) noexcept
-            : bindings_(words != nullptr ? node.bindings_.get() : nullptr)
-        {
-            if (bindings_ != nullptr)
-                bindings_->replay_words = words;
-        }
-
-        WordsLoan::~WordsLoan()
-        {
-            if (bindings_ != nullptr)
-                bindings_->replay_words = nullptr;
+            words_.upload(queue);
+            GraphExtension::execute_graph(queue, *executable_);
         }
 
     } // namespace Execution

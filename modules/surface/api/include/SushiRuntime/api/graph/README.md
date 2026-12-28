@@ -246,8 +246,8 @@ asks them before it changes anything, so a refused State rule registers no advan
 A refusal is for what the caller cannot know when it writes the call: the size a handle has at
 run time, how many parameters a domain library passes on. A rule the caller broke stops the
 process instead, as it does in Runtime::buffer(): a placement on a device index the runtime does
-not drive stops in placed_device() through `Detail::require_device()`, and a device slot that
-is not host USM of this runtime stops in require_device_slots().
+not drive stops in placed_device() through `Detail::require_device()`, and a device slot of a
+buffer this runtime does not hold stops in require_device_slots().
 
 A placement named by `On(scope)` is the one case of a placement that refuses. The recorder
 resolves the scope in placed_device(), at the moment the verb is recorded and against the rules in
@@ -366,8 +366,8 @@ device count is read inside the kernel, and its slot is added to the node's read
 runs after the producer of the count. `fill` writes the values where the later nodes of the rule
 read them, usually words from scratch() that a DeviceSized launch names.
 
-A count is checked twice. resolve() rejects a device slot outside Residency::Host and a capacity
-too wide for a uint32 word before it records anything. At run, a host count above its capacity
+A count is checked twice. resolve() rejects a device slot of a buffer this runtime does not hold and
+a capacity too wide for a uint32 word before it records anything. At run, a host count above its capacity
 is written to the resolver's fault record at submission and the fill does not run, and a device
 count above its capacity is replaced by zero and written to the same record; the step driver
 reads that record when the step ends and returns `InvalidGraph` from the run.
@@ -601,8 +601,8 @@ names `ExecutionLayer::Replay` and `RunReport::replay` the recording's layout. A
 `before_each_step()` hook and no `add_dynamic()` window launches several steps at once when they fit
 in `RuntimeConfig::replay_launch_nodes` nodes, 16 by default; a `cancel()` lets such a launch finish.
 
-A timed run, a runtime built with `RuntimeConfig::force_chain`, and a plan holding a State rule, a
-window a kernel sizes or a task body without both promises run on the chain instead. A recording that
+A timed run, a runtime built with `RuntimeConfig::force_chain`, and a plan holding a State rule or
+a task body without both promises run on the chain instead. A recording that
 throws keeps the plan there until it is compiled or composed again, with one log record, and so do
 four recordings in a row that cost more than they saved (`docs/design/GRAPH_REPLAY/README.md`).
 

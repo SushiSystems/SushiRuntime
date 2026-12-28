@@ -132,7 +132,7 @@ namespace SushiRuntime
                 bool updatable_;                  /**< Whether the graph was finalized updatable. */
                 Profile::Collector& collector_;   /**< Records the zones of recording and refresh. */
                 RecordedCaptures captures_;       /**< What each node dispatched when last recorded. */
-                ReplayExecutable executable_;     /**< The finalized graph and its host words. */
+                ReplayExecutable executable_;     /**< The finalized graph and its words. */
         };
 
     } // namespace Execution

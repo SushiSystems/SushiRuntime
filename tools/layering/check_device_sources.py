@@ -47,7 +47,8 @@ K_KERNEL_RECORD = re.compile(
     + r"|\.\s*add" + K_TEMPLATE_ARGUMENTS + r"(?!\s*(?:\[|std::move\())"
     + r"|\b(?:launch_node|range_node|device_sized_node|dynamic_node|captured_node|untracked_launch_node"
     r"|untracked_range_node|state_launch_node|dynamic_state_node|coupled_launch_node"
-    r"|late_count_resolver_node|submit_launch|submit_late_window|submit_live_range)" + K_TEMPLATE_ARGUMENTS
+    r"|late_count_resolver_node|submit_launch|submit_at_capacity|submit_late_window|submit_live_range)"
+    + K_TEMPLATE_ARGUMENTS
 )
 # A batch adds whole graphs to a run, so the add of its chain instantiates nothing.
 K_BATCH_CHAIN = re.compile(r"\bRunBatch\s*\(\s*\)[^;]*")

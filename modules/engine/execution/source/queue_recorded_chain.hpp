@@ -99,7 +99,7 @@ namespace SushiRuntime
                 sycl::queue recording_;
                 std::size_t copies_;          /**< Steps the graph holds. */
                 RecordedCaptures captures_;   /**< What each node dispatched when recorded. */
-                ReplayExecutable executable_; /**< The finalized graph and its host words. */
+                ReplayExecutable executable_; /**< The finalized graph and its words. */
         };
 
     } // namespace Execution

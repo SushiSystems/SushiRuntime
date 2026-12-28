@@ -50,6 +50,7 @@ sushiruntime_add_module_tests(
         detail/test_late_window.cpp
         detail/test_local_rule_device.cpp
         detail/test_node_stamp.cpp
+        detail/test_step_machinery.cpp
         detail/test_step_run.cpp
         graph/plumbing/test_builder_surface.cpp
         graph/plumbing/test_plan_cache/test_plan_cache.cpp

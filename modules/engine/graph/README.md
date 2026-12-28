@@ -35,8 +35,8 @@ no host read happens between nodes (docs/design/GRAPH_REPLAY/README.md §D). It 
 node, and the atomic `count` is used then.
 
 device_count is written once when the task is recorded, before any run, and only read afterwards, so
-unlike `enabled` and `count` it needs no atomicity. The allocation must be Residency::Host (pinned
-host USM); the API that sets it rejects a device-resident buffer at the call site.
+unlike `enabled` and `count` it needs no atomicity. It may lie in host, shared or device USM; the API
+that sets it rejects a planned buffer, which has no address, at the call site.
 
 ### base
 
@@ -50,7 +50,7 @@ iterates from the start.
 
 device_base is the device-sourced counterpart of base and the companion of device_count: a pass that
 computes both a colour's offset and its length on the device should be able to hand over both the
-same way. The kernel reads it as it reads device_count, under the same host-USM requirement. It is
+same way. The kernel reads it as it reads device_count, from any memory device_count may lie in. It is
 null on every ordinary node, and the atomic `base` is used then.
 
 ## node.hpp

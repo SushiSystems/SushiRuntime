@@ -138,10 +138,9 @@ device layers, or on the calling thread when its graph's run placement policy se
   per device, with no worker hand-off and no polling. `run(steps)` submits every step and waits
   once; `run_for()` and `run_until()` wait after each step.
 - **The replay.** A chained plan whose graph opts in with `allow_replay(true)` is recorded once as
-  a SYCL command graph and replayed with one submission per step. A timed run, a task body that
-  does not promise to submit the same work at every run, a window whose count or base a kernel
-  writes, or a failed recording keeps the plan on the chain. `RunReport::replay` describes the
-  recording.
+  a SYCL command graph and replayed with one submission per step. A timed run, a State rule, a task
+  body that does not promise to submit the same work at every run, or a failed recording keeps the
+  plan on the chain. `RunReport::replay` describes the recording.
 - **The host.** A graph given a `RunPlacementPolicy` with `set_run_placement_policy()` asks it once
   per blocking run. An answer of `RunPlacement::Host` runs every step on the calling thread
   through each node's host form, and the report names `ExecutionLayer::Host`; a plan with a node
@@ -184,8 +183,8 @@ has the rule for a failed run of several steps.
 
 A node recorded with `add_dynamic` carries controls the runtime refreshes before each step: how
 many elements it covers, where it starts and whether it runs. A count or a start can also come
-from a `Residency::Host` slot that a kernel of the same step wrote; the consuming kernel reads
-it on the device, and the host does not read it mid-step.
+from a slot of a buffer that a kernel of the same step wrote, in device, shared or host memory; the
+consuming kernel reads it on the device, and the host does not read it mid-step.
 [The vocabulary README](../../modules/surface/api/include/SushiRuntime/api/vocabulary/README.md)
 has the rules.
 
@@ -208,7 +207,7 @@ records each instance, its device and its kind. A node runs on the queue of the 
 | --- | --- | --- |
 | `Residency::Shared` (default) | Shared USM | Direct, while no run writes it |
 | `Residency::Device` | Device USM | Through `read_range()` and `write_range()` |
-| `Residency::Host` | Pinned host USM in the device's context | Direct, also while kernels run; the residency a device-written count or start requires |
+| `Residency::Host` | Pinned host USM in the device's context | Direct, also while kernels run |
 | `Residency::Planned` | Placed by the runtime; no address | Only through `read_range()` and `write_range()` |
 
 A value the host reads while a graph runs lives in `Residency::Host`. A buffer of any other residency that a run

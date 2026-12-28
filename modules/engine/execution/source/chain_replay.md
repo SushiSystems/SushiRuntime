@@ -1,6 +1,6 @@
 # chain_replay
 
-**Describes:** `modules/engine/execution/include/SushiRuntime/execution/chain_replay.hpp`, `modules/engine/execution/source/chain_replay.cpp`, `modules/engine/execution/include/SushiRuntime/execution/launch_budget.hpp`, `modules/engine/execution/source/launch_budget.cpp`, `modules/engine/execution/source/explicit_recorded_graph.cpp`, `modules/engine/execution/source/queue_recorded_chain.cpp`, `modules/engine/execution/source/node_recording.cpp`, `modules/engine/execution/source/recording_scope.cpp`, `modules/engine/execution/source/idle_kernel.cpp`, `modules/engine/execution/source/replay_executable.cpp`, `modules/engine/execution/source/recorded_captures.cpp`
+**Describes:** `modules/engine/execution/include/SushiRuntime/execution/chain_replay.hpp`, `modules/engine/execution/source/chain_replay.cpp`, `modules/engine/execution/include/SushiRuntime/execution/launch_budget.hpp`, `modules/engine/execution/source/launch_budget.cpp`, `modules/engine/execution/source/explicit_recorded_graph.cpp`, `modules/engine/execution/source/queue_recorded_chain.cpp`, `modules/engine/execution/source/node_recording.cpp`, `modules/engine/execution/source/recording_scope.cpp`, `modules/engine/execution/source/idle_kernel.cpp`, `modules/engine/execution/source/replay_executable.cpp`, `modules/engine/execution/source/window_words.cpp`, `modules/engine/execution/source/recorded_captures.cpp`
 
 Layer 2 of [the GRAPH_REPLAY topic](../../../../docs/design/GRAPH_REPLAY/README.md): a chained plan
 recorded once into a command graph and replayed once per step, or several steps per launch. The
@@ -24,11 +24,13 @@ and `RunReport::replay` carries it. Like ChainRun it returns `Result<void>` thro
 reached, and marks itself on the engine with a `ChainedRunMark`. The zones are `chain.replay` and
 `chain.wait`.
 
-`ReplayExecutable` decides how a recording is submitted. One without a late-bound window submits
-through `execute_graph()` of `sycl_ext_oneapi_enqueue_functions`, which asks the queue for no event,
-so steps go back to back. One with such a window keeps the event of its last replay from
-`queue::ext_oneapi_graph` and waits on it before it writes the words again, because the device reads
-them while the replay executes.
+`ReplayExecutable` submits a recording through `execute_graph()` of
+`sycl_ext_oneapi_enqueue_functions`, which asks the queue for no event, so steps go back to back. Its
+`WindowWords` go first: the enabled flag, count and base of each late-bound node, in one block of
+device memory the recorded kernels read. `upload()` gathers the values the step's hooks left, returns
+when they are the ones last copied, and else submits one copy to the same in-order queue, so the
+replays before it still read the old values. The copy leaves from the next of `K_BLOCKS` host blocks;
+the host waits only for the copy that last left that block, a whole ring of uploads behind.
 
 ## prepare_replay and replay_refusal
 
@@ -38,8 +40,7 @@ any other is checked and recorded. `replay_refusal()` walks the chain's order an
 
 - a task body whose recorder did not promise both `NodeOptions::submits_fixed_work` and
   `NodeOptions::orders_after_dependencies`;
-- a node whose `SubmitForm` is `StepBound`;
-- a `LateWindow` with a device count or base slot.
+- a node whose `SubmitForm` is `StepBound`.
 
 `replays_on()` admits a device of the CUDA or OpenCL backend, or of the CPU backend SushiSYCL runs
 itself, whose driver records graphs. `records_graphs()` answers that second part: the device reports
@@ -71,8 +72,8 @@ Under `ReplayLanes::Costed` a plan wider than one node may be recorded once for 
 and raced as `RacedSteps`; the first candidate is recorded here, the others at their first turn. The
 `chain.lanes` zone covers the planning, `chain.record` the adding and `chain.finalize` the finalize.
 A `LateWindow` node is recorded while its `LateBindings::replay_words` points at its three words in
-one host-USM block, and the pointer is cleared after it, so layer 1 never lowers the node to the
-recorded form.
+the recording's block of device memory, and the pointer is cleared after it, so layer 1 never lowers
+the node to the recorded form.
 
 When the device refuses the explicit recording with a `sycl::exception`, the refusal is logged at
 `WARN` and `QueueRecordedChain` records the plan through a private in-order queue, every node
@@ -87,7 +88,7 @@ the zone `chain.prepare_launch`, as `prepare_replay()` records one under `chain.
 explicit recording the roots of a copy depend on the sinks of the copy before it, one edge for each
 pair. `launch_steps()`, in `launch_budget.cpp`, divides the node budget
 `RuntimeSettings::replay_launch_nodes`, 16 by default, by the node count and gives 1 when that is
-under two or a node is a `LateWindow`, whose copies would share one set of host words. The budget
+under two or a node is a `LateWindow`, whose copies would share one set of words. The budget
 keeps the edges between copies few: two copies of a plan of eight loose nodes have 64. A recording
 that throws is logged once at `WARN` and calls `ReplayRecordings::refuse_launch()`, and the plan's
 runs replay one step per launch (`docs/design/GRAPH_REPLAY/REPLAY_COST_MODEL.md`, phase 18). The

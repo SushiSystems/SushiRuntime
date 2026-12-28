@@ -132,11 +132,9 @@ the target below needs one. Item 1 stays built.
 The target was a replayed one-node step within 0.5 us of `L`. Three costs sat on the path:
 
 1. `RecordedSteps::submit` submits without an event, through the toolchain's
-   `sycl::ext::oneapi::experimental::execute_graph(queue, graph)`, unless a window reads host words.
-   Then it keeps the event and waits on it before it writes the next step's words. Built. The
-   one-node replayed step took 5.57 us before and 5.10 us after, medians of five runs whose ranges
-   overlap, so no gain is claimed. It stays because the recording now owns the wait its windows
-   need, and `RecordedSteps` has one method in place of two.
+   `sycl::ext::oneapi::experimental::execute_graph(queue, graph)`. Built. The one-node replayed step
+   took 5.57 us before and 5.10 us after, medians of five runs whose ranges overlap, so no gain is
+   claimed. It stays because `RecordedSteps` has one method in place of two.
 2. Withdrawn. `run_in_order` stores every node's in-degree each step (`compiled_graph.cpp:125-134`),
    which `ChainRun` and `ChainReplay` never read. Skipping it on those layers moved no row: a
    one-node chained step took 5.89 us with the stores and 6.22 us without, inside the spread of
@@ -238,7 +236,7 @@ A run takes the unrolled recording only when all of these hold:
 - the step count is fixed when the run starts (`StepSync::AtEnd`, as in `run(steps)`), and not in
   `run_for` or a predicate;
 - the graph has no hooks, which already make every step wait, and no late-bound window, whose
-  copies would read one set of host words;
+  copies would read one set of words;
 - the run is untimed, as every replay is;
 - the run has at least k steps, so a plan whose runs are shorter never records the launch.
 

@@ -52,9 +52,9 @@ HandleAccess is the one place the graph layer reads a data handle's tracking sta
 key of a Buffer, the read and write keys of a State, the liveness observer of either, the view a
 State shares with its graphs, and the swap that makes a State's written field current. Buffer and
 State name it a friend, so none of these has to be a public member, and a change to how a handle
-keeps its key or its token is made in this
-header and in the handle, with no recording code to follow. Its member templates are defined against
-forward declarations of Buffer and State, so the handles' own headers include it.
+keeps its key or its token is made in this header and in the handle, with no recording code to
+follow. Its member templates are defined against forward declarations of Buffer and State, so the
+handles' own headers include it.
 
 view() returns the StateView a State owns (api/data/README.md), and a new empty view for a State
 that owns no memory, so a caller never holds a null pointer. advance(State&) swaps the two fields
@@ -77,9 +77,9 @@ fill_run_report() maps scheduler counters and device placement onto the public R
 The report holds the outcome, the task count, the NUMA and the distributed counts; no timing, which
 reaches an observer through the `RunObservation`, and the profiler through zones, values and counters.
 `before` and `after` are the scheduler execution metrics snapshotted before the run started and
-after it completed; `funnelled` is true when `tasks_funnelled` moved between them. It writes into a caller-owned report so a steady-state tick can hand back the
-same object every run: `report` is reset first, which keeps the vector storage the previous run
-allocated.
+after it completed; `funnelled` is true when `tasks_funnelled` moved between them. It writes into a
+caller-owned report so a steady-state tick can hand back the same object every run: `report` is reset
+first, which keeps the vector storage the previous run allocated.
 
 ### Device class attribution
 
@@ -89,10 +89,9 @@ queue. It does not attribute tasks per device.
 It asks the runtime's own inventory for the device class, not SYCL. fill_run_report() runs on every
 tick, including the steady-state loop that run(RunReport&) promises will not allocate, and asking
 SYCL could not keep that promise portably: queue::get_device() returns a device by value, and the
-cost of that construction belongs to the SYCL runtime. On oneAPI's libsycl (the Linux CI toolchain)
-it allocated once per call, which is why the steady-state test measured 65 allocations over 64 ticks
-there and 0 on Windows, where the intel/llvm nightly does not allocate. The device class of a queue
-is fixed for the life of the context, so the inventory's answer is the one SYCL would give.
+cost of that construction belongs to the SYCL runtime; oneAPI's libsycl allocates once per call. The
+device class of a queue is fixed for the life of the context, so the inventory's answer is the one
+SYCL would give.
 
 ## step_machinery.hpp
 
@@ -113,8 +112,9 @@ region's hooks into one before a run.
 
 A StepHook is a per-step hook stored without heap allocation. Its capacity is derived from the
 largest hook and not written as a literal: a binding updater captures a whole Dynamic (one provider
-slot per late-bound control) plus a LateBindings shared pointer, so adding a control widens the
-capacity automatically instead of tripping Delegate's static_assert in every translation unit.
+slot per late-bound control), a LateBindings shared pointer, the node's capacity and the address of
+its fault record, so adding a control widens the capacity automatically instead of tripping
+Delegate's static_assert in every translation unit.
 
 ### view_for
 
@@ -143,6 +143,11 @@ defaults (always enabled, full range) already hold, so an unused tag costs nothi
 in `source/step_machinery.cpp`, because the block is the engine's `LateBindings` and the header
 holds it as a `LateControls`. The updater keeps the engine's pointer, converted once when it is
 registered.
+
+The updater then checks the window the providers left. One the host states whole, of a node the step
+runs, that does not fit the node's capacity is written to the node's fault record there, on the host
+and before the step, so the scheduler, the chain and a replay report the same fault. A window with a
+device slot is known only to the node's kernel, which checks it.
 
 ### reset_updaters
 
@@ -267,11 +272,10 @@ record.
 submit_launch() is the one parallel_for of each launch. Every emitter that runs a kernel over a
 launch calls it with the values the kernel receives after its index: none for a plain kernel, the
 capture pointers, or the State fields. A launch is therefore written once, and add_rule(NdRange,
-state, kernel) or add(count, In(a), kernel) exist because the emitters are generic over it and for no
-other reason. The Extent form adds the origin to each id. The NdRange form adds it only for a
-kernel that takes the id as a second parameter.
-The addition is shifted_id(), a function of plain ids that a small test calls without a device; no
-NdRange runs on the host.
+state, kernel) or add(count, In(a), kernel) exist because the emitters are generic over it. The
+Extent form adds the origin to each id. The NdRange form adds it only for a kernel that takes the id
+as a second parameter. The addition is shifted_id(), a function of plain ids that a small test calls
+without a device; no NdRange runs on the host.
 
 ### run_launch_on_host and host_form_of
 
@@ -558,18 +562,19 @@ one, so the directory's coherence history is retired every `K_STEPS_PER_HORIZON`
 called after every step has ended, when no plan is being made, and both step drivers, of `Graph` and
 of `DynamicGraph`, end in them.
 
-## host_slot_check.hpp
+## device_slot_check.hpp
 
 A private header of `source/`.
 
-### host_slot_refusal
+### device_slot_refusal
 
-The check asks the residency directory about the handle of the slot's buffer, which every
-`DeviceSlot` carries, so a slot at an element's offset is answered the same as one at the start of
-the buffer and no address is searched. The kind comes from `Detail::usm_kind_of()` on the handle. A
-slot with no address passes. A slot outside host USM, or one whose handle this runtime does not
-hold live, is a rule the caller broke: the factories of
-`vocabulary/dynamic.hpp` stop on a buffer of another residency, and
+A slot may lie in host, shared or device USM: the kernel that consumes it reads it on its own device,
+at the address the node's pointer table binds there. The check asks the residency directory about the
+handle of the slot's buffer, which every `DeviceSlot` carries, so a slot at an element's offset is
+answered the same as one at the start of the buffer and no address is searched. The kind comes from
+`Detail::usm_kind_of()` on the handle. A slot with no address passes. A slot that is no USM, or one
+whose handle this runtime does not hold live, is a rule the caller broke: the factories of
+`vocabulary/dynamic.hpp` stop on a planned buffer, which has no address, and
 Recorder::require_device_slots() stops on a slot of another runtime, for the count slot and then
 for the base slot of a Dynamic.
 
@@ -629,10 +634,11 @@ the rule stamp of a node call them, so a test passes a `NodeFacts` and a rule se
 
 A fault record is four words: the kind, the base, the count and the capacity. A node writes its
 own record when the data of a step does not fit what the node was planned for, and nothing is
-thrown at that point: the writer is a kernel on the device, or the host code that dispatches the
-node on a worker thread. Once the step has finished, StepMachinery::take_fault() reads the records
-through take_device_fault(), which clears the record and returns an `InvalidGraph` error, and the
-step driver returns that error from the run. The States do not advance for a step that faulted.
+thrown at that point: the writer is a kernel on the device, or host code, which is the step's binding
+updater for a window the host states and the resolver's submission for a host count. Once the step
+has finished, StepMachinery::take_fault() reads the records through take_device_fault(), which clears
+the record and returns an `InvalidGraph` error, and the step driver returns that error from the run.
+The States do not advance for a step that faulted.
 
 Every late-bound node and every resolver has a record. One a kernel writes is host USM on the
 slot's device; one only host code writes is host memory the recorder owns.
@@ -671,45 +677,43 @@ private to `source/`, and a shared pointer keeps its control block. `Detail::Con
 
 The per-step controls of a late-bound node are the engine's `LateBindings`. The header templates
 that submit such a node hold them as a `LateControls` pointer and never read through it:
-read_late_window() reads the controls once per submit and returns a LateWindow, the host count
-and base and the address of each device slot. That is one call into the library per late-bound
-node and step, and nothing per element.
+read_late_window() reads the controls once per submit and returns a LateWindow. That is one call
+into the library per late-bound node and step, and nothing per element.
 
-submit_late_window() submits the node from that window. A node with no device slot keeps its
-host-resolved range. One with a slot runs at its capacity, and each work-item past the live
-count returns (docs/design/GRAPH_REPLAY/README.md §D). While a recording submits the node, the
-window carries `words`, and submit_recorded_window() launches at capacity: each work-item reads the
-enabled flag, the count and the base from the words the replay writes before each step, returns when
-the node is disabled or past the count, and records the window fault layer 1 records on the host.
+A LateWindow holds the three places a control can come from, and the first one present decides: the
+device slot a predecessor writes, the words of a recording, the value the host held at the submit.
+LateWindow::live_range() applies that order on the host and in a kernel alike, so every layer
+resolves a window in one function.
+
+submit_late_window() submits the node from that window. A window the host states launches over its
+live range, or as an empty kernel when it does not fit. A window with a device slot, and any window a
+recording submits, goes through submit_at_capacity(): the node launches at its capacity, and each
+work-item resolves the window on the device and returns when the node is disabled or the item is past
+the live count (docs/design/GRAPH_REPLAY/README.md, "Late-bound values under replay"). The kernel
+records the fault of a window with a device slot only: the record of any other node is plain host
+memory, which a device cannot write.
 
 ### LiveRange
 
 A LiveRange is the half-open element window a late-bound node iterates this step: where it starts
-and how many elements it covers. The two are resolved and validated together, because only their
+and how many elements it covers. fits_capacity() tests the two together, because only their
 combination says whether the node stays inside the buffers it was compiled for.
-resolve_live_range() returns nothing for a window that does not fit and writes a
-K_DEVICE_FAULT_WINDOW record; submit_late_window() then submits an empty kernel, and the run
-returns the fault when the step ends.
 
 ### submit_live_range
 
 submit_live_range() submits a late-bound node's kernel over its live size. A step with nothing to do
 is ordinary (a tick with no contacts), and a zero-width parallel_for is not portable across SYCL
 backends, so an empty count submits an empty kernel instead: the node still completes and still
-releases its successors.
-
-### submit_live_range: base offset
-
-submit_live_range() applies the offset itself and does not leave it to the caller, so a kernel
-written against absolute indices stays correct whether or not its node happens to carry a base.
+releases its successors. It applies the base itself, so a kernel written against absolute indices
+stays correct whether or not its node carries one.
 
 ### run_late_window_on_host
 
 run_late_window_on_host() is the host form of a late-bound node, the per-step window a dynamic
 launch or a dynamic State rule binds. On a host runtime a device slot is host memory, so it reads
-the count or base from the slot before the loop, resolves the range as resolve_live_range() does
-and calls the kernel once per element. A window that does not fit writes the same fault record and
-runs nothing.
+the count or base from the slot before the loop, resolves the range through the same
+LateWindow::live_range() and calls the kernel once per element. A window that does not fit runs
+nothing, and one with a device slot is recorded here as the kernel would record it.
 
 ## node_spec.hpp
 

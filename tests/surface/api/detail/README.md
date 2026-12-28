@@ -16,10 +16,11 @@ touches no device and runs small. Headers whose tests were removed are compiled 
 `run_description()` runs the work of a described node once on the runtime's first queue and waits:
 a command group is submitted, queue work is called with no dependency, and host work is called on
 the test's thread. `queue_of()` returns that queue through `Runtime::advanced()`.
-`bound_controls(dynamic)` builds the late controls of a `Dynamic` with `make_late_bindings()`,
-registers its providers on a `StepMachinery` and runs the machinery's `before_step()`, so the
-controls hold the count and the base the providers returned. The emitter tests use them, so they
-need no graph and no plan.
+`bound_controls(dynamic, capacity, fault)` builds the late controls of a `Dynamic` with
+`make_late_bindings()`, registers its providers on a `StepMachinery` and runs the machinery's
+`before_step()`, so the controls hold the count and the base the providers returned and `fault` holds
+what the step's check of them wrote. With no capacity given, every window fits. The emitter tests use
+them, so they need no graph and no plan.
 
 ## compile_late_controls.cpp, compile_node_description.cpp, compile_node_spec.cpp, compile_plan.cpp, compile_recorded_nodes.cpp, compile_step_machinery.cpp
 
@@ -295,15 +296,21 @@ The file tests `late_count_source()` and `read_live_count()`: the host path, the
 
 ## test_late_window.cpp
 
-The file tests `resolve_live_range()` and `read_late_window()`: windows inside and past the capacity.
+The file tests `LateWindow`: where each control comes from, which windows fit, and the host's run of a
+node.
 
 | Test | What it proves |
 | --- | --- |
-| `AWindowInsideTheCapacityResolves` | A window inside the capacity resolves to itself. |
-| `NoHostCountTakesTheRestOfTheCapacity` | No host count covers the rest of the capacity from the base. |
-| `AWindowPastTheCapacityIsAFault` | A window past the capacity is refused and recorded. |
+| `AWindowFitsWhenItStartsAndEndsWithinTheCapacity` | Six windows over 8 elements: the whole capacity, up to its end and an empty one at its end fit; one element past the end, an empty one past the end and a count whose sum with the base wraps do not. |
+| `AHostWindowIsTheCountAndTheBaseTheHostHolds` | With no slot and no words the window is the host's count and base. |
+| `NoCountTakesTheRestOfTheCapacity` | A window with no count covers the rest of the capacity from the base. |
+| `TheWordsOfARecordingReplaceTheHostValues` | A window with words takes its count and base from them. |
+| `ADeviceSlotReplacesTheWordsAndTheHostValue` | A window with words and slots takes its count and base from the slots. |
+| `OnlyTheEnabledWordOfARecordingTurnsTheNodeOff` | A window with no words is enabled; one with words is enabled as its first word says. |
 | `AnUnboundWindowReadsAsTheRestOfTheCapacity` | Controls built from a `Dynamic` that states no count read as the rest of the capacity. |
 | `ABoundWindowCarriesTheCountAndTheBaseItWasGiven` | Controls built from `sized(4).based_at(1)` read a count of 4 and a base of 1. |
+| `AHostRunVisitsEachElementOfTheWindow` | The host form of a window of 3 from 2 calls the kernel with 2, 3 and 4. |
+| `AHostRunOfAWindowThatDoesNotFitVisitsNothing` | The host form of a window of 3 from 6 over 8 elements calls the kernel with none. |
 
 ## test_node_stamp.cpp
 
@@ -328,6 +335,18 @@ parameters into a `Detail::NodeStamp`, which the stamp's constructor makes.
 The copy of the operation, the placement, the determinism and the name into a node is read from the
 plan in `graph/test_plan_view.cpp`, and the width in `graph/test_node_options.cpp`. The copy of the
 parameters has no public reader and is in the backlog.
+
+## test_step_machinery.cpp
+
+The file tests the check a step's binding updater makes of a window the host states whole, before any
+layer runs the step. Every window is checked against 8 elements.
+
+| Test | What it proves |
+| --- | --- |
+| `AHostWindowPastItsCapacityIsAFaultOfTheStep` | A window of 3 from 6 leaves a window fault that names 6, 3 and 8. |
+| `AHostWindowThatFitsIsNoFault` | A window of 3 from 5 leaves no fault. |
+| `AWindowOfADisabledNodeIsNoFault` | A window that does not fit, of a node the step turns off, leaves no fault. |
+| `AWindowWithADeviceSlotIsLeftToItsKernel` | A window whose count lies in a device slot leaves no fault, whatever its host base. |
 
 ## test_step_run.cpp
 

@@ -31,9 +31,13 @@
 #include <SushiRuntime/api/detail/step_machinery.hpp>
 
 #include <atomic>
+#include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <utility>
 
+#include <SushiRuntime/api/detail/device_fault.hpp>
+#include <SushiRuntime/api/detail/late_window.hpp>
 #include <SushiRuntime/api/vocabulary/dynamic.hpp>
 #include <SushiRuntime/task/late_bindings.hpp>
 
@@ -43,13 +47,37 @@ namespace SushiRuntime
 {
     namespace Detail
     {
+        namespace
+        {
+            /**
+             * @brief Records the window @p controls state in @p fault when the host states all of
+             *        it, the step runs the node and it does not fit @p capacity.
+             */
+            void check_host_window(const Internal::Graph::LateBindings& controls,
+                                   std::size_t capacity, std::uint32_t* fault) noexcept
+            {
+                if (controls.device_count != nullptr || controls.device_base != nullptr ||
+                    !controls.enabled.load(std::memory_order_relaxed))
+                    return;
+                LateWindow window;
+                window.count = controls.count.load(std::memory_order_relaxed);
+                window.base = controls.base.load(std::memory_order_relaxed);
+                const LiveRange live = window.live_range(capacity);
+                if (!fits_capacity(live, capacity))
+                    record_device_fault(fault, K_DEVICE_FAULT_WINDOW, live.base, live.count,
+                                        capacity);
+            }
+        } // namespace
+
         void StepMachinery::register_binding_updater(
-            std::shared_ptr<LateControls> controls, Dynamic dyn)
+            std::shared_ptr<LateControls> controls, Dynamic dyn, std::size_t capacity,
+            std::uint32_t* fault)
         {
             if (!DynamicAccess::when(dyn) && !DynamicAccess::count(dyn) &&
                 !DynamicAccess::base(dyn))
                 return;
-            binding_updaters_.push_back([lb = engine_controls(controls), dyn = std::move(dyn)]()
+            binding_updaters_.push_back(
+                [lb = engine_controls(controls), dyn = std::move(dyn), capacity, fault]()
             {
                 const Dynamic::WhenProvider& when = DynamicAccess::when(dyn);
                 const Dynamic::CountProvider& count = DynamicAccess::count(dyn);
@@ -60,6 +88,7 @@ namespace SushiRuntime
                     lb->count.store(count(), std::memory_order_relaxed);
                 if (base)
                     lb->base.store(base(), std::memory_order_relaxed);
+                check_host_window(*lb, capacity, fault);
             });
         }
     } // namespace Detail

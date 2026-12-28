@@ -1,5 +1,5 @@
 /**************************************************************************/
-/* host_slot_check.hpp                                                    */
+/* device_slot_check.hpp                                                  */
 /**************************************************************************/
 /*                          This file is part of:                         */
 /*                              SushiRuntime                              */
@@ -22,8 +22,8 @@
 /**************************************************************************/
 
 /**
- * @file host_slot_check.hpp
- * @brief Declares the checks that a Dynamic's device slots lie in host USM.
+ * @file device_slot_check.hpp
+ * @brief Declares the checks that a kernel can read a Dynamic's device slots.
  * @author Mustafa Garip
  * @see modules/surface/api/include/SushiRuntime/api/detail/README.md
  */
@@ -49,13 +49,13 @@ namespace SushiRuntime
     namespace Detail
     {
         /**
-         * @brief Returns the refusal of a slot that is neither empty nor in host USM.
+         * @brief Returns the refusal of a slot a kernel of this context cannot read.
          * @param what The builder call that named the slot, which opens the message.
-         * @return An InvalidAccess error for a slot whose buffer is not host USM and for one
-         *         whose handle this context does not hold, or nothing.
+         * @return An InvalidAccess error for a slot whose buffer is no USM and for one whose
+         *         handle this context does not hold, or nothing, also for an empty slot.
          * @see modules/surface/api/include/SushiRuntime/api/detail/README.md
          */
-        [[nodiscard]] inline std::optional<Error> host_slot_refusal(
+        [[nodiscard]] inline std::optional<Error> device_slot_refusal(
             Internal::Execution::RuntimeContext& context, const DeviceSlot& slot,
             const char* what, std::size_t rule)
         {
@@ -64,34 +64,29 @@ namespace SushiRuntime
             const std::string where = std::string(what) + ", rule " + std::to_string(rule);
             if (context.handle_ports().residency_reader.inspect(slot.buffer).status != HandleStatus::Ok)
                 return Error{ErrorCode::InvalidAccess,
-                             where + ": this runtime holds no live handle for the slot's buffer, "
-                             "so its residency is unknowable; pass a Residency::Host buffer this "
-                             "runtime allocated, with the element's index."};
-            if (usm_kind_of(context, slot.buffer) == sycl::usm::alloc::host)
+                             where + ": this runtime holds no live handle for the slot's buffer; "
+                             "pass a buffer this runtime allocated, with the element's index."};
+            if (usm_kind_of(context, slot.buffer) != sycl::usm::alloc::unknown)
                 return std::nullopt;
             return Error{ErrorCode::InvalidAccess,
-                         where + ": the slot lies inside an allocation that is not "
-                         "Residency::Host, and the host reads it while kernels may run; pass a "
-                         "Residency::Host buffer, with the element's index."};
+                         where + ": the slot's buffer is not USM, so no kernel can read it; pass a "
+                         "buffer this runtime allocated, with the element's index."};
         }
 
         /**
-         * @brief Returns the refusal of a Dynamic whose device count or base slot is not host USM.
-         *
-         * Reads each slot's kind from its buffer's handle in the residency directory and
-         * requires sycl::usm::alloc::host there (docs/architecture/ARCHITECTURE.md,
-         * "Late-bound device values"). A recorder asks it before it records the node.
+         * @brief Returns the refusal of a Dynamic whose device count or base slot a kernel
+         *        cannot read; a recorder asks it before it records the node.
          * @return The refusal of the count slot, else that of the base slot, else nothing.
          */
-        [[nodiscard]] inline std::optional<Error> host_device_slots_refusal(
+        [[nodiscard]] inline std::optional<Error> device_slots_refusal(
             Internal::Execution::RuntimeContext& context, const Dynamic& dyn, std::size_t rule)
         {
-            std::optional<Error> refusal = host_slot_refusal(
+            std::optional<Error> refusal = device_slot_refusal(
                 context, DynamicAccess::count_slot(dyn), "sized_from_device", rule);
             if (refusal)
                 return refusal;
-            return host_slot_refusal(context, DynamicAccess::base_slot(dyn),
-                                     "based_at_device", rule);
+            return device_slot_refusal(context, DynamicAccess::base_slot(dyn),
+                                       "based_at_device", rule);
         }
     } // namespace Detail
 } // namespace SushiRuntime

@@ -46,6 +46,7 @@
 #include "idle_kernel.hpp"
 #include "node_recording.hpp"
 #include "recording_scope.hpp"
+#include "window_words.hpp"
 
 namespace SushiRuntime
 {
@@ -69,7 +70,7 @@ namespace SushiRuntime
               executable_(queue, order)
         {
             SR_ASSERT(copies_ == 1 || (copies_ > 1 && !executable_.reads_words()),
-                      "Only a plan that reads no host words records several steps.");
+                      "Only a plan without a late-bound window records several steps.");
             SR_ASSERT(lanes_.lane_of.size() == order.size(), "A lane plan covers every node it records.");
             executable_.finalize(record(), updatable_, collector_);
         }

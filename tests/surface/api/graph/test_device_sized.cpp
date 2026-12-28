@@ -31,6 +31,8 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <string>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -62,6 +64,28 @@ namespace
     constexpr std::size_t K_STEPS = 48;
     constexpr std::uint32_t K_CANARY = 0xDEADBEEFu;
     constexpr std::uint32_t K_MIX = 16777619u;
+
+    /** @brief Counts the bases a slot window cycles through, from zero. */
+    constexpr std::uint32_t K_BASES = 8;
+
+    /** @brief Returns the runtime whose runs take @p layer. */
+    Runtime& runtime_for(ExecutionLayer layer)
+    {
+        return TestSupport::RuntimeEnvironment::layer_runtime(layer == ExecutionLayer::Scheduler);
+    }
+
+    /** @brief Returns whether the first device of @p rt can run @p layer. */
+    bool runs_layer(Runtime& rt, ExecutionLayer layer)
+    {
+        return layer != ExecutionLayer::Replay ||
+               Internal::Execution::replays_on(rt.advanced().queue(DeviceIndex{0}).get_device());
+    }
+
+    /** @brief Returns what the folding kernel leaves in a word that held @p previous. */
+    constexpr std::uint32_t folded(std::uint32_t previous) noexcept
+    {
+        return previous * 2654435761u + 12345u;
+    }
 
     /** @brief Returns what the marking kernel leaves in a word that held previous. */
     std::uint32_t marked(std::uint32_t previous, std::size_t item, std::size_t width,
@@ -132,14 +156,16 @@ namespace
     /** @brief Hosts the step counter, the live count and the digest history of one graph. */
     struct Harness
     {
-        Buffer<std::uint32_t> counter;  /**< Residency::Host live count the producer writes. */
+        Buffer<std::uint32_t> counter;  /**< Live count the producer writes. */
         Buffer<std::uint32_t> step;     /**< Steps the producer has run. */
         Buffer<std::uint32_t> schedule; /**< Live count per step, cycled. */
         Buffer<std::uint32_t> history;  /**< One digest per step. */
 
-        /** @brief Allocates the shared buffers for a schedule over capacity. */
-        Harness(const Runtime& rt, std::size_t capacity)
-            : counter(rt.buffer<std::uint32_t>(1, DeviceIndex{0}, Residency::Host).value()),
+        /**
+         * @brief Allocates the buffers for a schedule over capacity, the live count in @p slots.
+         */
+        Harness(const Runtime& rt, std::size_t capacity, Residency slots = Residency::Host)
+            : counter(rt.buffer<std::uint32_t>(1, DeviceIndex{0}, slots).value()),
               step(rt.buffer<std::uint32_t>(1).value()),
               schedule(rt.buffer<std::uint32_t>(schedule_for(capacity).size()).value()),
               history(rt.buffer<std::uint32_t>(K_STEPS).value())
@@ -147,7 +173,6 @@ namespace
             const std::vector<std::uint32_t> s = schedule_for(capacity);
             for (std::size_t i = 0; i < s.size(); ++i)
                 schedule[i] = s[i];
-            counter[0] = 0;
             step[0] = 0;
             for (std::size_t i = 0; i < K_STEPS; ++i)
                 history[i] = 0;
@@ -167,6 +192,15 @@ namespace
                       c[0] = sc[s % period];
                       st[0] = s + 1u;
                   });
+        }
+
+        /** @brief Adds the kernel that writes this step's base, the step's index modulo K_BASES. */
+        void add_base_producer(Graph& g, const Buffer<std::uint32_t>& base)
+        {
+            std::uint32_t* b = base.data();
+            const std::uint32_t* st = step.data();
+            g.add(std::size_t{1}, Reads(step), Writes(base),
+                  [b, st](std::size_t) { b[0] = (st[0] - 1u) % K_BASES; });
         }
 
         /** @brief Adds the kernel that folds the given words of source into this step's digest. */
@@ -212,6 +246,45 @@ namespace
         return acc;
     }
 
+    /** @brief Returns a buffer of @p words words that hold their index. */
+    Buffer<std::uint32_t> indexed(const Runtime& rt, std::size_t words)
+    {
+        Buffer<std::uint32_t> buffer = rt.buffer<std::uint32_t>(words).value();
+        for (std::size_t i = 0; i < words; ++i)
+            buffer[i] = static_cast<std::uint32_t>(i);
+        return buffer;
+    }
+
+    /** @brief Records the kernel that folds each word of @p acc its live window covers. */
+    void add_folding_window(Graph& g, const Buffer<std::uint32_t>& acc, Dynamic window)
+    {
+        std::uint32_t* a = acc.data();
+        g.add_dynamic(std::move(window), acc.size(), Reads{}, Writes(acc),
+                      [a](std::size_t i) { a[i] = folded(a[i]); });
+    }
+
+    /**
+     * @brief Returns the digest of each step of a window that folds the count its schedule gives
+     *        from a base that cycles through @p bases.
+     * @param words Words of the buffer, which hold their index before the first step.
+     */
+    std::vector<std::uint32_t>
+    folding_model(std::size_t words, const std::vector<std::uint32_t>& counts, std::size_t bases)
+    {
+        std::vector<std::uint32_t> model(words);
+        for (std::size_t i = 0; i < words; ++i)
+            model[i] = static_cast<std::uint32_t>(i);
+        std::vector<std::uint32_t> digests(K_STEPS);
+        for (std::size_t step = 0; step < K_STEPS; ++step)
+        {
+            const std::size_t base = step % bases;
+            for (std::size_t i = 0; i < counts[step % counts.size()]; ++i)
+                model[base + i] = folded(model[base + i]);
+            digests[step] = digest_of(model, words);
+        }
+        return digests;
+    }
+
     /** @brief Checks that the live count changes the digests step to step, so a match shows the count at work. */
     void expect_digests_change(const std::vector<std::uint32_t>& digests)
     {
@@ -235,6 +308,19 @@ class Small_SizedFromDevice : public TestSupport::HostRuntimeTest
 
 /** @brief Fixture of the rows that run a device-sized workload once per execution layer. */
 class Medium_DeviceSizedLayers : public ::testing::TestWithParam<ExecutionLayer>
+{
+};
+
+/** @brief Holds the layer a slot window runs on and where its count and base lie. */
+struct SlotWindowRow
+{
+    const char* name;     /**< Names the row. */
+    ExecutionLayer layer; /**< The layer the run must take. */
+    Residency slots;      /**< The residency of the count and of the base. */
+};
+
+/** @brief Fixture of the rows that run a window whose count and base predecessors write. */
+class Medium_SlotWindowLayers : public ::testing::TestWithParam<SlotWindowRow>
 {
 };
 
@@ -393,15 +479,12 @@ TEST_P(Medium_DeviceSizedLayers, DeviceSizedRuleMatchesTheHostModelAsTheCountsCh
     constexpr std::size_t CAPACITY = 4096;
     constexpr std::size_t SALT = 7;
 
-    Runtime& rt = TestSupport::RuntimeEnvironment::layer_runtime(GetParam() == ExecutionLayer::Scheduler);
-    const sycl::device device = rt.advanced().queue(DeviceIndex{0}).get_device();
-    if (GetParam() == ExecutionLayer::Replay && !Internal::Execution::replays_on(device))
+    Runtime& rt = runtime_for(GetParam());
+    if (!runs_layer(rt, GetParam()))
         GTEST_SKIP() << "the runtime's backend does not replay";
 
     Harness hx(rt, CAPACITY);
-    auto marks = rt.buffer<std::uint32_t>(CAPACITY).value();
-    for (std::size_t i = 0; i < CAPACITY; ++i)
-        marks[i] = static_cast<std::uint32_t>(i);
+    const Buffer<std::uint32_t> marks = indexed(rt, CAPACITY);
 
     auto g = rt.graph();
     hx.add_producer(g);
@@ -434,31 +517,15 @@ TEST_F(Small_SizedFromDevice, SizedFromDeviceMatchesTheHostModelAsTheCountChange
     constexpr std::size_t CAPACITY = 4096;
 
     Harness hx(runtime(), CAPACITY);
-    auto acc = runtime().buffer<std::uint32_t>(CAPACITY).value();
-    for (std::size_t i = 0; i < CAPACITY; ++i)
-        acc[i] = static_cast<std::uint32_t>(i);
-    std::uint32_t* a = acc.data();
+    const Buffer<std::uint32_t> acc = indexed(runtime(), CAPACITY);
 
     auto g = runtime().graph();
     hx.add_producer(g);
-    g.add_dynamic(sized_from_device(hx.counter), CAPACITY, Reads{}, Writes(acc),
-                  [a](std::size_t i) { a[i] = a[i] * 2654435761u + 12345u; });
+    add_folding_window(g, acc, sized_from_device(hx.counter));
     hx.add_digest(g, acc, CAPACITY);
     const std::vector<std::uint32_t> measured = hx.record(g);
 
-    const std::vector<std::uint32_t> schedule = schedule_for(CAPACITY);
-    std::vector<std::uint32_t> model(CAPACITY);
-    for (std::size_t i = 0; i < CAPACITY; ++i)
-        model[i] = static_cast<std::uint32_t>(i);
-    std::vector<std::uint32_t> expected(K_STEPS);
-    for (std::size_t step = 0; step < K_STEPS; ++step)
-    {
-        const std::size_t count = schedule[step % schedule.size()];
-        for (std::size_t i = 0; i < count; ++i)
-            model[i] = model[i] * 2654435761u + 12345u;
-        expected[step] = digest_of(model, CAPACITY);
-    }
-
+    const std::vector<std::uint32_t> expected = folding_model(CAPACITY, schedule_for(CAPACITY), 1);
     expect_digests_change(expected);
     EXPECT_EQ(measured, expected);
 }
@@ -466,6 +533,52 @@ TEST_F(Small_SizedFromDevice, SizedFromDeviceMatchesTheHostModelAsTheCountChange
 INSTANTIATE_TEST_SUITE_P(Rows, Medium_DeviceSizedLayers,
                          ::testing::Values(ExecutionLayer::Scheduler, ExecutionLayer::Chain,
                                            ExecutionLayer::Replay));
+
+/**
+ * @brief Tests that a window whose count and base the device writes leaves the bytes the host model
+ *        gives.
+ */
+TEST_P(Medium_SlotWindowLayers, ASlotWindowMatchesTheHostModelAsItsCountAndBaseChange)
+{
+    constexpr std::size_t COUNTS = 4096;
+    constexpr std::size_t CAPACITY = COUNTS + K_BASES - 1;
+
+    Runtime& rt = runtime_for(GetParam().layer);
+    if (!runs_layer(rt, GetParam().layer))
+        GTEST_SKIP() << "the runtime's backend does not replay";
+
+    Harness hx(rt, COUNTS, GetParam().slots);
+    const Buffer<std::uint32_t> base =
+        rt.buffer<std::uint32_t>(1, DeviceIndex{0}, GetParam().slots).value();
+    const Buffer<std::uint32_t> acc = indexed(rt, CAPACITY);
+
+    auto g = rt.graph();
+    hx.add_producer(g);
+    hx.add_base_producer(g, base);
+    add_folding_window(g, acc, sized_from_device(hx.counter).based_at_device(base));
+    hx.add_digest(g, acc, CAPACITY);
+    g.allow_replay(GetParam().layer == ExecutionLayer::Replay);
+    const std::vector<std::uint32_t> measured = hx.record(g, GetParam().layer);
+
+    const std::vector<std::uint32_t> expected =
+        folding_model(CAPACITY, schedule_for(COUNTS), K_BASES);
+    expect_digests_change(expected);
+    EXPECT_EQ(measured, expected);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    Rows, Medium_SlotWindowLayers,
+    ::testing::Values(
+        SlotWindowRow{"SchedulerHostSlots", ExecutionLayer::Scheduler, Residency::Host},
+        SlotWindowRow{"ChainHostSlots", ExecutionLayer::Chain, Residency::Host},
+        SlotWindowRow{"ReplayHostSlots", ExecutionLayer::Replay, Residency::Host},
+        SlotWindowRow{"SchedulerDeviceSlots", ExecutionLayer::Scheduler, Residency::Device},
+        SlotWindowRow{"ChainDeviceSlots", ExecutionLayer::Chain, Residency::Device},
+        SlotWindowRow{"ReplayDeviceSlots", ExecutionLayer::Replay, Residency::Device}),
+    [](const ::testing::TestParamInfo<SlotWindowRow>& row)
+    {
+        return std::string(row.param.name);
+    });
 
 /** @brief Tests that a device count over its capacity fails the run. */
 TEST_F(Small_DeviceSizedLaunch, DeviceCountOverCapacityFailsTheRun)
