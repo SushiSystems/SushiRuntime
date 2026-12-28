@@ -36,8 +36,8 @@ container. [The CLI guide](CLI_GUIDE.md) lists every command and flag.
 
 ## How do I use it from my own project?
 
-After `sr build`, install the tree with `sr package`, add the prefix to `CMAKE_PREFIX_PATH`, and link the
-exported target:
+After `sr build --type release`, install the tree with `sr package --runs-on this-machine`, add the prefix
+to `CMAKE_PREFIX_PATH`, and link the exported target:
 
 ```cmake
 find_package(SushiRuntime REQUIRED)
@@ -72,8 +72,8 @@ the trust model in [the distributed guide](DISTRIBUTED_GUIDE.md) before you open
 
 ## How does it relate to the other Sushi Systems parts?
 
-SushiRuntime builds against SushiLog for logging and SushiProfiler for profiling, and `sr setup`
-builds both, so you do not clone them. SushiStack is the workspace tool: its `hub` command
+SushiRuntime builds against SushiLog for logging and SushiProfiler for profiling. `sr setup`
+fetches both and `sr build` builds them, so you do not clone them. SushiStack is the workspace tool: its `hub` command
 provisions several Sushi checkouts at once, and `hub install-cli sushiruntime` installs `sr`.
 You can build SushiRuntime without it. [The installation page](../getting_started/INSTALL.md)
 shows both routes.

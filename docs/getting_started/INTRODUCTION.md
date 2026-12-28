@@ -207,8 +207,9 @@ Source: `applications/examples/operating_path_demo.cpp`
 
 Source: `applications/examples/operating_path_demo.cpp`
 
-`DeviceIndex{0}` is the first device SYCL lists, which is a CPU on one machine and a GPU on
-another. `rt.advanced().devices()` describes each index.
+`DeviceIndex{0}` is the first device in the runtime's own order, a CPU on one machine and a GPU on
+another. The order sorts by device key and leaves out a device the program holds no kernel for.
+`rt.advanced().devices()` describes each index.
 `applications/examples/data_access_demo.cpp` uses each residency, an aligned buffer and a copy
 on the device's own queue.
 [The data README](../../modules/surface/api/include/SushiRuntime/api/data/README.md) covers the

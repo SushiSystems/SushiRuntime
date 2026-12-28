@@ -45,12 +45,13 @@ module that implements it.
 
 ## 3. Consuming the package
 
-Install the built tree to a prefix from this repository. `sr package` installs to `build/dist`
-unless `--prefix` names another directory:
+Install the built tree to a prefix from this repository. `sr package` installs the Release tree, to
+`build/dist` unless `--prefix` names another directory. Without `--runs-on this-machine` it takes the
+tree built for any machine:
 
 ```bash
-sr build
-sr package --no-archive
+sr build --type release
+sr package --no-archive --runs-on this-machine
 ```
 
 Then, in your project:
