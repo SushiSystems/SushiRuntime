@@ -145,7 +145,8 @@ before it recorded the wavefront: medians of 16 processes, taken in random order
 
 So the order of the frees costs 0.5 to 0.6 us a launch, and the probe's launches cost nothing. The
 probe frees its graphs last to first. What the driver does with the order is not known, and Linux
-has no measurement.
+has no measurement. A race frees the recordings of its losers and a recompiled plan its own, and what
+that costs the plans recorded after them is not measured either.
 
 ## What the price leaves out
 

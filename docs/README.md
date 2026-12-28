@@ -27,6 +27,7 @@ one adapter module of your own, as [the integration guide](guides/INTEGRATION.md
 | [Distributed guide](guides/DISTRIBUTED_GUIDE.md) | Building and running the optional master and worker layer, and its limits |
 | [Distributed failures](guides/DISTRIBUTED_FAILURES.md) | What the distributed layer does when a worker, a link or the master fails |
 | [Placement guide](guides/PLACEMENT_GUIDE.md) | Placement classes, scopes and the placement rules that send work to a device or a machine |
+| [Replay guide](guides/REPLAY_GUIDE.md) | Launching a whole graph once per step: turning it on, reading what ran, and what to do when a plan is not replayed |
 | [Profiling guide](guides/PROFILING_GUIDE.md) | Seeing where a run spent its time: observers, `register_profiler_parts()`, what is recorded and what it costs |
 | [FAQ](guides/FAQ.md) | The questions a newcomer asks, each answered from this manual |
 

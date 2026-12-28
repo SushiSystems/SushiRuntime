@@ -187,9 +187,8 @@ when they are destroyed, and a graph that names a handle must not outlive it: a 
 returns `DanglingResource`.
 
 Both calls take a device, a residency and an alignment after the count. The default residency is
-`Residency::Shared`, which the host indexes directly, as `heat[i]` does above.
-`Residency::Device` keeps the memory on the device, and the host then reads and writes it
-through range calls:
+`Residency::Shared`, which the host indexes directly, as `heat[i]` does above. `Residency::Device`
+keeps the memory on the device, and the host then reads and writes it through range calls:
 
 ```cpp
         // A device-resident buffer is not host-addressable, so write_range() seeds it.
@@ -209,11 +208,10 @@ Source: `applications/examples/operating_path_demo.cpp`
 
 `DeviceIndex{0}` is the first device in the runtime's own order, a CPU on one machine and a GPU on
 another. The order sorts by device key and leaves out a device the program holds no kernel for.
-`rt.advanced().devices()` describes each index.
-`applications/examples/data_access_demo.cpp` uses each residency, an aligned buffer and a copy
-on the device's own queue.
-[The data README](../../modules/surface/api/include/SushiRuntime/api/data/README.md) covers the
-range calls, the residencies and what a moved-from handle is.
+`rt.advanced().devices()` describes each index. `applications/examples/data_access_demo.cpp` uses
+each residency, an aligned buffer and a copy on the device's own queue. [The data
+README](../../modules/surface/api/include/SushiRuntime/api/data/README.md) covers the range calls,
+the residencies and what a moved-from handle is.
 
 ## 5. Recording work
 
@@ -302,8 +300,7 @@ receives the global index:
 
 Source: `applications/examples/stencil_demo.cpp`
 
-The rule never writes the border, so the
-program seeds both buffers of the `State` before the run.
+The rule never writes the border, so the program seeds both buffers of the `State` before the run.
 
 ### Several fields: `add_coupled`
 
@@ -474,6 +471,10 @@ Source: `applications/examples/stepping_demo.cpp`
 A runtime runs one graph at a time. A run entry called while another run is in flight on the
 same runtime returns `InvalidState`.
 
+A graph of short kernels that runs many steps can be launched whole. `graph.allow_replay(true)`
+records it once as a command graph and submits that at every step;
+[the replay guide](../guides/REPLAY_GUIDE.md) says when this helps and how to see that it ran.
+
 `before_each_step(hook)` adds a callable the graph calls before each step, on the thread that
 called the run. It is where a program writes a value the next step reads.
 
@@ -580,11 +581,10 @@ A node without a name reports as `unnamed_task`. [The report README](../../modul
 
 ## 10. Determinism
 
-A fixed graph gives the same result however its work was spread over the workers. That holds
-for your kernels only while they compile with the floating-point flags the library was built
-with, so the exported target carries those flags to every target that links it.
-[The integration guide](../guides/INTEGRATION.md#4-what-you-inherit-and-what-you-supply) names
-them.
+A fixed graph gives the same result however its work was spread over the workers. That holds for
+your kernels only while they compile with the floating-point flags the library was built with, so
+the exported target carries those flags to every target that links it. [The integration
+guide](../guides/INTEGRATION.md#4-what-you-inherit-and-what-you-supply) names them.
 
 ## 11. Where to go next
 

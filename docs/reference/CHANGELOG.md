@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 2026-12-29 — docs: Added a replay guide and a demo that runs one graph as a chain and as a replay (`docs/guides/REPLAY_GUIDE.md`, `replay_demo.cpp`).
 - 2026-12-28 — api: Added `NodeOptions::submits_fixed_work`, the promise with which a replay takes a task body and two unordered ones run on the chain (`node_options.hpp`).
 - 2026-12-28 — device: Added `DeviceQueueSet::admit()`, so a task body that a replay records finds its device with `device_of()` (`device_queue_set.hpp`).
 - 2026-12-28 — api: Added `RuntimeConfig::replay_lane_count`, `replay_race`, `replay_launch_nodes` and `replay_unverified_backends`, which fix one choice of a replay each (`runtime_config.hpp`).

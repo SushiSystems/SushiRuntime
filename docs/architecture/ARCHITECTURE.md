@@ -140,13 +140,18 @@ device layers, or on the calling thread when its graph's run placement policy se
 - **The replay.** A chained plan whose graph opts in with `allow_replay(true)` is recorded once as
   a SYCL command graph and replayed with one submission per step. A timed run, a State rule, a task
   body that does not promise to submit the same work at every run, or a failed recording keeps the
-  plan on the chain. `RunReport::replay` describes the recording.
+  plan on the chain. `RunReport::replay` describes the recording, and
+  [the replay guide](../guides/REPLAY_GUIDE.md) says what to do when a plan does not replay.
 - **The host.** A graph given a `RunPlacementPolicy` with `set_run_placement_policy()` asks it once
   per blocking run. An answer of `RunPlacement::Host` runs every step on the calling thread
   through each node's host form, and the report names `ExecutionLayer::Host`; a plan with a node
   that has no host form or touches device memory stays on the device. The policy is the caller's:
   the runtime ships no threshold
   ([RUN_PLACEMENT](../design/LAYERED_EXECUTION/RUN_PLACEMENT.md)).
+
+Two kernels that no dependency orders may run at once or one after the other, whichever layer runs
+them. A kernel therefore waits for no other kernel: on a chain, or in a recording of one lane, the
+one it waits for would start only after it ends.
 
 The engine classifies each plan. It refuses the chain for a plan that holds no node, has no
 complete topological order, or holds native host work, a node the offload coordinator acts on, a

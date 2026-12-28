@@ -16,6 +16,7 @@ for the subject at hand:
 | `game_engine_demo.cpp` | An ECS-style frame loop built from the data flow, each system named with `name()` |
 | `streaming_world_demo.cpp` | A `DynamicGraph` whose set of work changes between steps |
 | `operating_path_demo.cpp` | `RuntimeConfig`, `advanced()`, `run()` with its error branch, a launch `sized()` per step and a `read_range()` readback |
+| `replay_demo.cpp` | One graph of small kernels as a chain and through `allow_replay(true)`, and the recording `RunReport::replay` describes |
 | `errors_demo.cpp` | A `Result` tested and handled, a refused recording read with `refusal()`, `compile()` before any step, and `clear()` |
 | `tasks_demo.cpp` | `add_task`, `add_host` and `add_untracked` beside kernels, nodes named through `NodeOptions`, and the `plan()` they compile to |
 | `stepping_demo.cpp` | `before_each_step`, then one rule through `run(steps)`, `run_until`, `run_async` with its `RunHandle`, and `run_for` |
@@ -170,6 +171,28 @@ Both runs use `run()`, which returns the report or an `Error`. The program then 
 graph on purpose, checks that the refusal carries `ErrorCode::InvalidGraph` and prints the remedy its
 `switch` over `ErrorCode` picks for that code. `Runtime::create()` and the range calls return a
 `Result` too; the program reads them with `value()`, which stops the process on an error.
+
+## replay_demo.cpp
+
+One graph run on two layers. It holds 64 kernels of one item, each of which raises its own counter,
+and one kernel that adds the counters up. The program steps it as a chain and then with
+`allow_replay(true)`, and prints `RunReport::layer`, the time of a step and the recording that
+`RunReport::replay` describes.
+
+```
+replay_demo: 64 kernels into one, 2000 steps
+  without a replay: ran on the chain, 399.7 us a step  (depends on the machine)
+  allow_replay(true): ran on the replay, 15.7 us a step  (depends on the machine)
+    recorded as every-edge: lanes 65, edges 64, idle kernels 1, steps a launch 1
+    a step was priced at 15.7 us and measured at 16.8
+  totals = 144384, 144384  (expected 144384)
+  result: CORRECT
+```
+
+The 256 steps before the timed ones are where a replay records itself and settles on a layout. The
+times, and the layout with them, depend on the machine. On a device that records no command graph
+both runs name the chain and the totals still match, which is all the check compares.
+[The replay guide](../../docs/guides/REPLAY_GUIDE.md) says when a graph replays.
 
 ## errors_demo.cpp
 

@@ -214,9 +214,9 @@ replays records nothing. The recording lives on the plan's chain record, in its
 `ReplayRecordings`, so a recompile builds a plan without one and every composition, which
 classifies the plan again, replaces the chain record and drops it; the next run records once more.
 A run of a fixed step count may record several steps as one launch too, which the same events drop
-([phase 18](REPLAY_COST_MODEL.md#phase-18-several-steps-per-launch)). A refusal or a failed
-recording sets the recordings' refusal, and the plan stays on layer 1 until it is classified
-again; it is never retried in between.
+([phase 18](REPLAY_COST_MODEL.md#phase-18-several-steps-per-launch)). A refusal, a failed
+recording or a failed replay sets the recordings' refusal, and the plan stays on layer 1 until it is
+classified again; it is never retried in between.
 
 The recording runs on a private queue of the plan's device in recording state, so no submission to
 the shared in-order queue can be captured. Each node is submitted with the events of the nodes its

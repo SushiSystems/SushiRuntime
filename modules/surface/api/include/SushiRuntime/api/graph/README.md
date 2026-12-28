@@ -601,10 +601,10 @@ names `ExecutionLayer::Replay` and `RunReport::replay` the recording's layout. A
 `before_each_step()` hook and no `add_dynamic()` window launches several steps at once when they fit
 in `RuntimeConfig::replay_launch_nodes` nodes, 16 by default; a `cancel()` lets such a launch finish.
 
-A timed run, a runtime built with `RuntimeConfig::force_chain`, and a plan holding a State rule or
-a task body without both promises run on the chain instead. A recording that
-throws keeps the plan there until it is compiled or composed again, with one log record, and so do
-four recordings in a row that cost more than they saved (`docs/design/GRAPH_REPLAY/README.md`).
+A timed run, a runtime built with `RuntimeConfig::force_chain`, and a plan holding a State rule or a
+task body without both promises run on the chain instead. A recording that throws keeps the plan
+there until it is compiled or composed again, with one log record, and so do four recordings in a
+row that cost more than they saved. The records are listed in `docs/guides/REPLAY_GUIDE.md`.
 
 ### set_run_placement_policy
 
