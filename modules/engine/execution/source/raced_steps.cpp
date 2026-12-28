@@ -33,6 +33,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <exception>
 #include <limits>
 #include <memory>
 #include <utility>
@@ -208,7 +209,7 @@ namespace SushiRuntime
                 recording = record_(candidate);
                 return recording.get();
             }
-            catch (const sycl::exception& refused)
+            catch (const std::exception& refused)
             {
                 SR_LOG_DEBUG(K_EXECUTION_LOG_CATEGORY,
                              "Recording the {} candidate of a raced plan failed: {}; it leaves the race.",

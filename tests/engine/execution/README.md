@@ -657,6 +657,7 @@ Unless a row says otherwise each run is one submission, so a timed turn is one s
 | `Medium_RacedSteps.TheLeadRecordsNoOtherCandidate` | The first `K_LEAD` submissions call the recorder for no candidate. |
 | `Medium_RacedSteps.ACandidateIsRecordedAtItsFirstTurn` | The submission after the lead calls the recorder once, for candidate 1. |
 | `Medium_RacedSteps.ACandidateWhoseRecordingThrowsLeavesTheRace` | A candidate whose recording throws a `sycl::exception` hands its turn to the next one and never runs; candidate 2 wins the race of two. |
+| `Medium_RacedSteps.ACandidateWhoseTaskBodyThrowsLeavesTheRace` | A candidate whose recording throws a `std::runtime_error`, as a failed task body does, leaves the race in the same way. |
 | `Medium_RacedSteps.ARaceIsNotCurrentWhenARecordedCandidateIsNot` | A race holding a recorded candidate that is not current is not current. |
 | `Medium_RacedSteps.AMidRaceRefreshRefreshesTheStaleRecordings` | Mid-race, the race's refresh refreshes the recording that is not current and leaves the current one alone. |
 | `Medium_RacedSteps.AMidRaceRefreshFailsWhenAStaleRecordingOffersNone` | Mid-race, a stale recording with no refresh makes the race's refresh fail with nothing refreshed. |

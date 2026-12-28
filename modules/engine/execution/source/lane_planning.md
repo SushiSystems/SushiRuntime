@@ -112,10 +112,11 @@ with its winner leading. A race that keeps its winner doubles the submissions be
 to 2^20. A race whose bursts were shorter than 8 submissions is run once more by the first run long
 enough for full ones.
 
-A candidate whose recording throws a `sycl::exception` leaves the race, and its turn goes to the
-next one. Before the decision, the race is current while every recording it holds is current, and
-its refresh updates each recording that is not, so a reuse that rebinds the plan keeps the race;
-when one of them offers no refresh, none is refreshed and the plan is recorded again.
+A candidate whose recording throws leaves the race, whether the device refused a node or a task body
+failed, and its turn goes to the next one. Before the decision, the race is current while every
+recording it holds is current, and its refresh updates each recording that is not, so a reuse that
+rebinds the plan keeps the race; when one of them offers no refresh, none is refreshed and the plan
+is recorded again.
 
 ## Costs
 

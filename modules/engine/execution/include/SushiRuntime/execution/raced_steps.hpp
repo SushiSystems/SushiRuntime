@@ -73,7 +73,7 @@ namespace SushiRuntime
                 /**
                  * @brief Races one candidate per name of @p names, @p first, already recorded, being 0.
                  * @param names String literals; the race's log lines name the candidates by them.
-                 * @param record Records another candidate; one it throws a sycl::exception for leaves.
+                 * @param record Records another candidate; one it throws for leaves the race.
                  * @param clock Outlives this object.
                  * @pre @p names holds two names or more; every candidate runs as many steps as @p first.
                  */
@@ -89,8 +89,7 @@ namespace SushiRuntime
                  * @brief Submits the next steps on the candidate whose turn it is, waiting for the
                  *        queue before and after a timed turn, or on the winner once the race is
                  *        decided.
-                 * @throws What recording a candidate other than with a sycl::exception, waiting or
-                 *         submitting throws.
+                 * @throws What waiting or submitting throws.
                  */
                 void submit(sycl::queue& queue, std::size_t before_drain) override;
 
