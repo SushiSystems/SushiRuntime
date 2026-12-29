@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 2026-12-29 — docs: Added to the replay guide how a kernel gets a value that changes without a changed capture, and the times of W4's variant `handed` (`docs/guides/REPLAY_GUIDE.md`, `docs/reference/BENCHMARKS.md`).
 - 2026-12-29 — benchmarks: Added the variant `handed` to W4 of `graph_runtimes`: the graph's first kernel copies the values that change to device memory, so a recorded graph stays as it is (`handed_runner.cpp`, `handed_runner.cuh`).
 - 2026-12-29 — topology: Changed the hardware test of `SYCLKernelSupport` to compare two lists of devices, since clang 22 and 23 crash on the loop it had when they compile for an AMD GPU too (`test_sycl_kernel_support.cpp`).
 - 2026-12-29 — docs: Added a replay guide and a demo that runs one graph as a chain and as a replay (`docs/guides/REPLAY_GUIDE.md`, `replay_demo.cpp`).

@@ -1,6 +1,6 @@
 # Replay guide
 
-**Describes:** `applications/examples/replay_demo.cpp`, `modules/foundation/report/include/SushiRuntime/report/replay_statistics.hpp`
+**Describes:** `applications/examples/replay_demo.cpp`, `modules/foundation/report/include/SushiRuntime/report/replay_statistics.hpp`, `applications/benchmarks/graph_runtimes/sushiruntime/chain_recording.cpp`
 
 How to launch a whole graph once per step, how to see that the runtime does it, and what to do when
 it does not. A replay records the graph once as a SYCL command graph and submits that recording at
@@ -87,6 +87,25 @@ A graph that is cleared and recorded again with the same captures keeps its reco
 changed, the runtime updates the recording in place where the device allows it. When a kernel or the
 shape changed, it records the graph again. [The rebuild workload](../reference/BENCHMARKS.md#w4-rebuild)
 times the three beside raw CUDA.
+
+## Give a kernel a value that changes
+
+A value a kernel captured is part of the recording, so a changed value costs an update of the graph.
+Put it in a buffer. The host writes it to a `Residency::Host` buffer once the run before has ended,
+the graph's first kernel copies it to a device buffer, and the kernels that need it read it from
+there. No capture changes then, and the replay keeps its recording:
+
+```cpp
+        graph.add(nodes, SushiRuntime::Reads(given), SushiRuntime::Writes(handed),
+                  [source, block](std::size_t k) { block[k] = source[k]; });
+```
+
+Source: `applications/benchmarks/graph_runtimes/sushiruntime/chain_recording.cpp`
+
+A kernel can also read the host buffer itself, without the copy. Then each of its threads reads over
+the bus, which a kernel of many short threads pays for. [The benchmarks
+page](../reference/BENCHMARKS.md#values-handed-over-by-the-first-kernel) times a captured value
+beside a handed one.
 
 ## Compare layouts
 

@@ -18,6 +18,7 @@ done
 | --- | --- |
 | [`rtx_3080_ti_windows.csv`](../../applications/benchmarks/graph_runtimes/results/rtx_3080_ti_windows.csv) | The comparison, five rounds of 210 rows; the tables of W1 to W5 show it |
 | [`rtx_3080_ti_windows_dpcpp.csv`](../../applications/benchmarks/graph_runtimes/results/rtx_3080_ti_windows_dpcpp.csv) | SushiRuntime's replay and chain built with DPC++, five rounds, each right after a round of the comparison |
+| [`rtx_3080_ti_windows_rebuild.csv`](../../applications/benchmarks/graph_runtimes/results/rtx_3080_ti_windows_rebuild.csv) | W4 with its variant `handed`, five rounds of 38 rows, in a later session of the same day |
 | [`rtx_3080_ti_windows_layouts.csv`](../../applications/benchmarks/graph_runtimes/results/rtx_3080_ti_windows_layouts.csv) | The replay of W2 and W3 in eight layouts, three rounds |
 | [`rtx_3080_ti_windows_launch_nodes.csv`](../../applications/benchmarks/graph_runtimes/results/rtx_3080_ti_windows_launch_nodes.csv) | The replay of W1 at N = 1 with 1 to 128 nodes a launch, three rounds |
 | [`rtx_3080_ti_windows_steps_per_launch.csv`](../../applications/benchmarks/graph_runtimes/results/rtx_3080_ti_windows_steps_per_launch.csv) | The replay of W1 at N = 1, 4 and 16, five rounds, and what a recording costs at six sizes |
@@ -34,7 +35,7 @@ one size.
 | GPU | NVIDIA GeForce RTX 3080 Ti (SM 8.6, 80 SMs), driver CUDA 13.5 under WDDM, hardware-accelerated GPU scheduling on, power limit 350 W |
 | CPU | AMD Ryzen 5 7600X, 12 logical processors |
 | Host OS | Windows 10 IoT Enterprise LTSC 2021, build 19044, power scheme High performance |
-| SushiRuntime | commit `d72f03da`, which the rows call 0.12.0, Release (`-O3 -DNDEBUG`), CUDA backend for SM 8.6 |
+| SushiRuntime | commit `d72f03da`, which the rows call 0.12.0, Release (`-O3 -DNDEBUG`), CUDA backend for SM 8.6; commit `20f77c2a` for [one table](#values-handed-over-by-the-first-kernel) |
 | SYCL toolchain | SushiSYCL at `1895c2f` over DPC++ 7.2.1 (clang++ 23.1.1); DPC++ alone for [one table](#the-sycl-library-under-the-runtime) |
 | Raw CUDA | CUDA 12.6 runtime; nvcc 12.6.20 with MSVC 19.44 as host compiler, Release, C++20, `native` architecture |
 | Taskflow | 4.1.0 (`4d760c4`), its CUDA graph interface, compiled as raw CUDA is |
@@ -48,7 +49,7 @@ context in the GPU's P2 state; the comparison's README gives the clock trace tha
 rule. A process builds its arrays, and its graph on a graph path, untimed. It then runs 30 warm-up
 samples, in which a replay also settles on a layout, and times 15 with `std::chrono::steady_clock`,
 each sample ending with the device idle. Last, it reads the output back and checks it against an
-oracle computed on the host. All 1611 processes passed.
+oracle computed on the host. All 1801 processes passed.
 
 A cell gives the median of the five processes' medians and, in parentheses, the lowest and the
 highest of them. Lower is better in every table.
@@ -238,6 +239,32 @@ rebuild spends its
 time](../design/GRAPH_REPLAY/REPLAY_COST_MODEL.md#where-a-replayed-rebuild-spends-its-time) splits a
 rebuild into zones, measured with Intel LLVM.
 
+### Values handed over by the first kernel
+
+`handed` gives the chain other values every iteration and changes no capture. The host writes them
+to pinned memory, the graph's first kernel copies them to device memory, and each kernel reads its
+own there; the guide shows [how to record
+it](../guides/REPLAY_GUIDE.md#give-a-kernel-a-value-that-changes). Every runtime makes its graph
+once, untimed, and an iteration writes the values, launches and waits. The graph has N + 1 kernels,
+and the row divides by N. All 38 rows of W4 ran again for this table. The 18 medians on graph paths
+that the table above also has lie within 2% of it. Microseconds per node:
+
+| Runtime | N = 16 | N = 256 |
+| --- | ---: | ---: |
+| SushiRuntime replay (layer 2), update | 2.67 (2.66–2.68) | 1.95 (1.94–1.96) |
+| SushiRuntime replay (layer 2), handed | 1.64 (1.62–1.69) | 1.06 (1.06–1.07) |
+| Raw CUDA Graph, update | 1.88 (1.83–1.91) | 1.41 (1.41–1.42) |
+| Raw CUDA Graph, handed | 1.59 (1.58–1.60) | 1.05 (1.05–1.06) |
+| Taskflow CUDA Graph, rebuild | 3.10 (3.08–3.11) | 2.54 (2.53–2.55) |
+| Taskflow CUDA Graph, handed | 1.60 (1.58–1.60) | 1.05 (1.05–1.06) |
+| Kokkos Graph, rebuild | 4.04 (4.03–4.06) | 3.39 (3.36–3.40) |
+| Kokkos Graph, handed | 1.72 (1.72–2.01) | 1.15 (1.15–1.16) |
+
+Handed values take the replay 0.61 and 0.54 times as long as changed captures, and raw CUDA 0.84 and
+0.74. On Taskflow and Kokkos they stand in for a rebuild and take 0.34 to 0.52 times as long as one.
+Under `update` the replay takes 1.42 and 1.38 times as long as raw CUDA in this session, and under
+`handed` 1.03 and 1.01 times.
+
 ## W5: compute pipeline
 
 Sixteen AXPY stages `out = 2 x + in` over 1,048,576 floats, ping-ponged over two arrays, five steps
@@ -391,7 +418,8 @@ slower than a rebuild on Taskflow or Kokkos Graph, 1.12 to 1.54 times.
 
 Each cell divides the median of SushiRuntime's replay by the contender's and gives the range over
 the sizes and both call shapes; below 1 SushiRuntime is faster. Taskflow and Kokkos have no
-whole-graph update, so the first two W4 rows divide by their rebuild.
+whole-graph update, so the first two W4 rows divide by their rebuild. The row of handed values comes
+from the later session.
 
 | Workload | Against raw CUDA Graph | Against Taskflow | Against Kokkos Graph |
 | --- | ---: | ---: | ---: |
@@ -402,6 +430,7 @@ whole-graph update, so the first two W4 rows divide by their rebuild.
 | W3 | 1.01 to 1.04 | 1.01 to 1.04 | 0.89 to 0.96 |
 | W4, nothing changed | 0.97 to 1.01 | 0.51 to 0.57 | 0.38 to 0.44 |
 | W4, captures changed | 1.36 to 1.39 | 0.76 to 0.86 | 0.57 to 0.66 |
+| W4, values handed over | 1.01 to 1.03 | 1.01 to 1.02 | 0.91 to 0.95 |
 | W4, rebuilt | 1.56 to 1.94 | 1.54 to 1.92 | 1.15 to 1.47 |
 | W5 | 1.00 | 0.99 to 1.00 | 1.00 |
 

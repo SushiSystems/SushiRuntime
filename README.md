@@ -73,6 +73,7 @@ commands that rerun them.
 | 16 × 16 wavefront (us per step) | 57.5 (replay) | 57.1 | 57.1 | 64.5 |
 | 256-node chain rebuilt every time (us per node) | 3.92 (replay) | 2.50 | 2.54 | 3.40 |
 | The same, only its captures changed (us per node) | 1.94 (replay) | 1.43 | no update | no update |
+| The same values, handed over by the first kernel (us per node) | 1.06 (replay) | 1.05 | 1.05 | 1.15 |
 | 16-stage AXPY pipeline over 2^20 floats (us per step) | 231.9 (replay) | 233.1 | 233.1 | 231.6 |
 
 The third row's gain is one kernel that does nothing, which the replay records before the branches.

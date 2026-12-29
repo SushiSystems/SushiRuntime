@@ -191,7 +191,9 @@ many elements it covers, where it starts and whether it runs. A count or a start
 from a slot of a buffer that a kernel of the same step wrote, in device, shared or host memory; the
 consuming kernel reads it on the device, and the host does not read it mid-step.
 [The vocabulary README](../../modules/surface/api/include/SushiRuntime/api/vocabulary/README.md)
-has the rules.
+has the rules. A value other than a control changes without a rebuild when the kernel reads it from
+a buffer; [the replay guide](../guides/REPLAY_GUIDE.md#give-a-kernel-a-value-that-changes) shows how
+the host hands such values over.
 
 ### A graph whose set of work changes
 
