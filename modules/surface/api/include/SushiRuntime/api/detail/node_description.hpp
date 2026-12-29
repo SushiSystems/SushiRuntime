@@ -87,7 +87,7 @@ namespace SushiRuntime
         {
             StepBound,   /**< It may read host state that changes between steps. */
             Fixed,       /**< It submits the same work at every step. */
-            LateWindow,  /**< A late-bound window; recorded at capacity, it reads its controls from host words. */
+            LateWindow,  /**< Recorded at capacity; reads its late-bound controls on the device. */
             DeviceSized  /**< It launches at capacity and reads its width from a word a predecessor wrote. */
         };
 

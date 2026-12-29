@@ -89,8 +89,9 @@ participation vary every step without recompiling the graph. when() gates whethe
 all (a sleeping island, an LOD-disabled system); sized() sets how many elements it iterates, which
 must stay within the capacity its buffers were allocated for. The two compose as
 when(pred).sized(count). Each provider is called once per step, in StepMachinery::before_step(),
-on the thread that called run() or run_async(), before the step is submitted. The compiled topology is
-reused across steps and the graph compiles exactly once.
+on the thread that called run() or run_async(), before the step is submitted. A `RunBatch` on the
+worker pool calls it on a pool thread for every step after the first. The compiled topology is reused
+across steps and the graph compiles exactly once.
 
 A provider reads host state that no kernel of the same run writes. On the chain and in a replay,
 run(n) submits its steps back to back, so a provider is called while the steps before may still run.
@@ -208,7 +209,8 @@ uint32 word. The provider of from_host() must hold a callable. from_device() run
 checked_device_slot(), so no graph sees a count over a slot without an address or past its buffer.
 
 A from_host() provider and a Dynamic provider are the same type and are called at different
-points. The Dynamic one is called before the step, on the thread that called run() or run_async().
+points. The Dynamic one is called before the step, on the thread that called run() or run_async(), or
+on a pool thread in a `RunBatch`.
 The LateCount one is called inside the step, by late_count_source(), when the resolver node is
 submitted; which thread that is depends on the layer that runs the plan. It reads host state that no
 kernel of the same run writes, as a Dynamic's does.

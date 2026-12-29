@@ -126,6 +126,20 @@ The file tests ChainPlan and PendingEvent: an empty plan that does not chain unt
 | `AnUnclassifiedCompiledPlanDoesNotChain` | A compiled plan no classification has run on does not chain. |
 | `APendingEventStartsWithUnknownWidths` | A pending event's widths start unknown. |
 
+## test_single_device_check.cpp
+
+The file tests all_nodes_on_single_device(), which finds the plans whose nodes and buffers all stay on
+the default device, the fast path of placement and coherence.
+
+| Test | What it proves |
+| --- | --- |
+| `Small_SingleDeviceCheck.AcceptsGraphWhoseBuffersAreSolelyOnDefaultDevice` | Nodes whose buffers live on the default device alone take the fast path. |
+| `Small_SingleDeviceCheck.RejectsNodeWithStatedPlacementOverride` | A node with a stated placement refuses it. |
+| `Small_SingleDeviceCheck.RejectsNodeWithDeclaredSplit` | A node that declares a split refuses it. |
+| `Small_SingleDeviceCheck.RejectsWhenPlacementRulesAreActive` | Active placement rules refuse it. |
+| `Small_SingleDeviceCheck.RejectsBufferHomedOnAnotherDevice` | A buffer homed on another device refuses it. |
+| `Small_SingleDeviceCheck.RejectsBufferWithCopyOnAnotherSpace` | A buffer with a valid copy on another space refuses it. |
+
 ## test_recorded_steps.cpp
 
 `CountedSteps` is a recording of one step that sets a flag when it is destroyed and submits nothing.

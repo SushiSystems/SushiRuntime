@@ -38,7 +38,7 @@ is reported and skipped; raw CUDA always builds.
 | `--variant none\|reuse\|update\|rebuild\|record\|handed\|all` | `all` | One W4 variant; every other row's is `none` |
 | `--memory device\|shared` | `device` | Device memory, or migrating memory |
 | `--layout raced\|predicted\|every_edge\|one_lane\|lanes_K\|all` | `raced` | How a replay row lays its recording out |
-| `--launch-nodes N` | 16 | Nodes one launch of a replay records at most |
+| `--launch-nodes N` | 16 | A launch of a replay runs as many whole steps as fit in N nodes, and at least one |
 | `--samples N` | 15 | Timed samples per row |
 | `--warmup N` | 30 | Untimed samples before them; a race of three layouts needs 25 of one step |
 | `--csv FILE` | `build/default-release/graph_runtimes.csv` | The result file rows are appended to |
@@ -70,7 +70,7 @@ A row is one runtime, one path, one call shape and one workload size.
 | --- | --- | --- |
 | `sushiruntime` | `scheduler` | `RuntimeConfig::force_scheduler`: layer 0, the work-stealing scheduler |
 | `sushiruntime` | `chain` | The default graph: layer 1, one in-order queue, when the plan chains |
-| `sushiruntime` | `replay` | `Graph::allow_replay(true)`: layer 2, one recorded command graph per step |
+| `sushiruntime` | `replay` | `Graph::allow_replay(true)`: layer 2, the plan recorded as a command graph and launched whole, several steps at once when it is small |
 | `raw_cuda` | `stream` | Every node launched in build order on one non-blocking stream |
 | `raw_cuda` | `graph` | Nodes and edges added with `cudaGraphAddKernelNode`, instantiated once |
 | `raw_cuda` | `graph_idle_ends` | The same graph between two kernels of one thread that do nothing: one before every root and one after every sink |

@@ -31,7 +31,7 @@ nodes out as the fastest of a cost model's lanes, every edge and one lane, raced
 first steps (`ReplayLanes::Costed`, the default), as one lane (`Single`) or with every dependency as
 an edge (`EveryEdge`; see `docs/design/GRAPH_REPLAY/LANE_RACE.md`). Four fields narrow a replay for a
 comparison or a study: `replay_lane_count` asks for a lane count, `replay_race` turned off keeps the
-layout the cost model predicts, `replay_launch_nodes` bounds the nodes of one launch, and
+layout the cost model predicts, `replay_launch_nodes` bounds a launch's steps by their nodes, and
 `replay_unverified_backends` replays on a backend the runtime's tests have not covered. None of them
 changes the bytes a run leaves, and `RunReport::replay` says what was recorded.
 `node_name` and `labels` describe the machine to

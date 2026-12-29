@@ -43,7 +43,8 @@ records the same graph as an earlier one is dropped.
 5. The candidate with the lowest median wins, and a tie keeps the one priced lower. The queue is
    drained, the others are freed, and later submissions run the winner.
 
-A race of three candidates takes at most 130 submissions.
+A race of three candidates takes at most 130 submissions of one long run. What a shorter run has left
+after its last whole burst is not timed and comes on top.
 
 ### What phase 22 changed, and why
 

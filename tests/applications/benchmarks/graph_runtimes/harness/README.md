@@ -17,6 +17,8 @@ The file tests `run_benchmark()` over a fake catalog whose runners complete at o
 ## test_call_shape.cpp, test_memory_kind.cpp, test_rebuild_variant.cpp
 
 Each file checks the names its enumeration has on the command line and in the result file.
+`test_rebuild_variant.cpp` also checks that an update and a handed chain add another value every
+iteration and a reuse the same one.
 
 ## test_csv_report.cpp
 

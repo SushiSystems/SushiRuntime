@@ -15,14 +15,16 @@ the form that takes a `PlacementMemory` and a coordinator flag, which holds the 
 passes `InMemoryPlacementMemory`, so the classification needs no device.
 
 Any doubt leaves the plan on the scheduler. classify_chain() refuses the chain for native host work,
-a node the installed coordinator acts on, a device value read at dispatch, a node with no USM
+a node the installed coordinator acts on, a node the partitioner cut into parts, a node with no USM
 region, a region this context did not allocate, two devices, or a stated device that
 `placement_of()` refuses, which the scheduler then reports. A chained node runs on the device
 `placement_of()` gives it, so a stated device that `placement_of()` accepts wins on the chain as
-it does at dispatch. Two HOST nodes no path orders keep the plan off under `UnorderedHostWork::Refused`, a
-static plan's rule; under `InTurnWhenDisjoint`, a composed plan's, they chain when both name every
-byte they touch and share none, reads included. A HOST node only kernels leave unordered does not
-count (`docs/design/GRAPH_REPLAY/README.md`, "Task bodies the dependencies leave unordered").
+it does at dispatch. Two HOST nodes no path orders chain when both bodies promise to submit the same
+work at every run (`NodeOptions::submits_fixed_work`). Any other such pair keeps the plan off under
+`UnorderedHostWork::Refused`, a static plan's rule; under `InTurnWhenDisjoint`, a composed plan's, it
+chains when both name every byte they touch and share none, reads included. A HOST node only kernels
+leave unordered does not count (`docs/design/GRAPH_REPLAY/README.md`, "Task bodies the dependencies
+leave unordered").
 
 classify_chain() keeps the first reason it refused the chain in `ChainPlan::not_chainable`, a string
 literal, and logs it once, at `DEBUG` under `sushiruntime.execution`, where the plan is classified, so a
@@ -252,7 +254,7 @@ its own work between them. The ExecutionEngine::submit section gives the pairing
 
 The rebalancer migrates tasks between workers for throughput, but it is a background thread doing
 work mid-run and a source of run-to-run nondeterminism. A low-jitter real-time frame or a
-deterministic or replay run disables it; batch throughput leaves it on (the default).
+deterministic run leaves it off, which is the default; batch throughput may turn it on.
 set_rebalancer_enabled() is safe to call between runs.
 
 ### SchedulerExecutionEngine::reset_profiling
@@ -515,9 +517,10 @@ It changes the recording and not the bytes a run leaves
 
 ### replay_lane_count
 
-Under `Costed`, a count other than 0 records a plan wider than one node on that many lanes, or on
-fewer when the plan has no node for a lane, and starts no race. A study that asks what a lane count
-costs sets it; 0, the default, leaves the count to the cost model and the race.
+Under `Costed`, a count other than 0 records a plan wider than one node on at most that many lanes and
+starts no race. A lane stays unused when no node would finish earlier on it, and a device whose costs
+are unknown gets one lane. A study that asks what a lane count costs sets it; 0, the default, leaves
+the count to the cost model and the race.
 
 ### replay_race
 
@@ -526,8 +529,9 @@ other is recorded or timed. It is on by default.
 
 ### replay_launch_nodes
 
-replay_launch_nodes is the most nodes one launch of a replayed plan holds, 16 by default. A run of a
-fixed step count replays as many steps a launch as fit in it, and 1 keeps one step a launch.
+A run of a fixed step count replays as many whole steps a launch as fit in replay_launch_nodes nodes,
+16 by default. A plan of more than half as many nodes replays one step a launch, however large it is,
+and a value of 1 keeps every plan at one.
 
 ### replay_unverified_backends
 

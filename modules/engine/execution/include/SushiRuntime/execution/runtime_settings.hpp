@@ -118,8 +118,8 @@ namespace SushiRuntime
             bool replay_race = true;
 
             /**
-             * @brief Caps the nodes one launch of a replayed plan records, so a plan of half as
-             *        many or fewer runs several steps a launch.
+             * @brief Caps the nodes a launch of several steps records, so a replayed plan of half
+             *        as many or fewer runs several steps a launch.
              * @see docs/design/GRAPH_REPLAY/REPLAY_COST_MODEL.md
              */
             std::size_t replay_launch_nodes = 16;

@@ -246,7 +246,8 @@ The host readies each step of a launch as it readies a step of its own: it advan
 runs `before_step` and rearms the plan k times, then submits once. Every node of a replayed plan
 is `Fixed` or a late-bound window, and a `Fixed` node submits the same work at every step, so no
 copy reads what those calls change. The last `steps mod k` steps replay the one-step recording.
-Cancellation is seen between launches, so a cancelled run may finish up to k - 1 more steps.
+Cancellation is seen between launches. The launches already submitted run to their end, since the host
+does not wait between them.
 
 `prepare_launch_steps()` records the launch once per plan and keeps it beside the one-step
 recording, in the plan's `ReplayRecordings`, whose `mark_rebound()` the plan cache calls and whose

@@ -472,11 +472,11 @@ A runtime runs one graph at a time. A run entry called while another run is in f
 same runtime returns `InvalidState`.
 
 A graph of short kernels that runs many steps can be launched whole. `graph.allow_replay(true)`
-records it once as a command graph and submits that at every step;
+records it once as a command graph and submits that recording in place of the kernels;
 [the replay guide](../guides/REPLAY_GUIDE.md) says when this helps and how to see that it ran.
 
-`before_each_step(hook)` adds a callable the graph calls before each step, on the thread that
-called the run. It is where a program writes a value the next step reads.
+`before_each_step(hook)` adds a callable that runs before each step, on the thread that called the
+run or, in a `RunBatch`, on a pool thread. There a program writes a value the next step reads.
 
 ```cpp
         graph.before_each_step([&gain, &expected, &steps](std::size_t finished_steps)

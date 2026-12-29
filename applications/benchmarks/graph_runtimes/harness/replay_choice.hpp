@@ -63,7 +63,7 @@ namespace GraphRuntimes
     struct ReplayChoice
     {
             ReplayLayout layout;           /**< How the plan is laid out. */
-            std::size_t launch_nodes = 16; /**< Nodes one launch records at most. */
+            std::size_t launch_nodes = 16; /**< Nodes a launch of several steps records at most. */
     };
 
     /**

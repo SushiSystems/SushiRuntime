@@ -441,7 +441,7 @@ The file tests launch_steps() under a budget of 16 nodes.
 | `Small_LaunchBudget.AThreeNodeChainTakesTheCopiesThatFitWhole` | A three-node chain runs five. |
 | `Small_LaunchBudget.AChainOfHalfTheBudgetTakesTwoSteps` | A chain of half the budget runs two. |
 | `Small_LaunchBudget.AChainOverHalfTheBudgetTakesOneStep` | A chain one node over half the budget runs one. |
-| `Small_LaunchBudget.ALateWindowTakesOneStep` | A chain with a late window runs one, since its copies would share its host words. |
+| `Small_LaunchBudget.ALateWindowTakesOneStep` | A chain with a late window runs one, since its copies would share its words. |
 | `Small_LaunchBudget.ABudgetOfNoNodeTakesOneStep` | A budget of no node runs one. |
 
 ## test_chain_run.cpp
@@ -452,6 +452,16 @@ The file tests ChainRun: each step submits the whole chain in order, and finish(
 | --- | --- |
 | `Medium_ChainRun.EachStepRunsTheWholeChain` | Each step runs its add-one node before its times-three node: two steps give 3, then 12, which no other order gives. |
 | `Medium_ChainRun.WaitReturnsAfterTheStep` | wait() returns once the submitted step is done. |
+| `Medium_ChainRun.ProfiledHostOnlyTaskRecordsHostSpanWithoutUnreadableEventDrop` | A profiled host-only task gives a host span and no `UnreadableEvent` drop. |
+
+## test_chained_run_mark.cpp
+
+The file tests ChainedRunMark, which marks a chained or replayed run in progress on an engine.
+
+| Test | What it proves |
+| --- | --- |
+| `Small_ChainedRunMark.MarksTheRunFromItsMakingToItsEnd` | A mark begins a chained run when made and ends it when destroyed. |
+| `Small_ChainedRunMark.ARunReleasedEarlyEndsOnce` | A released mark ends the run once, neither again on a second release nor at its end. |
 
 ## test_runtime_settings.cpp
 

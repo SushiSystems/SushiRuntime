@@ -82,11 +82,10 @@ A `LateWindow` node is recorded while its `LateBindings::replay_words` points at
 the recording's block of device memory, and the pointer is cleared after it, so layer 1 never lowers
 the node to the recorded form.
 
-When the device refuses the explicit recording with a `sycl::exception`, the refusal is logged at
-`WARN` and `QueueRecordedChain` records the plan through a private in-order queue, every node
-submitted with no event dependency. What a node's own command group throws is not a refusal and
-reaches the caller. What either recording or the finalize throws there is logged once at `WARN` and
-sets the refusal; the run continues on layer 1.
+A `sycl::exception` from the explicit recording, thrown by the device or by a node's own command
+group, is logged at `WARN`, and `QueueRecordedChain` records the plan through a private in-order queue,
+every node submitted with no event dependency. Any other exception, and whatever the in-order
+recording throws, is logged once at `WARN` and sets the refusal; the run continues on layer 1.
 
 ## prepare_launch_steps
 

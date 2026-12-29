@@ -486,16 +486,18 @@ refused with `InvalidState` while any run is in flight on the runtime, a pending
 with `InvalidArgument` for two runtimes or a value for a `from_device()` count.
 
 A batch whose graphs all run as chains on one device is submitted to one in-order queue from the
-thread that calls `run_async()`, an entry that allows a replay as replays. The call returns once every
-step is submitted. The host waits in `wait()`, and inside `run_async()` for the bursts a lane race
-times.
+thread that calls `run_async()`. An entry that allows a replay runs as replays, unless it states a
+`LateCountValue`, which a recording does not take. The call returns once every step is submitted. The
+host waits in `wait()`, and inside `run_async()` for the bursts a lane race times.
 
 Any other batch goes to the worker pool, whose threads submit each step after the one before has
 ended. So does one that must call the caller's code between two steps, since that code may read what
 the step before wrote: a `before_each_step()` hook, or a provider of a `Dynamic` or of a `from_host()`
-count. An entry that gives the count a `LateCountValue` asks no provider. Both ways leave the same
-bytes. `RunReport::layer_steps` counts the steps each layer ran; `RunReport::layer` is `Replay` when
-every step was replayed, `Chain` when some were chained.
+count. An entry that gives the count a `LateCountValue` asks no provider. A graph whose partition
+times its steps keeps a batch on the pool too, and so does AdaptiveCpp, where submitted work advances
+only while a thread waits for it. Both ways leave the same bytes. `RunReport::layer_steps` counts the
+steps each layer ran; `RunReport::layer` is `Replay` when every step was replayed, `Chain` when some
+were chained.
 
 Each graph counts the batch as in flight, so its `cancel()` stops the batch and no later step starts.
 Steps already on an in-order queue run to their end, and the report says `cancelled` only when a step
@@ -556,13 +558,12 @@ section of `api/detail/README.md` says how.
 ### cancel
 
 cancel() is safe to call concurrently with a blocking run(), run_for() or run_until() executing on
-another thread: the active step drains its remaining tasks without launching new kernels and
-returns, the driver stops before the next step, and the resulting RunReport has cancelled set. It
-also stops this graph's pending run_async() step, whose report then has cancelled set. Cancellation
-is a clean stop, not an error, and cancel() is `noexcept`: the engine sets one atomic flag. A
-replayed `run(steps)` that launches several steps at once stops before its next launch, so up to
-k - 1 steps of the launch in flight still run (`docs/design/GRAPH_REPLAY/REPLAY_COST_MODEL.md`,
-phase 18).
+another thread: the driver stops before its next submission, and the resulting RunReport has cancelled
+set. On the scheduler the active step drains its remaining tasks without launching new kernels. On the
+chain and in a replay the steps already submitted run to their end; under `run(steps)` they can be
+many, since the host waits once, after the last. cancel() also stops this graph's pending run_async()
+step, whose report then has cancelled set. Cancellation is a clean stop, not an error, and cancel() is
+`noexcept`: the engine sets one atomic flag.
 
 cancel() acts only on the graph it is called on. The engine's flag belongs to the whole runtime, so
 the driver counts its own runs in flight, a blocking run from before its cancellation reset until

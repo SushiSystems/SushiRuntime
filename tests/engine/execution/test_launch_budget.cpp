@@ -45,7 +45,7 @@ using namespace SushiRuntime::Internal::Graph;
 
 namespace
 {
-    /** @brief The nodes one launch records at most in these tests. */
+    /** @brief The nodes a launch of several steps records at most in these tests. */
     constexpr std::size_t K_BUDGET = 16;
 
     /** @brief Returns a chain of @p nodes nodes of @p graph, each submitting in @p form. */

@@ -4,8 +4,9 @@
 
 How to launch a whole graph once per step, how to see that the runtime does it, and what to do when
 it does not. A replay records the graph once as a SYCL command graph and submits that recording at
-every step. [The architecture](../architecture/ARCHITECTURE.md#run) describes the layers a plan runs
-on, and [the benchmarks](../reference/BENCHMARKS.md) say what a replay gains and where it loses.
+every step, or once for several steps of a small graph.
+[The architecture](../architecture/ARCHITECTURE.md#run) describes the layers a plan runs on, and
+[the benchmarks](../reference/BENCHMARKS.md) say what a replay gains and where it loses.
 
 ## Turn it on
 
@@ -34,12 +35,14 @@ the recording:
 | `lanes`, `edges` | The size of that layout |
 | `idle_kernels` | Kernels that do nothing, recorded at the ends of a graph whose many roots or sinks make it dear to launch |
 | `steps_per_launch` | Steps one submission runs, more than one for a small graph |
-| `predicted_step_us` | The step time the cost model priced, for one step a launch |
-| `measured_step_us` | The step time measured on the plan's own steps, zero until that is done |
+| `predicted_step_us` | The step time the cost model priced, for one step a launch; zero when it priced none, as for a graph one node wide |
+| `measured_step_us` | The step time a race of layouts measured on the plan's own steps; zero until the race ends, and when there was none |
 
 `sr run sr_replay_demo` runs one graph as a chain and as a replay and prints both. By default the
-runtime times up to three layouts on the first steps of the plan and keeps the fastest, which takes at
-most 130 submissions. When you time a replay yourself, start after those, as the demo does.
+runtime times up to three layouts on the first steps of the plan and keeps the fastest. In one long
+run that takes at most 130 submissions. Shorter runs can need more between them, since what is left
+of a run after its last whole burst of 8 is not timed. When you time a replay yourself, start after
+the race, as the demo does.
 
 ## When a plan is not replayed
 
@@ -53,11 +56,11 @@ Run with `SR_LOG_LEVEL=execution=debug`. The runtime logs the reason once for ea
 | "a node reads host state at submit that may change between steps" | For a rule over a `State`, record two rules over two buffers, A to B and B to A, and run half the steps. For `Recorder::resolve()` with a count from `LateCount::from_host()`, let a kernel write the count and read it with `LateCount::from_device()` |
 | "layer 2 was not verified on the device's backend, or its driver has no command graphs" | Replays run on CUDA, on OpenCL and on SushiSYCL's CPU device. `RuntimeConfig::replay_unverified_backends` admits any device whose driver records graphs, where the runtime's tests have not run |
 | "its reuses made it record again before its replays paid for it" | Record the same captures at every reuse, or leave the replay off |
-| A record at `WARN` that a recording or a replay failed | Read its message. The plan runs as a chain until it is compiled or composed again |
+| A record at `WARN` that a recording or a replay failed | Read its message, which says what runs in its place: a recording on one lane, launches of one step, or the chain until the plan is compiled or composed again |
 
-Nothing is logged when the runtime was asked for another layer. `force_scheduler` and `force_chain` do
-that, and so does a run observer, a profiler session included: a timed run needs an event for each
-node, and a replay has one for the launch.
+The log does not say so when you asked for another layer yourself. `force_scheduler` and `force_chain`
+ask for one, and so does a run observer, a profiler session included: a timed run needs an event for
+each node, and a replay has one for the launch.
 
 ## Promise fixed work for a task body
 
@@ -77,16 +80,20 @@ promise replays the work of its first run. Kernels launched with `add()` need no
 - The host calls the providers of a `Dynamic` before it submits a step, while earlier steps may still
   run. A provider must not read what a kernel of the same run writes.
 - With a `before_each_step()` hook the runtime waits after every step and launches one step at a time.
-- `cancel()` lets a launch finish, so up to `steps_per_launch - 1` more steps run after it.
+- `cancel()` stops the next launch from being submitted. A `run(steps)` does not wait between its
+  launches, so the steps already submitted, which can be many, run to their end.
 - A kernel must not wait for another kernel. In a recording of one lane the one it waits for would
   start only after it ends.
 
 ## Record a graph again
 
-A graph that is cleared and recorded again with the same captures keeps its recording. When a capture
-changed, the runtime updates the recording in place where the device allows it. When a kernel or the
-shape changed, it records the graph again. [The rebuild workload](../reference/BENCHMARKS.md#w4-rebuild)
-times the three beside raw CUDA.
+A graph that is cleared and recorded again with the same captures keeps its recording. The first time
+a capture changes, the graph is recorded again; from then on the runtime updates the recording in
+place where the device allows it. When a kernel or the shape changed, it records the graph again. A
+graph that holds a launch over an `NdRange` or a raw command group is recorded again at every reuse,
+since the runtime cannot compare what those captured.
+[The rebuild workload](../reference/BENCHMARKS.md#w4-rebuild) times a reuse, an update and a rebuild
+beside raw CUDA.
 
 ## Give a kernel a value that changes
 
@@ -117,7 +124,7 @@ leaves stay the same under all of them.
 | `replay_lanes` | `ReplayLanes::Single` for one lane, `ReplayLanes::EveryEdge` for each dependency as an edge |
 | `replay_lane_count` | The number of lanes |
 | `replay_race` | `false` keeps the layout the cost model prices lowest and times nothing |
-| `replay_launch_nodes` | The most nodes one launch holds, and with it the steps in a launch |
+| `replay_launch_nodes` | The steps in a launch: as many whole steps as fit in this many nodes, and at least one |
 
 The comparison with raw CUDA, Taskflow and Kokkos takes the same choices as options:
 

@@ -69,7 +69,7 @@ namespace SushiRuntime
          * @brief Races the candidate layouts on a plan's own steps; off keeps the predicted one.
          */
         bool replay_race = true;
-        /** @brief Nodes one launch of a replayed plan records at most. */
+        /** @brief Nodes a launch of several steps of a replayed plan records at most. */
         std::size_t replay_launch_nodes = 16;
         /** @brief Replays on a device whose backend no test of the runtime covers. */
         bool replay_unverified_backends = false;

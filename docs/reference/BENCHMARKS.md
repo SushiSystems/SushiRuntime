@@ -246,7 +246,7 @@ to pinned memory, the graph's first kernel copies them to device memory, and eac
 own there; the guide shows [how to record
 it](../guides/REPLAY_GUIDE.md#give-a-kernel-a-value-that-changes). Every runtime makes its graph
 once, untimed, and an iteration writes the values, launches and waits. The graph has N + 1 kernels,
-and the row divides by N. All 38 rows of W4 ran again for this table. The 18 medians on graph paths
+and the row divides by N. All 38 rows of W4 ran again for this table. The 16 medians on graph paths
 that the table above also has lie within 2% of it. Microseconds per node:
 
 | Runtime | N = 16 | N = 256 |
@@ -333,7 +333,7 @@ On W2 the default records an idle kernel before the branches and takes 47.9 us a
 every edge without it takes 998 and one lane, which needs no planner, 267. The model alone picks
 eight lanes there and is 9% slower; the race corrects it. On W3 every edge is the fastest layout at
 both sizes, and the best lane count takes 1.11 times as long or more. Over the five columns the
-model's pick is at most 9.3% slower than the fastest layout measured and the race's at most 2.5%. No
+model's pick is at most 9.2% slower than the fastest layout measured and the race's at most 2.5%. No
 fixed number of lanes beats the race's pick by more than 2.5%, so on these two workloads the gain
 comes from the idle kernel and from keeping every edge, and little of it from choosing a number of
 lanes between one and all.
@@ -434,7 +434,7 @@ from the later session.
 | W4, rebuilt | 1.56 to 1.94 | 1.54 to 1.92 | 1.15 to 1.47 |
 | W5 | 1.00 | 0.99 to 1.00 | 1.00 |
 
-The scheduler, layer 0, is slower than SushiRuntime's own chain layer on every row, 1.20 to 4 times.
+The scheduler, layer 0, is slower than SushiRuntime's own chain layer on every row, 1.20 to 3.7 times.
 [REPLAY_COST_MODEL.md](../design/GRAPH_REPLAY/REPLAY_COST_MODEL.md#windows) says why its idle
 workers sleep.
 

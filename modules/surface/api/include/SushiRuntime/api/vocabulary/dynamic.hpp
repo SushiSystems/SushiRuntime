@@ -111,8 +111,8 @@ namespace SushiRuntime
 
             /**
              * @brief Sets the enable predicate on a named Dynamic.
-             * @param pred Called once before each step, on the thread that called run() or
-             *         run_async(); false skips the node that step.
+             * @param pred Called once before each step, on any thread; false skips the node that
+             *         step.
              * @return *this, for chaining.
              */
             Dynamic& when(WhenProvider pred) &
@@ -123,8 +123,8 @@ namespace SushiRuntime
 
             /**
              * @brief Sets the enable predicate while chaining inline.
-             * @param pred Called once before each step, on the thread that called run() or
-             *         run_async(); false skips the node that step.
+             * @param pred Called once before each step, on any thread; false skips the node that
+             *         step.
              * @return This Dynamic, moved out by value into the next call.
              */
             Dynamic when(WhenProvider pred) &&
@@ -135,8 +135,8 @@ namespace SushiRuntime
             /**
              * @brief Sets the live-size provider on a named Dynamic and drops any device
              *        count.
-             * @param count Called once before each step, on the thread that called run() or
-             *         run_async(); must not return more than the baked capacity.
+             * @param count Called once before each step, on any thread; must not return more
+             *         than the baked capacity.
              * @return *this, for chaining.
              */
             Dynamic& sized(CountProvider count) &
@@ -148,8 +148,8 @@ namespace SushiRuntime
 
             /**
              * @brief Sets the live-size provider while chaining inline.
-             * @param count Called once before each step, on the thread that called run() or
-             *         run_async(); must not return more than the baked capacity.
+             * @param count Called once before each step, on any thread; must not return more
+             *         than the baked capacity.
              * @return This Dynamic, moved out by value into the next call.
              */
             Dynamic sized(CountProvider count) &&
@@ -188,8 +188,8 @@ namespace SushiRuntime
             /**
              * @brief Sets the first-element provider on a named Dynamic and drops any device
              *        base.
-             * @param base Called once before each step, on the thread that called run() or
-             *         run_async(); returns the first element to iterate.
+             * @param base Called once before each step, on any thread; returns the first element
+             *         to iterate.
              * @return *this, for chaining.
              */
             Dynamic& based_at(BaseProvider base) &
@@ -201,8 +201,8 @@ namespace SushiRuntime
 
             /**
              * @brief Sets the first-element provider while chaining inline.
-             * @param base Called once before each step, on the thread that called run() or
-             *         run_async(); returns the first element to iterate.
+             * @param base Called once before each step, on any thread; returns the first element
+             *         to iterate.
              * @return This Dynamic, moved out by value into the next call.
              */
             Dynamic based_at(BaseProvider base) &&
@@ -299,8 +299,8 @@ namespace SushiRuntime
 
     /**
      * @brief Builds a Dynamic that enables its node only while @p pred is true.
-     * @param pred Called once before each step, on the thread that called run() or
-     *         run_async(); false skips the node that step.
+     * @param pred Called once before each step, on any thread; false skips the node that
+     *         step.
      * @return A Dynamic carrying the predicate, ready to pass to add().
      */
     [[nodiscard]] inline Dynamic when(Dynamic::WhenProvider pred)
@@ -310,8 +310,8 @@ namespace SushiRuntime
 
     /**
      * @brief Builds a Dynamic that sets its node's live iteration size per step.
-     * @param count Called once before each step, on the thread that called run() or
-     *         run_async(); must not return more than the baked capacity.
+     * @param count Called once before each step, on any thread; must not return more
+     *         than the baked capacity.
      * @return A Dynamic carrying the size provider, ready to pass to add().
      */
     [[nodiscard]] inline Dynamic sized(Dynamic::CountProvider count)
@@ -334,8 +334,8 @@ namespace SushiRuntime
 
     /**
      * @brief Builds a Dynamic whose node starts at a per-step element offset.
-     * @param base Called once before each step, on the thread that called run() or
-     *         run_async(); returns the first element to iterate.
+     * @param base Called once before each step, on any thread; returns the first element
+     *         to iterate.
      * @see modules/surface/api/include/SushiRuntime/api/vocabulary/README.md
      */
     [[nodiscard]] inline Dynamic based_at(Dynamic::BaseProvider base)

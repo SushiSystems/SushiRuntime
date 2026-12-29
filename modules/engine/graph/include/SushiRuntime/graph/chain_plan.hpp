@@ -64,10 +64,9 @@ namespace SushiRuntime
         /**
          * @brief Records whether a compiled plan can run as an in-order chain, and how.
          *
-         * A plan is chainable when every node submits device work, every node's
-         * data lives on one device, and no node reads on the host at dispatch a
-         * value a predecessor wrote on the device (spec
-         * docs/design/GRAPH_REPLAY/README.md §C).
+         * A plan is chainable when every node submits device work, every node's data lives on
+         * one device, and a chain may run its unordered host nodes in turn.
+         * @see modules/engine/execution/README.md
          */
         struct ChainPlan
         {

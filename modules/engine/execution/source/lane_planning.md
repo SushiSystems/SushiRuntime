@@ -36,8 +36,9 @@ Fewer edges mean fewer dependencies the device resolves at every replay.
 
 - **the step of a graph with one root and one sink:** the larger of `launch_ns`, the host's launch,
   and the device's time, which is `gap_ns` between two steps and then the makespan of the recorded
-  nodes. A node starts right after the source it continues, and `edge_ns` later when it has to wait
-  for a source another node continues. Two nodes start at least `issue_ns` apart;
+  nodes. A node continues the latest-finished of its sources that no other node continues, and starts
+  right after it; it waits `edge_ns` after each of its other sources. Two nodes start at least
+  `issue_ns` apart;
 - **the plan's ends:** `root_ns` for each root past the first or `sink_ns` for each sink past the
   first, whichever comes to more.
 
@@ -138,8 +139,9 @@ All are recorded and replayed twice before the first is timed. Five rounds then 
 once, 8 replays back to back, and a shape's time is its median over the rounds; a clock that rises
 during the probe so raises every shape alike. The shapes that price a join or a branch have one root
 and one sink, and the two that price a root or a sink are compared with the fork and join of as many
-branches, so a term is not charged for another's work. A negative term is clamped to zero. The
-graphs are freed last to first, which keeps the probe from slowing the plans recorded after it
+branches, so a term is not charged for another's work. A negative term is clamped to zero, and
+`node_ns` to at least 1 ns. The graphs are freed last to first, which keeps the probe from slowing the
+plans recorded after it
 ([measured](../../../../docs/design/GRAPH_REPLAY/ROOTS_AND_SINKS.md#the-order-the-probe-frees-its-graphs-in)).
 A probe that throws is logged at `WARN` and the device keeps no costs.
 

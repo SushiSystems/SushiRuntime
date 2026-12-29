@@ -45,7 +45,7 @@ namespace SushiRuntime
         /**
          * @brief Returns how many steps of a replayed plan one launch runs.
          * @param chain The chain record of a plan replay_refusal() accepted.
-         * @param node_budget The nodes one launch records at most.
+         * @param node_budget The nodes a launch of several steps records at most.
          * @return @p node_budget over the chain's node count, or 1 when that is under two or a node
          *         is late-bound.
          * @see docs/design/GRAPH_REPLAY/REPLAY_COST_MODEL.md

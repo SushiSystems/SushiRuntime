@@ -82,7 +82,7 @@ namespace ReplayTests
         /** @brief Counts more steps than a recording keeps copies of its windows in flight. */
         constexpr std::size_t K_LONG_RUN = 100;
 
-        /** @brief Counts the nodes one launch of the default runtime records at most. */
+        /** @brief Counts the nodes a launch of several steps records at most by default. */
         const std::size_t K_LAUNCH_NODES = RuntimeConfig{}.replay_launch_nodes;
 
         /** @brief Counts the steps of one launch of a one-node plan and three more. */

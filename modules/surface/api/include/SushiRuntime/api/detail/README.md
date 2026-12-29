@@ -441,8 +441,8 @@ is inside the command group their header builds.
 copies it onto `Node::submit_form`. A launch, a captured launch and a raw command group are `Fixed`,
 an `add_dynamic` window is `LateWindow`, a launch sized on the device is `DeviceSized`, and every
 other description stays `StepBound`, which a recording refuses (`docs/design/GRAPH_REPLAY/README.md`,
-"What a recording refuses"). `resolver_submit_form()` picks the form of a late-count resolver: `Fixed`,
-unless a host provider feeds one of its counts, which must be asked at every step.
+"What a recording refuses"). `NodeOptions::submits_fixed_work` makes a task body's node `Fixed`, and
+`resolver_submit_form()` a late-count resolver, unless a host provider feeds one of its counts.
 
 `fingerprint` is the `CaptureFingerprint` of the closure the node runs, which the library copies onto
 `Node::capture_fingerprint` when it adds or rebinds the node and resets when it releases the work.

@@ -580,11 +580,11 @@ rules (`modules/engine/execution/README.md`), so a run of a chainable plan is su
 thread in one topological order of the whole composed DAG, edges across regions included, and
 `RunReport::layer` names `ExecutionLayer::Chain`. A composition that adds or drops a region classifies
 the plan again. The opt-in also states that the graph's task bodies keep the add_task contract: they
-wait for nothing and touch only the regions they name. So two task bodies the composed plan leaves
-unordered chain, run in turn on the calling thread, when they name every byte they touch and share
-none, reads included, where a static graph keeps such a pair on the scheduler
-(`docs/design/GRAPH_REPLAY/README.md`). A plan that does not classify, such as one holding native
-host work or two unordered task bodies that read one buffer, runs on the scheduler, and so does every run of a runtime built with `RuntimeConfig::force_scheduler`. A run that
+wait for nothing and touch only the regions they name. So two unordered task bodies chain, run in turn
+on the calling thread, when they name every byte they touch and share none, reads included. A static
+graph keeps such a pair on the scheduler (`docs/design/GRAPH_REPLAY/README.md`), unless both promise
+`submits_fixed_work`, which chains a pair in either graph. A plan that does not classify runs on the
+scheduler, and so does every run of a runtime built with `RuntimeConfig::force_scheduler`. A run that
 records device timing keeps one event per node on the chain, as a static graph's does. A step started
 with `run_async()` runs on the scheduler either way; a `RunBatch` takes the chain as `run()` does.
 
