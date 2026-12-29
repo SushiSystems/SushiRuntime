@@ -337,6 +337,14 @@ block two threads that wait inside it. Ask the event for
 [The sycl module](../../modules/foundation/sycl/README.md#wait-and-wait_and_throw) counts the runs
 that blocked.
 
+**A program on Windows stops for good while it opens the devices.** The machine has an NVIDIA GPU
+beside Intel's OpenCL CPU runtime. The first context on the CPU device makes that runtime load
+`tbb12.dll`, which checks a signature while the loader's lock is held. A thread of the NVIDIA driver
+that checks a signature at the same moment holds the lock this check needs, and waits for the loader.
+No lock of SushiRuntime takes part. On a loaded machine about 1 in 500 starts of this repository's
+test programs stopped so. Start the program again, or leave the CPU device out with
+`ONEAPI_DEVICE_SELECTOR=!opencl:cpu`, under which `tbb12.dll` is not loaded.
+
 **The process stops in `Runtime::create()` with a message naming two versions.** The loader
 found a shared library of another release. See §5.
 
