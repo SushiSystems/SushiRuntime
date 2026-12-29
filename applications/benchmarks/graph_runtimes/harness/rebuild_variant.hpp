@@ -45,7 +45,8 @@ namespace GraphRuntimes
         Reuse,   /**< The same graph is recorded; a runtime may keep its plan or executable. */
         Update,  /**< As Reuse, but every kernel captures another value than the time before. */
         Rebuild, /**< The plan or executable is built from nothing every iteration. */
-        Record   /**< As Rebuild; the first replayed step is timed against the second. */
+        Record,  /**< As Rebuild; the first replayed step is timed against the second. */
+        Handed   /**< As Update, but the graph's first kernel hands the others their values. */
     };
 
     /** @brief Returns the name a variant has in the CSV. */
@@ -60,19 +61,22 @@ namespace GraphRuntimes
             case RebuildVariant::Rebuild:
                 return "rebuild";
             case RebuildVariant::Record:
+                return "record";
+            case RebuildVariant::Handed:
                 break;
         }
-        return "record";
+        return "handed";
     }
 
     /**
      * @brief Returns what every kernel of the chain adds in @p iteration: one, and under Update
-     *        one and two in turn.
+     *        and Handed one and two in turn.
      */
     [[nodiscard]] inline std::int32_t chain_increment(RebuildVariant variant,
                                                       std::size_t iteration) noexcept
     {
-        const bool raised = variant == RebuildVariant::Update && iteration % 2 == 1;
-        return raised ? K_CHAIN_INCREMENT + 1 : K_CHAIN_INCREMENT;
+        const bool changes =
+            variant == RebuildVariant::Update || variant == RebuildVariant::Handed;
+        return changes && iteration % 2 == 1 ? K_CHAIN_INCREMENT + 1 : K_CHAIN_INCREMENT;
     }
 } // namespace GraphRuntimes

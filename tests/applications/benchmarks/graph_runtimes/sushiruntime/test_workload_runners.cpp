@@ -107,3 +107,12 @@ TEST(Medium_WorkloadRunners, TheRecordVariantMatchesItsOracleAndTimesItself)
     expect_oracle(*recorded);
     EXPECT_TRUE(recorded->timed_micros().has_value());
 }
+
+/** @brief Tests that the handed variant matches the chain's oracle when its values change. */
+TEST(Medium_WorkloadRunners, TheHandedVariantMatchesItsOracle)
+{
+    const std::unique_ptr<WorkloadRunner> handed =
+        make_handed_runner(cpu_row(RuntimePath::Replay, Workload::Rebuild, 4));
+
+    expect_oracle(*handed);
+}

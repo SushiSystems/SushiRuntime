@@ -48,7 +48,7 @@ namespace GraphRuntimes
         std::optional<std::size_t> steps;   /**< Steps per sample in place of the defaults. */
         std::string path = "all";           /**< One path, such as replay or graph, or all. */
         std::string shape = "all";          /**< steps, each, or all. */
-        std::string variant = "all";        /**< none, reuse, rebuild, record, or all. */
+        std::string variant = "all";        /**< none, a rebuild variant's name, or all. */
         std::string layout = "raced";       /**< The layout of the replay rows, or all of them. */
         std::size_t launch_nodes = 16;      /**< Nodes one launch of a replay records at most. */
         MemoryKind memory = MemoryKind::Device; /**< Where every row's arrays live. */

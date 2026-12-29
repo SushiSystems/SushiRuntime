@@ -37,6 +37,7 @@
 #include "benchmark_driver.hpp"
 #include "contender_catalog.hpp"
 #include "cuda_device_name.cuh"
+#include "handed_runner.cuh"
 #include "program_runners.cuh"
 #include "taskflow_graph_backend.cuh"
 
@@ -52,7 +53,8 @@ int main(int argc, char** argv)
         {"graph",
          &make_step_runner<TaskflowGraphBackend>,
          {{RebuildVariant::Rebuild,
-           &make_rebuild_runner<TaskflowGraphBackend, RebuildVariant::Rebuild>}}});
+           &make_rebuild_runner<TaskflowGraphBackend, RebuildVariant::Rebuild>},
+          {RebuildVariant::Handed, &make_handed_runner<TaskflowGraphBackend>}}});
     ContenderCatalog catalog("taskflow", version, std::move(paths), &cuda_device_name);
     const std::vector<std::string> arguments(argv + 1, argv + argc);
     return run_benchmark("taskflow_graph_runtimes", arguments, catalog);

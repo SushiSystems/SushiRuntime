@@ -75,6 +75,12 @@ namespace GraphRuntimes
      */
     [[nodiscard]] std::unique_ptr<WorkloadRunner> make_record_runner(const RowSetup& setup);
 
+    /**
+     * @brief Returns the runner of the rebuild workload's handed variant, W4 whose first kernel
+     *        copies the values the others add, so that no capture changes.
+     */
+    [[nodiscard]] std::unique_ptr<WorkloadRunner> make_handed_runner(const RowSetup& setup);
+
     /** @brief Returns the runner of the pipeline workload, W5. */
     [[nodiscard]] std::unique_ptr<WorkloadRunner> make_pipeline_runner(const RowSetup& setup);
 } // namespace GraphRuntimes

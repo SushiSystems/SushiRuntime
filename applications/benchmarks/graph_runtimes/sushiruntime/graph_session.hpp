@@ -38,6 +38,7 @@
 
 #include <SushiRuntime/api/data/buffer.hpp>
 #include <SushiRuntime/api/data/device_index.hpp>
+#include <SushiRuntime/api/data/residency.hpp>
 #include <SushiRuntime/api/graph/graph.hpp>
 #include <SushiRuntime/api/runtime/runtime.hpp>
 #include <SushiRuntime/core/span.hpp>
@@ -80,10 +81,22 @@ namespace GraphRuntimes
             [[nodiscard]] std::optional<SushiRuntime::Buffer<T>> filled_buffer(
                 const std::vector<T>& initial)
             {
+                return filled_buffer_in(residency_, initial);
+            }
+
+            /**
+             * @brief Allocates a buffer in @p residency, whatever the session's memory kind says,
+             *        and writes @p initial into it.
+             * @return Nothing, with the failure recorded, when either step fails.
+             */
+            template <class T>
+            [[nodiscard]] std::optional<SushiRuntime::Buffer<T>> filled_buffer_in(
+                SushiRuntime::Residency residency, const std::vector<T>& initial)
+            {
                 if (!is_ready())
                     return std::nullopt;
                 SushiRuntime::Result<SushiRuntime::Buffer<T>> made =
-                    runtime_->buffer<T>(initial.size(), device_, residency_);
+                    runtime_->buffer<T>(initial.size(), device_, residency);
                 if (!made)
                 {
                     fail(made.error().message);

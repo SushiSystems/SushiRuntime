@@ -23,7 +23,7 @@
 
 /**
  * @file chain_recording.hpp
- * @brief Declares the recording of the chain the chain and rebuild workloads run.
+ * @brief Declares the two recordings of the chain the chain and rebuild workloads run.
  * @author Mustafa Garip
  */
 
@@ -44,4 +44,16 @@ namespace GraphRuntimes
      */
     void record_chain(SushiRuntime::Graph& graph, const SushiRuntime::Buffer<std::int32_t>& values,
                       std::size_t nodes, std::int32_t increment);
+
+    /**
+     * @brief Records one kernel that copies @p nodes increments from @p given to @p handed, then
+     *        the chain of record_chain(), whose k-th kernel reads its increment from element k of
+     *        @p handed; no kernel captures an increment.
+     * @pre @p values holds nodes + 1 elements, @p given and @p handed hold nodes each, and a
+     *      kernel can read @p given.
+     */
+    void record_handed_chain(SushiRuntime::Graph& graph,
+                             const SushiRuntime::Buffer<std::int32_t>& values,
+                             const SushiRuntime::Buffer<std::int32_t>& given,
+                             const SushiRuntime::Buffer<std::int32_t>& handed, std::size_t nodes);
 } // namespace GraphRuntimes

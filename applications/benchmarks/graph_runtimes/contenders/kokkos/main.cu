@@ -37,6 +37,7 @@
 #include "benchmark_driver.hpp"
 #include "contender_catalog.hpp"
 #include "cuda_device_name.cuh"
+#include "handed_runner.cuh"
 #include "kokkos_graph_backend.cuh"
 #include "kokkos_stream_backend.cuh"
 #include "program_runners.cuh"
@@ -56,7 +57,8 @@ int main(int argc, char** argv)
         {"graph",
          &make_step_runner<KokkosGraphBackend>,
          {{RebuildVariant::Rebuild,
-           &make_rebuild_runner<KokkosGraphBackend, RebuildVariant::Rebuild>}}});
+           &make_rebuild_runner<KokkosGraphBackend, RebuildVariant::Rebuild>},
+          {RebuildVariant::Handed, &make_handed_runner<KokkosGraphBackend>}}});
     ContenderCatalog catalog("kokkos", version, std::move(paths), &cuda_device_name);
     const std::vector<std::string> arguments(argv + 1, argv + argc);
     return run_benchmark("kokkos_graph_runtimes", arguments, catalog);

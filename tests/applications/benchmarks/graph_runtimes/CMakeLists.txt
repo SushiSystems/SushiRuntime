@@ -43,6 +43,7 @@ sushiruntime_add_test_program(NAME sr_graph_runtimes_tests MODULE graph_runtimes
         "${comparison_root}/contenders/common/contender_catalog.cpp"
         "${comparison_root}/sushiruntime/chain_runner.cpp"
         "${comparison_root}/sushiruntime/graph_session.cpp"
+        "${comparison_root}/sushiruntime/handed_runner.cpp"
         "${comparison_root}/sushiruntime/rebuild_runner.cpp"
         "${comparison_root}/sushiruntime/record_runner.cpp"
         "${comparison_root}/sushiruntime/sushiruntime_catalog.cpp"

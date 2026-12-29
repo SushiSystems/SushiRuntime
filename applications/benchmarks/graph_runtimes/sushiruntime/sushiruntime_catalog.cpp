@@ -68,11 +68,13 @@ namespace GraphRuntimes
             return Make(setup);
         }
 
-        /** @brief Returns the runner of a rebuild row: the record runner or a rebuild runner. */
+        /** @brief Returns the runner of a rebuild row: its variant's own, or a rebuild runner. */
         std::unique_ptr<WorkloadRunner> rebuilt(const RowSetup& setup, RebuildVariant variant)
         {
             if (variant == RebuildVariant::Record)
                 return make_record_runner(setup);
+            if (variant == RebuildVariant::Handed)
+                return make_handed_runner(setup);
             return make_rebuild_runner(setup, variant);
         }
 
@@ -125,8 +127,8 @@ namespace GraphRuntimes
 
         /**
          * @brief Returns the layers SushiRuntime's rows run on, each with the reuse, update and
-         *        rebuild variants, and the replay, which alone records, with the record variant
-         *        too.
+         *        rebuild variants, and the replay, which alone records, with the record and
+         *        handed variants too.
          */
         std::vector<PathRows> runtime_paths()
         {
@@ -136,7 +138,10 @@ namespace GraphRuntimes
                 std::vector<RebuildVariant> rebuilds{
                     RebuildVariant::Reuse, RebuildVariant::Update, RebuildVariant::Rebuild};
                 if (path == RuntimePath::Replay)
+                {
                     rebuilds.push_back(RebuildVariant::Record);
+                    rebuilds.push_back(RebuildVariant::Handed);
+                }
                 paths.push_back({runtime_path_name(path), std::move(rebuilds)});
             }
             return paths;

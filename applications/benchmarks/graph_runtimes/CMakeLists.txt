@@ -19,6 +19,7 @@ set(device_sources
 set(sycl_host_sources
     sushiruntime/chain_runner.cpp
     sushiruntime/graph_session.cpp
+    sushiruntime/handed_runner.cpp
     sushiruntime/main.cpp
     sushiruntime/rebuild_runner.cpp
     sushiruntime/record_runner.cpp

@@ -23,7 +23,7 @@
 
 /**
  * @file workload_functors.cuh
- * @brief Declares the four per-index bodies the contenders' workloads are built from.
+ * @brief Declares the per-index bodies the contenders' workloads are built from.
  * @author Mustafa Garip
  */
 
@@ -47,6 +47,33 @@ namespace GraphRuntimes
         __host__ __device__ void operator()(std::size_t) const
         {
             out[0] = in[0] + increment;
+        }
+    };
+
+    /** @brief Sets out[i] to in[i]: the first kernel of a handed chain. */
+    struct CopyValue
+    {
+        const std::int32_t* in; /**< The values the host wrote. */
+        std::int32_t* out;      /**< Their copy in device memory. */
+
+        /** @brief Copies element @p i. */
+        __host__ __device__ void operator()(std::size_t i) const
+        {
+            out[i] = in[i];
+        }
+    };
+
+    /** @brief Sets out[0] to in[0] plus what it finds at increment: a handed chain node. */
+    struct AddHandedValue
+    {
+        const std::int32_t* in;        /**< The element read. */
+        std::int32_t* out;             /**< The element written. */
+        const std::int32_t* increment; /**< Where the value added lies. */
+
+        /** @brief Runs the body; the index is unused, the launch has one item. */
+        __host__ __device__ void operator()(std::size_t) const
+        {
+            out[0] = in[0] + *increment;
         }
     };
 

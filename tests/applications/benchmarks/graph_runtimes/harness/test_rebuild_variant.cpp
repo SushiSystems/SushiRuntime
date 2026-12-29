@@ -42,6 +42,7 @@ TEST(Small_RebuildVariant, EachVariantHasItsColumnName)
     EXPECT_EQ(std::string(rebuild_variant_name(RebuildVariant::Update)), "update");
     EXPECT_EQ(std::string(rebuild_variant_name(RebuildVariant::Rebuild)), "rebuild");
     EXPECT_EQ(std::string(rebuild_variant_name(RebuildVariant::Record)), "record");
+    EXPECT_EQ(std::string(rebuild_variant_name(RebuildVariant::Handed)), "handed");
 }
 
 /** @brief Tests that no iteration of an update adds what the one before it added. */
@@ -51,6 +52,15 @@ TEST(Small_RebuildVariant, AnUpdateAddsAnotherValueEveryIteration)
               chain_increment(RebuildVariant::Update, 1));
     EXPECT_NE(chain_increment(RebuildVariant::Update, 1),
               chain_increment(RebuildVariant::Update, 2));
+}
+
+/** @brief Tests that no iteration of a handed chain adds what the one before it added. */
+TEST(Small_RebuildVariant, AHandedChainAddsAnotherValueEveryIteration)
+{
+    EXPECT_NE(chain_increment(RebuildVariant::Handed, 0),
+              chain_increment(RebuildVariant::Handed, 1));
+    EXPECT_NE(chain_increment(RebuildVariant::Handed, 1),
+              chain_increment(RebuildVariant::Handed, 2));
 }
 
 /** @brief Tests that a reuse adds one in every iteration, so its captures never change. */

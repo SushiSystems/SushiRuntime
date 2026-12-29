@@ -53,3 +53,23 @@ TEST(Medium_ChainRecording, OneStepOfFourNodesEndsAtFour)
     ASSERT_TRUE(tail.has_value()) << session.failure();
     EXPECT_EQ(tail->front(), 4);
 }
+
+/** @brief Tests that a handed chain adds the values the host gave, one a kernel. */
+TEST(Medium_ChainRecording, OneStepOfAHandedChainAddsEveryGivenValue)
+{
+    GraphSession session(RuntimePath::Chain, MemoryKind::Device, SushiRuntime::DeviceKind::CPU);
+    const std::optional<SushiRuntime::Buffer<std::int32_t>> values =
+        session.filled_buffer(std::vector<std::int32_t>(5, 0));
+    const std::optional<SushiRuntime::Buffer<std::int32_t>> given = session.filled_buffer_in(
+        SushiRuntime::Residency::Host, std::vector<std::int32_t>{1, 20, 300, 4000});
+    const std::optional<SushiRuntime::Buffer<std::int32_t>> handed =
+        session.filled_buffer(std::vector<std::int32_t>(4, 0));
+    ASSERT_TRUE(values && given && handed) << session.failure();
+    record_handed_chain(session.graph(), *values, *given, *handed, 4);
+
+    ASSERT_EQ(session.run(CallShape::Steps, 1), SampleStatus::Completed) << session.failure();
+    const std::optional<std::vector<std::int32_t>> after = session.read_back(*values, {0, 5});
+
+    ASSERT_TRUE(after.has_value()) << session.failure();
+    EXPECT_EQ(*after, (std::vector<std::int32_t>{0, 1, 21, 321, 4321}));
+}
