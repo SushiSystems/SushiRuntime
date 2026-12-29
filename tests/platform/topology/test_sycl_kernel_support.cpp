@@ -66,24 +66,37 @@ namespace
         }
     }
 
-    /** @brief Names the first device on which the answer and the launch disagree, or returns nothing. */
-    std::string first_disagreement()
+    /** @brief Names the devices of @p listed that SYCLKernelSupport says run kernels. */
+    std::vector<std::string> devices_said_to_run(const std::vector<DeviceDescriptor>& listed)
     {
-        SYCLDeviceEnumerator enumerator;
         SYCLKernelSupport kernels;
-        const std::vector<sycl::device> devices = sycl_devices();
-        const std::vector<DeviceDescriptor> listed = enumerator.enumerate().value();
+        std::vector<std::string> names;
         for (const DeviceDescriptor& device : listed)
         {
-            if (kernels.runs_kernels(device) != writes_a_word(devices[device.id]))
-                return device.name;
+            if (kernels.runs_kernels(device))
+                names.push_back(device.name);
         }
-        return {};
+        return names;
+    }
+
+    /** @brief Names the devices of @p listed on which a kernel launched and wrote its word. */
+    std::vector<std::string> devices_that_ran(const std::vector<DeviceDescriptor>& listed)
+    {
+        const std::vector<sycl::device> devices = sycl_devices();
+        std::vector<std::string> names;
+        for (const DeviceDescriptor& device : listed)
+        {
+            if (writes_a_word(devices[device.id]))
+                names.push_back(device.name);
+        }
+        return names;
     }
 } // namespace
 
 /** @brief Tests that the answer for each device is whether a kernel really runs there. */
 TEST(Medium_SYCLKernelSupport, ADeviceRunsKernelsExactlyWhenOneLaunches)
 {
-    EXPECT_EQ(first_disagreement(), "");
+    SYCLDeviceEnumerator enumerator;
+    const std::vector<DeviceDescriptor> listed = enumerator.enumerate().value();
+    EXPECT_EQ(devices_said_to_run(listed), devices_that_ran(listed));
 }
