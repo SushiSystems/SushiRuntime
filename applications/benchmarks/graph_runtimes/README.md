@@ -115,12 +115,11 @@ and one sink already.
 
 `handed` does the work of `update` without a changed capture. The host writes the N values to pinned
 host memory, the graph's first kernel copies them to device memory, and each kernel of the chain
-reads its own from there. Every kernel captures the same addresses in every iteration. SushiRuntime
-records the same graph each time, as under `reuse`, and its replay keeps the command graph. The
-contenders prepare their graph once, untimed, so an iteration of theirs writes the values, launches
-and waits. The row divides by N like the others, although its graph has N + 1 kernels. The replay
-and every contender's `graph` path have it; the scheduler and the chain submit each kernel with its
-captures anyway.
+reads its own from there. Every kernel captures the same addresses in every iteration, so nobody
+records or updates again: each runtime makes its graph once, untimed, and an iteration writes the
+values, launches and waits. The row divides by N like the others, although its graph has N + 1
+kernels. The replay and every contender's `graph` path have it; the scheduler and the chain submit
+each kernel with its captures anyway.
 
 `record` is the replay's alone. Each iteration renames the last rule and compiles the plan, untimed,
 then runs one step twice. The first run records and finalizes the command graph and replays it; the

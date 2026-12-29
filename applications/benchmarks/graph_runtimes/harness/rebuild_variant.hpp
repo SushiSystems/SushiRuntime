@@ -46,7 +46,7 @@ namespace GraphRuntimes
         Update,  /**< As Reuse, but every kernel captures another value than the time before. */
         Rebuild, /**< The plan or executable is built from nothing every iteration. */
         Record,  /**< As Rebuild; the first replayed step is timed against the second. */
-        Handed   /**< As Update, but the graph's first kernel hands the others their values. */
+        Handed   /**< The graph is kept; its first kernel hands the others the changed values. */
     };
 
     /** @brief Returns the name a variant has in the CSV. */

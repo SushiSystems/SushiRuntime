@@ -51,13 +51,16 @@ namespace GraphRuntimes
     namespace
     {
         /**
-         * @brief Writes the iteration's values to host memory, clears the graph, records the
-         *        chain that is handed them and runs it once, every iteration.
+         * @brief Records the chain that is handed its values once, then writes the iteration's
+         *        values to host memory and runs the chain once, every iteration.
          */
         class HandedRunner final : public WorkloadRunner
         {
             public:
-                /** @brief Places the counters, the values the host writes and the kernels' copy. */
+                /**
+                 * @brief Places the counters, the values the host writes and the kernels' copy, and
+                 *        records the chain.
+                 */
                 explicit HandedRunner(const RowSetup& setup)
                     : session_(setup.path, setup.memory, setup.device, setup.replay),
                       workload_(setup.workload)
@@ -74,22 +77,20 @@ namespace GraphRuntimes
                     values_ = std::move(*values);
                     given_ = std::move(*given);
                     handed_ = std::move(*handed);
+                    record_handed_chain(session_.graph(), values_, given_, handed_, workload_.size);
                 }
 
                 SampleStatus run_sample() override
                 {
                     for (std::size_t i = 0; i < workload_.steps; ++i)
                     {
-                        // A failed setup or run leaves no graph to record on.
+                        // A failed setup or run leaves no graph to run.
                         if (!session_.is_ready())
                             return SampleStatus::Failed;
                         increment_ = chain_increment(RebuildVariant::Handed, iteration_);
                         ++iteration_;
                         const SushiRuntime::span<std::int32_t> given = given_.host();
                         std::fill(given.begin(), given.end(), increment_);
-                        SushiRuntime::Graph& graph = session_.graph();
-                        graph.clear();
-                        record_handed_chain(graph, values_, given_, handed_, workload_.size);
                         if (session_.run(CallShape::Each, 1) != SampleStatus::Completed)
                             return SampleStatus::Failed;
                     }
