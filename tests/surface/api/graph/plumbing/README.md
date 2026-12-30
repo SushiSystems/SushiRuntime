@@ -401,8 +401,8 @@ first, which prices its replays. Both tests skip where the processor's backend d
 
 | Test | What it proves |
 | --- | --- |
-| `TwoRuntimesThatRecordAtOnceKeepTheirOwnArguments` | Both runtimes replay, and every word of both buffers holds its own sum. |
-| `ARecordingBesideAnotherRuntimesSubmissionsKeepsItsOwnArguments` | One replays and the other launches on the chain, with the same result. |
+| `TwoRuntimesThatRecordAtOnceKeepTheirOwnArguments` | Both runtimes allow replay, and every word of both buffers holds its own sum. |
+| `ARecordingBesideAnotherRuntimesSubmissionsKeepsItsOwnArguments` | One runtime allows replay and the other does not, with the same result. |
 
 ## test_step_driver/test_run_placement.cpp
 

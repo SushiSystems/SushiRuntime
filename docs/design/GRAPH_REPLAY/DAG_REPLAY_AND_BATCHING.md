@@ -106,15 +106,15 @@ the process shares, and with it each kernel object: DPC++ keeps one per kernel n
 A kernel object holds the arguments set last. A launch sets them and starts the kernel under the
 kernel's lock, but finalizing a command graph sets them without that lock until
 [intel/llvm #23995](https://github.com/intel/llvm/pull/23995), which neither release v7.2.1 nor oneAPI
-2026.3 has. A runtime has one run in flight, which does not keep a second runtime of the process from
-launching or recording the same kernel at that moment. One then runs with the other's arguments, and
+2026.3 has. Nothing in one runtime keeps a second runtime of the process from launching or recording
+the same kernel at that moment. One then runs with the other's arguments, and
 nothing reports it. Two runtimes that recorded the same kernel at once on the processor left wrong
 sums in 12 of 12 runs (`test_concurrent_replay.cpp`; intel/llvm clang 21, Windows).
 
 The context also states who owns what: the runtime owns its queues and its memory, and USM is valid in
 one context. The split therefore stays when every toolchain has the fix. It costs two things. A kernel
 is built once per runtime instead of once per process, and USM does not pass from one runtime to
-another. Devices of one platform keep one context, since a copy or a node between two of them needs it.
+another. Devices of one platform keep one context, so a copy between two of them stays one `memcpy`.
 
 A lock around recording and launching was set aside: a task body launches kernels the runtime does not
 see, and a body that runs a second runtime would wait for itself.

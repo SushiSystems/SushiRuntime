@@ -345,12 +345,13 @@ No lock of SushiRuntime takes part. On a loaded machine about 1 in 500 starts of
 test programs stopped so. Start the program again, or leave the CPU device out with
 `ONEAPI_DEVICE_SELECTOR=!opencl:cpu`, under which `tbb12.dll` is not loaded.
 
-**A kernel fails or computes wrong values over memory you allocated through SYCL yourself.** Each
-`Runtime` makes its own SYCL context, one per platform, and USM is valid in the context it was
-allocated in. A `sycl::queue` you make from a device is in the platform's default context, and another
-`Runtime` is in its own, so neither one's memory belongs in this runtime's kernels. Take the memory
-from `runtime.buffer()`, or allocate it with the queue `runtime.advanced().queue(device)` returns
-before you hand it to `Interop::borrow()`. Between two runtimes, copy through the host.
+**Memory you allocated with a `sycl::queue` of your own does not belong in a runtime's kernels.** A
+`Runtime` makes one SYCL context for each platform of its devices, and USM is valid only in the context
+it was allocated in; SYCL does not say what a kernel of another context does with it. A `sycl::queue`
+you make from a device is in the platform's default context, and another `Runtime` is in its own.
+Take the memory from `runtime.buffer()`, or allocate it with the queue
+`runtime.advanced().queue(device)` returns before you hand it to `Interop::borrow()`. Between two
+runtimes, copy through the host.
 
 **The process stops in `Runtime::create()` with a message naming two versions.** The loader
 found a shared library of another release. See §5.
