@@ -20,7 +20,9 @@ pytestmark = pytest.mark.medium
 GPU_DIR = Path(__file__).resolve().parents[2] / "cmake" / "gpu"
 
 
-def _configure(tmp_path: Path, **cache) -> subprocess.CompletedProcess:
+def _configure(tmp_path: Path, brings_tools_for: str = "none",
+               **cache) -> subprocess.CompletedProcess:
+    """Configure for a toolchain that has tools of its own for devices named *brings_tools_for*."""
     source = tmp_path / "project"
     source.mkdir(exist_ok=True)
     (source / "CMakeLists.txt").write_text(
@@ -34,6 +36,12 @@ def _configure(tmp_path: Path, **cache) -> subprocess.CompletedProcess:
         "    set(${out} TRUE PARENT_SCOPE)\n"
         "    if(device STREQUAL \"amd_gpu_gfx1250\")\n"
         "        set(${out} FALSE PARENT_SCOPE)\n"
+        "    endif()\n"
+        "endfunction()\n"
+        "function(sushi_sycl_brings_gpu_tools out device)\n"
+        "    set(${out} FALSE PARENT_SCOPE)\n"
+        f"    if(device MATCHES \"^{brings_tools_for}\")\n"
+        "        set(${out} TRUE PARENT_SCOPE)\n"
         "    endif()\n"
         "endfunction()\n"
         "function(sushi_sycl_portable_devices out)\n"
@@ -129,6 +137,19 @@ def test_a_gpu_that_is_asked_for_without_its_toolkit_is_named(tmp_path):
     assert result.returncode == 0, result.stderr
     assert _reported(result, "DEVICES") == ["cpu", "nvidia_gpu_sm_86"]
     assert "gfx1200, and no rocm toolkit was found" in _flat(result.stderr)
+
+
+def test_regression_a_toolchain_with_its_own_tools_needs_no_toolkit(tmp_path):
+    """SushiSYCL never runs nvcc, and a machine without it got a build for the processor alone.
+
+    AMD stands for the maker, since a toolkit of CUDA is found through the registry of Windows.
+    """
+    result = _configure(tmp_path, brings_tools_for="amd_gpu_", SR_NVCC="/fake/nvcc",
+                        SR_MACHINE_CUDA_ARCH="", SR_MACHINE_AMD_ARCH="gfx1200")
+
+    assert result.returncode == 0, result.stderr
+    assert _reported(result, "DEVICES") == ["cpu", "amd_gpu_gfx1200"]
+    assert "no rocm toolkit was found" not in _flat(result.stderr)
 
 
 def test_every_vendor_declining_falls_back_to_cpu(tmp_path):
@@ -239,6 +260,15 @@ def test_a_missing_toolkit_stops_a_build_for_any_machine(tmp_path):
 
     assert result.returncode != 0
     assert "compiles kernels for rocm too, and its toolkit was not found" in _flat(result.stderr)
+
+
+def test_regression_a_build_for_any_machine_needs_no_toolkit_of_a_maker_with_own_tools(tmp_path):
+    """The same search for a toolkit stopped the build."""
+    result = _configure(tmp_path, brings_tools_for="amd_gpu_", SR_ANY_MACHINE="ON",
+                        SR_NVCC="/fake/nvcc")
+
+    assert result.returncode == 0, result.stderr
+    assert _reported(result, "DEVICES") == K_PORTABLE_DEVICES
 
 
 def test_a_stated_architecture_wins_over_the_toolchains_list(tmp_path):

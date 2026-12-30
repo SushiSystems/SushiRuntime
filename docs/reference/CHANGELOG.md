@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- 2026-12-30 — cmake: Fixed a build on SushiSYCL leaving an NVIDIA GPU out on a machine without the CUDA toolkit, whose `nvcc` SushiSYCL does not run (`DetectGpu.cmake`).
+- 2026-12-30 — cli: Changed `sr setup` to install the intel/llvm release v7.2.1 in place of a nightly, and Intel's OpenCL driver only for a toolchain that needs one (`pyproject.toml`).
 - 2026-12-30 — ci: Added a job that builds and tests SushiRuntime on SushiSYCL, on Linux and Windows (`ci.yml`).
 - 2026-12-30 — cli: Added the install of SushiSYCL to `sr setup`, for a checkout on `sr toolchain sushisycl` (`sushistack.deps.toml`).
 - 2026-12-30 — topology: Fixed the processor being device 0 on a machine with a GPU under SushiSYCL and AdaptiveCpp: it now comes after every GPU and accelerator, as on intel-llvm (`hw_discovery.cpp`).
