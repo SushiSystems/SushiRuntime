@@ -76,7 +76,7 @@ namespace SushiRuntime
             [[nodiscard]] SUSHIRUNTIME_API std::size_t device_count() const;
 
             /**
-             * @brief Returns the device inventory in SYCL enumeration order.
+             * @brief Returns the device inventory: GPUs and accelerators by key, then processors.
              * @return Entry i describes DeviceIndex{i}; valid while a handle of this
              *         runtime lives.
              * @see modules/surface/api/include/SushiRuntime/api/runtime/README.md

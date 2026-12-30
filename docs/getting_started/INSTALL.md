@@ -11,8 +11,8 @@ You need:
 - Git, Python 3.11 or later and CMake 3.29 or later.
 - A SYCL 2020 compiler. `sr setup` installs the default one, the intel/llvm bundle, and
   [`CLI_GUIDE.md`](../guides/CLI_GUIDE.md), "Requirements", lists the other three.
-- Network access, for the toolchain, hwloc, googletest, the two sibling libraries below and, where the
-  processor has no OpenCL driver, Intel's from PyPI.
+- Network access, for the toolchain, hwloc, googletest, the two sibling libraries below and, on
+  `intel-llvm` and `oneapi` where the processor has no OpenCL driver, Intel's from PyPI.
 
 SushiRuntime builds against SushiLog and SushiProfiler. You do not clone them: `sr setup`
 fetches their sources at the tags `cli/sushistack.deps.toml` pins, and `sr build` builds their

@@ -9,8 +9,8 @@ For a first build, read [the introduction](../getting_started/INTRODUCTION.md).
 ## Requirements
 
 - A SYCL 2020 compiler. `sr toolchain` or `-DSUSHI_SYCL_TOOLCHAIN` selects one of four:
-  - `intel-llvm`: `clang++ -fsycl` from the intel/llvm nightly bundle. The default, and what the
-    container image builds with.
+  - `intel-llvm`: `clang++ -fsycl` from an intel/llvm release. The default; the container image
+    builds with a nightly of it.
   - `adaptivecpp`: AdaptiveCpp (`acpp`).
   - `oneapi`: Intel oneAPI DPC++ (`icpx` on Linux, `icx-cl` on Windows).
   - `sushisycl`: SushiSYCL (`sushisycl++`), which compiles through the `clang++` of the intel/llvm
@@ -93,7 +93,7 @@ that toolchain, such as `build/sushisycl-debug`; intel-llvm keeps the plain name
 
 ```bash
 sr toolchain                  # list the toolchains and show which one is active
-sr toolchain intel-llvm       # intel/llvm nightly (clang++ -fsycl), the default
+sr toolchain intel-llvm       # intel/llvm (clang++ -fsycl), the default
 sr toolchain adaptivecpp      # AdaptiveCpp (acpp)
 sr toolchain oneapi           # Intel oneAPI (icpx, icx-cl)
 sr toolchain sushisycl        # SushiSYCL (sushisycl++)
@@ -104,9 +104,10 @@ After `sr toolchain sushisycl`, `sr setup` installs SushiSYCL: the package of it
 asks for. It installs no CUDA toolkit. Its kernels run on the CPU without a further driver, and on the
 GPUs `SR_GPU_BACKEND` resolves.
 
-To use a build of your own, name its prefix as `sushisycl_root` under `[tool]` in
-`cli/config.local.toml`, or in the environment variable `SR_SUSHISYCL_ROOT`; in a SushiSYCL checkout
-`sy build --type release` and then `sy package --no-archive` install one into `build/dist`.
+To use a build of your own, name its prefix as `sushisycl_root` under `[tool.windows]` or
+`[tool.linux]` in `cli/config.local.toml`, where `sr setup` writes the one it installed, or in the
+environment variable `SR_SUSHISYCL_ROOT`; in a SushiSYCL checkout `sy build --type release` and then
+`sy package --no-archive` install one into `build/dist`.
 
 The trees of the toolchain you leave stay until `sr clean` removes them: `sr clean --type debug
 --toolchain oneapi --yes` names one, and `sr clean --yes` removes those of every toolchain. The
@@ -138,7 +139,8 @@ Linux. A configure that would give a tree another type than the one cached in it
 `run` and `env` take `--type` too and default to Debug; `bench` and `package` default to Release.
 
 A build compiles for the GPUs whose level in [`sr devices`](#sr-devices) is `build` or above, on Windows and
-on Linux, with no option. `sr setup` installs the toolkit each needs. Without a choice of yours that is
+on Linux, with no option. `sr setup` installs the toolkit each needs; on `sushisycl` NVIDIA's `ptxas` and
+libdevice take the place of the CUDA toolkit, here and below. Without a choice of yours that is
 every card, and the GPU inside a processor when it is the only GPU; beside a card it would add a device pass
 to every kernel. `sr devices integrated build` adds it, and `SUSHI_DEVICES` says it for one command, also for
 a card that is not here: `SUSHI_DEVICES=3080,gfx1200`. `SR_AMD_ARCH` in the environment states the AMD ISAs
@@ -408,8 +410,8 @@ sr devices --choose          # set every device in one view
 ```
 
 The levels are `off`, `build`, `use` and `share`, and each includes the one before it. `sr setup`
-installs the toolkit of every maker with a GPU at `build` or above, and a build compiles kernels for
-those GPUs alone. A GPU there whose toolkit is missing is named in a warning. The choice is kept in `devices.txt` under `~/.sushisystems` and holds for every Sushi
+installs the toolkit of every maker with a GPU at `build` or above, or NVIDIA's two tools on
+`sushisycl`, and a build compiles kernels for those GPUs alone. A GPU there whose toolkit is missing is named in a warning. The choice is kept in `devices.txt` under `~/.sushisystems` and holds for every Sushi
 program of this machine. `SUSHI_DEVICES` makes it for one process: with `SUSHI_DEVICES=cpu`, which a CI
 job sets, `sr setup` installs no GPU toolkit. [sushicore's page](https://github.com/SushiSystems/SushiCore/blob/main/source/sushicore/devices/README.md)
 describes the levels, the names and the rule that holds without a choice.
@@ -440,8 +442,8 @@ this repository's `cli/sushistack.deps.toml`. It installs into `~/.sushisystems`
 toolchain already installed in the `dependencies/` tree of a SushiStack workspace counts as
 present. `sr` does not read a `dependencies/` folder inside this repository.
 
-Where no OpenCL driver runs on the processor, `sr setup` asks for Intel's two licences and downloads
-one from PyPI, about 120 MB on Windows and 235 MB on Linux. Programs `sr` starts find it; others do
+`intel-llvm` and `oneapi` reach the processor through an OpenCL driver. On these two, where none runs on
+it, `sr setup` asks for Intel's two licences and downloads one from PyPI, about 120 MB on Windows and 235 MB on Linux. Programs `sr` starts find it; others do
 not. `sr devices cpu off` leaves it out, and the `processor` row of `sr doctor` names the driver in
 use.
 

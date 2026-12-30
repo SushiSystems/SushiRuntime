@@ -9,7 +9,7 @@ runs:
     - name: python -m pip install -e ./cli
       shell: bash
       run: python -m pip install -e ./cli
-    # The Linux jobs run no `sr setup`, so the Sushi libraries cli/sushistack.deps.toml pins are
+    # Most Linux jobs run no `sr setup`, so the Sushi libraries cli/sushistack.deps.toml pins are
     # cloned here, beside the checkout, where sushicore looks for a sibling. A clone off the
     # pinned commit fails the step.
     - name: Clone the pinned Sushi libraries beside the checkout

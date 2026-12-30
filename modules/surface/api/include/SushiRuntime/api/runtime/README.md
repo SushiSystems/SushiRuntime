@@ -114,9 +114,9 @@ recorder's scratch or a worker agent's cache, is not in the count.
 
 ### devices
 
-`devices()` lists the devices in SYCL enumeration order, and entry `i` describes `DeviceIndex{i}`.
-The runtime does not reorder them, so `DeviceIndex{0}`, the default of `buffer()` and `state()`, is
-a CPU on one machine and a GPU on another. A program that needs a particular device reads the
+`devices()` lists the GPUs and accelerators in key order and then the processors, and entry `i`
+describes `DeviceIndex{i}`. `DeviceIndex{0}`, the default of `buffer()` and `state()`, is a card
+wherever the program holds a kernel for one, and otherwise the processor. A program that needs a particular device reads the
 `kind`, `backend` or `name` of each entry and picks the index. The reference the call returns stays
 valid while any handle of the runtime lives.
 

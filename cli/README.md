@@ -64,7 +64,7 @@ puts its folders behind the ones the caller has, so `cmake/gpu/Rocm.cmake` finds
 HIP adapter finds its runtime at the run. A `ROCM_PATH` the caller set is kept.
 
 So does the OpenCL driver of the processor. `cli/sushistack.deps.toml` pins it, `sr setup` downloads it
-where the processor has none, and `StackBuildEnv` points the OpenCL loader of what `sr` starts at it. A
+where the toolchain needs one and the processor has none, and `StackBuildEnv` points the OpenCL loader of what `sr` starts at it. A
 program started without `sr` does not see it. `sr doctor` names the driver in use in its `processor` row.
 
 ## sushiruntime/services/diag.py

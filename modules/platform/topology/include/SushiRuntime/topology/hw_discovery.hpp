@@ -95,8 +95,8 @@ namespace SushiRuntime
          * @brief Filters the devices an enumerator lists and maps each to its NUMA node.
          *
          * Used once at RuntimeContext construction. Keeps one CPU per NUMA node and one
-         * GPU or accelerator per physical card, and sorts the list by DeviceKey, so the
-         * logical ids do not depend on the order the enumerator lists the devices in.
+         * GPU or accelerator per physical card. The cards come first, by DeviceKey, and the
+         * processors after them, so the logical ids do not depend on the enumerator's order.
          */
         class SUSHIRUNTIME_API HardwareDiscovery
         {
@@ -113,8 +113,8 @@ namespace SushiRuntime
                 /**
                  * @brief Lists the devices and returns those the filter admits as hardware nodes.
                  * @param config Device-class filter; defaults to including all classes.
-                 * @return The devices kept, sorted by key, with logical IDs, keys and NUMA assignments, or
-                 *         Unsupported when the enumerator could not list the devices.
+                 * @return The devices kept, cards by key and then processors, with logical IDs, keys and
+                 *         NUMA assignments, or Unsupported when the enumerator could not list the devices.
                  */
                 [[nodiscard]] Result<std::vector<HardwareNode>>
                 probe_all_devices(const DeviceFilter& config = {});
