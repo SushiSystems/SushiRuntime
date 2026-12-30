@@ -345,6 +345,13 @@ No lock of SushiRuntime takes part. On a loaded machine about 1 in 500 starts of
 test programs stopped so. Start the program again, or leave the CPU device out with
 `ONEAPI_DEVICE_SELECTOR=!opencl:cpu`, under which `tbb12.dll` is not loaded.
 
+**Two `Runtime` objects of one process compute wrong values on intel-llvm.** This defect is not fixed
+yet. When both run the same kernel at the same time and at least one of the two graphs has
+`allow_replay(true)`, a kernel can compute with the other runtime's arguments, and no error is
+reported. It was seen on Windows on the CPU, through OpenCL, and on an NVIDIA GPU, through CUDA. Let
+such runtimes run in turns until it is fixed: the same graphs, run one runtime after the other, gave
+the right values. Two graphs without replay were not measured.
+
 **The process stops in `Runtime::create()` with a message naming two versions.** The loader
 found a shared library of another release. See §5.
 
