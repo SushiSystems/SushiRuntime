@@ -308,8 +308,8 @@ result.
 the SYCL toolchain spells the devices for its compiler. Both happen before the toolchain's own
 package is found, since AdaptiveCpp's package reads its devices when it is found.
 
-- `auto` takes every vendor whose toolkit is installed and otherwise builds the CPU path. `sr` names the
-  GPUs in `SR_MACHINE_CUDA_ARCH` and `SR_MACHINE_AMD_ARCH`, those whose level in `sr devices` is `build` or
+- `auto` takes every vendor whose toolkit is installed, or for whose GPUs the SYCL toolchain has tools
+  of its own, as `sushisycl` has for NVIDIA's. Otherwise it builds the CPU path. `sr` names the GPUs in `SR_MACHINE_CUDA_ARCH` and `SR_MACHINE_AMD_ARCH`, those whose level in `sr devices` is `build` or
   above, and nothing is probed then. The rules below hold for a configure without `sr`.
 - `cuda` and `rocm` build for the architectures in `SR_CUDA_ARCH` and `SR_AMD_ARCH`. Neither
   has a default. When one is not given, `cmake/gpu/Cuda.cmake` asks `nvidia-smi`, and
@@ -325,7 +325,8 @@ package is found, since AdaptiveCpp's package reads its devices when it is found
   warning, and the others are built for. One the caller stated stops the configure.
 - When the probe finds no device, a backend that `auto` selected falls back to the CPU path
   with a warning, and a backend the caller named fails the configure step.
-- A build for NVIDIA targets passes `--cuda-path` to its own units only. The installed
+- On a toolchain that links with a CUDA toolkit, which `sushisycl` does not, a build for NVIDIA targets
+  passes `--cuda-path` to its own units only. The installed
   `SushiRuntimeConfig.cmake` finds the consumer's CUDA toolkit with `find_package(CUDAToolkit)`,
   adds its root to `SushiRuntime::gpu_offload`, and fails `find_package(SushiRuntime)` when no
   toolkit is found. `CUDAToolkit_ROOT` or `CUDA_PATH` points the search elsewhere.

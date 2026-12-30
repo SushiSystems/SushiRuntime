@@ -206,8 +206,8 @@ Source: `applications/examples/operating_path_demo.cpp`
 
 Source: `applications/examples/operating_path_demo.cpp`
 
-`DeviceIndex{0}` is a GPU or accelerator where the machine has one, otherwise the CPU: the cards come
-first, by device key, and a device the program holds no kernel for is left out.
+`DeviceIndex{0}` is a GPU or accelerator where the program holds kernels for one, otherwise the CPU: the
+cards come first, by device key, and a device without kernels is left out.
 `rt.advanced().devices()` describes each index. `applications/examples/data_access_demo.cpp` uses
 each residency, an aligned buffer and a copy on the device's own queue. [The data
 README](../../modules/surface/api/include/SushiRuntime/api/data/README.md) covers the range calls,

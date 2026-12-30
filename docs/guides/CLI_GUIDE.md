@@ -410,8 +410,8 @@ sr devices --choose          # set every device in one view
 ```
 
 The levels are `off`, `build`, `use` and `share`, and each includes the one before it. `sr setup`
-installs the toolkit of every maker with a GPU at `build` or above, or NVIDIA's two tools on
-`sushisycl`, and a build compiles kernels for those GPUs alone. A GPU there whose toolkit is missing is named in a warning. The choice is kept in `devices.txt` under `~/.sushisystems` and holds for every Sushi
+installs the toolkit of every maker with a GPU at `build` or above, and a build compiles kernels for
+those GPUs alone. On `sushisycl` two of NVIDIA's tools take the place of the CUDA toolkit. A GPU there whose toolkit is missing is named in a warning. The choice is kept in `devices.txt` under `~/.sushisystems` and holds for every Sushi
 program of this machine. `SUSHI_DEVICES` makes it for one process: with `SUSHI_DEVICES=cpu`, which a CI
 job sets, `sr setup` installs no GPU toolkit. [sushicore's page](https://github.com/SushiSystems/SushiCore/blob/main/source/sushicore/devices/README.md)
 describes the levels, the names and the rule that holds without a choice.
@@ -443,7 +443,7 @@ toolchain already installed in the `dependencies/` tree of a SushiStack workspac
 present. `sr` does not read a `dependencies/` folder inside this repository.
 
 `intel-llvm` and `oneapi` reach the processor through an OpenCL driver. On these two, where none runs on
-it, `sr setup` asks for Intel's two licences and downloads one from PyPI, about 120 MB on Windows and 235 MB on Linux. Programs `sr` starts find it; others do
+it, `sr setup` asks for Intel's two licences and downloads one from PyPI, about 120 MB on Windows and 235 MB on Linux. A run that installs oneAPI downloads none, since oneAPI brings its own. Programs `sr` starts find it; others do
 not. `sr devices cpu off` leaves it out, and the `processor` row of `sr doctor` names the driver in
 use.
 
