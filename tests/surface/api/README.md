@@ -152,7 +152,7 @@ The file asserts three claims about a run on the public surface:
 Two more claims set the chain against bare SYCL's own submission of the same kernel, in
 `Medium_SteadyStateBaseline`. Its baseline is the public queue of `advanced().queue()`, the plain
 queue of device 0, not the in-order queue the chain submits to, so the two share the kernel and the
-device and not the flavour. The fixture skips only on AdaptiveCpp, so the claims run on Windows too:
+device and not the flavour. On DPC++ the claims run on Windows too:
 
 4. Bare SYCL and the chain each allocate on every submission this thread makes, so the counter
    sees the run path's own submission.
@@ -225,11 +225,10 @@ one.
 | `BareSYCLAndTheChainEachAllocatePerSubmission` | Claim 4. |
 | `TheChainsGrowthDoesNotExceedBareSYCLs` | Claim 5. |
 
-The reuse and baseline tests skip where `K_SUBMISSIONS_ALLOCATE_ALIKE` is false, which is AdaptiveCpp:
-its submission allocates a different number of times per call, so the counts they compare are not
-stable there. The baseline tests also skip on SushiSYCL where
-`K_COUNTER_SEES_THE_LIBRARY` is false: its headers allocate nothing in the program, so both counts are 0
-and comparing them proves nothing.
+The reuse and baseline tests skip where `K_SUBMISSIONS_ALLOCATE_ALIKE` is false, which is AdaptiveCpp
+and SushiSYCL: a submission there allocates a different number of times per call, so the counts they
+compare are not stable. On the processor SushiSYCL allocates when it wakes the worker of a queue, and
+a submission wakes it only when the worker has run out of commands.
 
 ## refusing_fill.hpp
 
