@@ -166,14 +166,18 @@ namespace SushiRuntime
 
                 private:
                     /// @brief The states of the next four blocks before their rounds.
-                    States opening_;
+                    alignas(Lanes) States opening_;
 
                     /// @brief The states the rounds work on.
-                    States states_{};
+                    alignas(Lanes) States states_{};
 
                     /// @brief The blocks next() produced last.
                     StreamBytes stream_{};
             };
+
+            // MSVC's std::array is packed to 8 bytes, below what a lane's instructions need.
+            static_assert(alignof(KeyStream) >= alignof(Lanes),
+                          "The states must lie where a vector instruction can read them.");
         } // namespace
 
         ChaCha20Block chacha20_block(const CipherKey& key, const CipherNonce& nonce,
