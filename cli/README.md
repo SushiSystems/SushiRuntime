@@ -143,8 +143,9 @@ place of icpx, and [sushicore's page](https://github.com/SushiSystems/SushiCore/
 ### GPU backend and toolchain
 
 GPU backend selection is delegated to CMake, `cmake/gpu/DetectGpu.cmake`, on every platform. It
-resolves the vendor: nvidia to cuda, amd to rocm, intel, or cpu. "auto" detects which vendors
-have both a toolkit and hardware and targets them. Where nothing answers it builds the
+resolves the vendor: nvidia to cuda, amd to rocm, intel, or cpu. "auto" targets the vendors
+that have hardware here and a toolkit, or tools the SYCL toolchain brings itself, as
+`sushisycl` does for NVIDIA. Where nothing answers it builds the
 portable CPU/OpenCL path, so a missing CUDA toolkit does not hard-fail with "cannot find
 libdevice". "cpu" forces that path, and ASan selects it. DetectGpu is the single
 source of truth; the CLI does not probe nvcc itself.
@@ -163,7 +164,7 @@ and an empty one is passed too, since CMake probes for the cards of a vendor it 
 as the option of the same name. Without it each configure forgets the ISAs the one before it found, so a
 card put in or taken out reaches the tree. A build for any machine reads
 neither: `cmake/gpu/PortableDevices.cmake` asks the SYCL toolchain which devices reach every GPU it supports,
-and a missing toolkit stops the configure.
+and a missing toolkit stops the configure, unless the toolchain has tools of its own for those GPUs.
 
 `-DSUSHI_SYCL_TOOLCHAIN` is passed on every configure, so that CMake does not infer the toolchain from
 the compiler's name: a clang++ is the compiler of intel-llvm and of sushisycl.

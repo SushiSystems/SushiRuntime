@@ -166,8 +166,8 @@ reader is an internal function and `advanced()` hands out none.
 
 `K_COUNTER_SEES_THE_LIBRARY` is false on Windows and true elsewhere. Every test of
 `Medium_SteadyStateReuse` skips where it is false, since a count of zero would pass each claim
-vacuously. On Windows only `TheCounterObservesTheCallingThread` runs. RW-43 holds proving the
-library's allocations there.
+vacuously. On Windows `TheCounterObservesTheCallingThread` runs and, on DPC++, the two baseline tests
+do. RW-43 holds proving the library's allocations there.
 
 The step loop and the report builder are library code: `run_steps()` of
 `modules/surface/api/source/step_run.cpp` calls `fill_run_report()` of `run_report_builder.hpp`,
@@ -227,8 +227,9 @@ one.
 
 The reuse and baseline tests skip where `K_SUBMISSIONS_ALLOCATE_ALIKE` is false, which is AdaptiveCpp
 and SushiSYCL: a submission there allocates a different number of times per call, so the counts they
-compare are not stable. On the processor SushiSYCL allocates when it wakes the worker of a queue, and
-a submission wakes it only when the worker has run out of commands.
+compare are not stable. On the processor SushiSYCL allocates when a submission posts its queue to the
+worker pool, which happens only when the queue has no command left to run. On Windows the counter
+does not see SushiSYCL's library at all.
 
 ## refusing_fill.hpp
 

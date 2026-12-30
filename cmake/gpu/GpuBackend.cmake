@@ -169,7 +169,7 @@ macro(sushiruntime_gpu_resolve_arch _var _candidates_var _backend _probe _noun _
         # architecture is the omission this whole mechanism exists to refuse.
         if(NOT SR_GPU_BACKEND_EXPLICIT)
             message(WARNING
-                "${_backend} was auto-selected because its toolkit is installed, "
+                "${_backend} was auto-selected because this build can compile for its GPUs, "
                 "but ${_probe} reports no ${_noun}, so ${_var} cannot be resolved. "
                 "Falling back to the CPU/OpenCL path."
                 " To build ${_backend} offload on a machine with no such GPU, "
