@@ -139,20 +139,20 @@ Linux. A configure that would give a tree another type than the one cached in it
 `run` and `env` take `--type` too and default to Debug; `bench` and `package` default to Release.
 
 A build compiles for the GPUs whose level in [`sr devices`](#sr-devices) is `build` or above, on Windows and
-on Linux, with no option. `sr setup` installs the toolkit each needs; on `sushisycl` NVIDIA's `ptxas` and
-libdevice take the place of the CUDA toolkit, here and below. Without a choice of yours that is
-every card, and the GPU inside a processor when it is the only GPU; beside a card it would add a device pass
+on Linux, with no option. `sr setup` installs what each needs: the ROCm toolkit for an AMD card, and for an
+NVIDIA card the CUDA toolkit, of which `sushisycl` takes `ptxas` and libdevice alone. Without a choice of yours
+that is every card, and the GPU inside a processor when it is the only GPU; beside a card it would add a device pass
 to every kernel. `sr devices integrated build` adds it, and `SUSHI_DEVICES` says it for one command, also for
 a card that is not here: `SUSHI_DEVICES=3080,gfx1200`. `SR_AMD_ARCH` in the environment states the AMD ISAs
 over the choice. `sr build --type asan` compiles for no GPU.
 
 `sr build --runs-on any-machine` compiles for every GPU the SYCL toolchain can reach, in a tree of its own,
 `build/any-machine-<type>`. Neither `sr devices` nor `SR_AMD_ARCH` has a say in it. It compiles each kernel
-once per GPU generation, so it takes longer, and it stops when the CUDA or the ROCm toolkit is missing. Only
+once per GPU generation, so it takes longer, and it stops when what a maker's cards need is missing. Only
 `sr package` needs it, and that command packs `build/any-machine-release` unless told otherwise:
 
 ```bash
-sr setup --runs-on any-machine   # once: the CUDA and the ROCm toolkit, whatever cards are here
+sr setup --runs-on any-machine   # once: for NVIDIA and for AMD, whatever cards are here
 sr build --type release --runs-on any-machine
 sr package
 ```
@@ -411,8 +411,9 @@ sr devices --choose          # set every device in one view
 
 The levels are `off`, `build`, `use` and `share`, and each includes the one before it. `sr setup`
 installs the toolkit of every maker with a GPU at `build` or above, and a build compiles kernels for
-those GPUs alone. On `sushisycl` two of NVIDIA's tools take the place of the CUDA toolkit. A GPU there whose toolkit is missing is named in a warning. The choice is kept in `devices.txt` under `~/.sushisystems` and holds for every Sushi
-program of this machine. `SUSHI_DEVICES` makes it for one process: with `SUSHI_DEVICES=cpu`, which a CI
+those GPUs alone. A GPU at one of those levels whose toolkit is missing is named in a warning. On
+`sushisycl` an NVIDIA card needs `ptxas` and libdevice in place of the CUDA toolkit. The choice is kept
+in `devices.txt` under `~/.sushisystems` and holds for every Sushi program of this machine. `SUSHI_DEVICES` makes it for one process: with `SUSHI_DEVICES=cpu`, which a CI
 job sets, `sr setup` installs no GPU toolkit. [sushicore's page](https://github.com/SushiSystems/SushiCore/blob/main/source/sushicore/devices/README.md)
 describes the levels, the names and the rule that holds without a choice.
 

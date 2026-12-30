@@ -325,11 +325,11 @@ package is found, since AdaptiveCpp's package reads its devices when it is found
   warning, and the others are built for. One the caller stated stops the configure.
 - When the probe finds no device, a backend that `auto` selected falls back to the CPU path
   with a warning, and a backend the caller named fails the configure step.
-- On a toolchain that links with a CUDA toolkit, which `sushisycl` does not, a build for NVIDIA targets
-  passes `--cuda-path` to its own units only. The installed
-  `SushiRuntimeConfig.cmake` finds the consumer's CUDA toolkit with `find_package(CUDAToolkit)`,
-  adds its root to `SushiRuntime::gpu_offload`, and fails `find_package(SushiRuntime)` when no
-  toolkit is found. `CUDAToolkit_ROOT` or `CUDA_PATH` points the search elsewhere.
+- On `intel-llvm` and `oneapi`, a build for NVIDIA targets passes `--cuda-path` to its own units only.
+  The installed `SushiRuntimeConfig.cmake` finds the consumer's CUDA toolkit with
+  `find_package(CUDAToolkit)`, adds its root to `SushiRuntime::gpu_offload`, and fails
+  `find_package(SushiRuntime)` when no toolkit is found. `CUDAToolkit_ROOT` or `CUDA_PATH` points the
+  search elsewhere. `sushisycl` and `adaptivecpp` need none of this.
 
 ## 8. Invariants
 
