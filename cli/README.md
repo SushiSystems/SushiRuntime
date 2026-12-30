@@ -234,6 +234,12 @@ A test carries its size as a CTest label, `small`, `medium` or `large`, which
 every size runs. A `quarantined` test runs only when that label is asked for, and `package` is the label
 of the check that builds a consumer of the installed library.
 
+The tests run with `SYCL_CACHE_PERSISTENT=1` and `SYCL_CACHE_DIR` at `sycl_cache/` in the build tree, unless
+the environment already sets them. DPC++'s CPU device compiles a kernel at its first launch in each SYCL
+context, and every `Runtime` has contexts of its own, so a test that makes several runtimes would compile
+the same kernels for each. `sr bench` and `sr run` leave the cache as the environment has it, so a
+benchmark's first run holds the compile time a user meets.
+
 ## sushiruntime/services/run_environment.py
 
 `ctest` spawns the test binaries, so it hits the same run-time Unified Runtime mismatch as

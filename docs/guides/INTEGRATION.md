@@ -353,6 +353,11 @@ Take the memory from `runtime.buffer()`, or allocate it with the queue
 `runtime.advanced().queue(device)` returns before you hand it to `Interop::borrow()`. Between two
 runtimes, copy through the host.
 
+**A second `Runtime` of the process is slow at its first launches on the CPU.** A kernel belongs to a
+SYCL context too, and DPC++'s CPU device compiles it at its first launch in each, so each further
+`Runtime` compiles its kernels again. Make one `Runtime` and share it, or set
+`SYCL_CACHE_PERSISTENT=1`, which keeps the compiled kernels on disk; `SYCL_CACHE_DIR` says where.
+
 **The process stops in `Runtime::create()` with a message naming two versions.** The loader
 found a shared library of another release. See §5.
 

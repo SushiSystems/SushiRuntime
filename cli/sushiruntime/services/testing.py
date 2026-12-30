@@ -16,6 +16,7 @@ from pathlib import Path
 from sushicore import cmake_cache
 from sushicore.build_purpose import Purpose, choose_purpose
 from sushicore.errors import SushiCoreError
+from sushicore.sycl_jit_cache import keep_jit_cache
 from sushicore.testing import ModuleTests, TestLabel, run_tests, select_labels
 from sushicore.testing.labels import K_EVERY_SIZE
 from sushicore.testing.program_runner import ProgramRunner
@@ -71,6 +72,7 @@ def test(label: Label | None, distributed: bool = False, filter: str | None = No
         return 1
     # ctest spawns the test binaries, so it needs the same LD_LIBRARY_PATH repair as `run`.
     env = run_environment(cfg, root, tree)
+    keep_jit_cache(env, tree)
     # A module's tests carry its folder name as a label, whatever their size; the package check is its own label.
     if module is not None:
         named = f"^{re.escape(module)}$"

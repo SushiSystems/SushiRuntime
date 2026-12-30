@@ -237,6 +237,12 @@ with `--filter` runs the cases of each shard that many times.
 Left out, it is the `build_jobs` key, else the hardware threads less four, lowered to fit the free
 memory.
 
+The kernels DPC++ compiles for the CPU are kept in `sycl_cache/` of the build tree, so a later test
+reads them from disk. Set `SYCL_CACHE_PERSISTENT=0` to compile them anew in every run.
+
+`SUSHI_DEVICES` does not choose what the tests run on. With DPC++ `ONEAPI_DEVICE_SELECTOR=opencl:cpu` runs them on
+the CPU alone.
+
 For a GoogleTest option CTest does not expose, run the program with `sr run` and pass the
 option after `--`.
 

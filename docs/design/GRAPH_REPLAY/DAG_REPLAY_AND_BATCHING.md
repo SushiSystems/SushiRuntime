@@ -112,9 +112,11 @@ nothing reports it. Two runtimes that recorded the same kernel at once on the pr
 sums in 12 of 12 runs (`test_concurrent_replay.cpp`; intel/llvm clang 21, Windows).
 
 The context also states who owns what: the runtime owns its queues and its memory, and USM is valid in
-one context. The split therefore stays when every toolchain has the fix. It costs two things. A kernel
-is built once per runtime instead of once per process, and USM does not pass from one runtime to
-another. Devices of one platform keep one context, so a copy between two of them stays one `memcpy`.
+one context. The split therefore stays when every toolchain has the fix. It costs two things. USM does
+not pass from one runtime to another, and a kernel is built once per runtime instead of once per
+process. That shows on DPC++'s CPU device, which compiles a kernel at its first launch: a test of six
+runtimes took 6.3 to 7.4 s there (Windows, two runs), and 1.7 s with `SYCL_CACHE_PERSISTENT=1` and an empty cache. Devices
+of one platform keep one context, so a copy between two of them stays one `memcpy`.
 
 A lock around recording and launching was set aside: a task body launches kernels the runtime does not
 see, and a body that runs a second runtime would wait for itself.

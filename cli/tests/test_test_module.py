@@ -54,6 +54,20 @@ def test_build_dir_names_the_tree_ctest_runs(rig):
     assert [_option(argv, "--test-dir") for argv in ctest] == [str(tree)]
 
 
+def test_ctest_keeps_the_compiled_kernels_in_the_tree(rig, monkeypatch):
+    """The SYCL runtime's disk cache is on for the tests and lies in the tree they run from."""
+    monkeypatch.delenv("SYCL_CACHE_PERSISTENT", raising=False)
+    monkeypatch.delenv("SYCL_CACHE_DIR", raising=False)
+    built = rig()
+    tree = built.root / "build" / "default-debug"
+    tree.mkdir(parents=True)
+    assert testing.test(label=None, surroundings=built.surroundings) == 0
+    environments = [command.env for index, command in enumerate(built.runner.commands)
+                    if built.argv(index)[0] == "ctest"]
+    assert [(env["SYCL_CACHE_PERSISTENT"], env["SYCL_CACHE_DIR"]) for env in environments] == [
+        ("1", str(tree / "sycl_cache"))]
+
+
 def test_jobs_reach_ctest_as_given(rig):
     """The number of tests run at once is handed to ctest as given."""
     assert _option(_ctest(rig, label=None, jobs=3), "--parallel") == "3"
