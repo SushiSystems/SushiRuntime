@@ -13,8 +13,8 @@ For a first build, read [the introduction](../getting_started/INTRODUCTION.md).
     container image builds with.
   - `adaptivecpp`: AdaptiveCpp (`acpp`).
   - `oneapi`: Intel oneAPI DPC++ (`icpx` on Linux, `icx-cl` on Windows).
-  - `sushisycl`: an installed SushiSYCL package, with the `clang++` of the intel/llvm bundle for the
-    host code.
+  - `sushisycl`: SushiSYCL (`sushisycl++`), which compiles through the `clang++` of the intel/llvm
+    bundle.
 - CMake 3.29 or newer.
 - hwloc.
 - GoogleTest, for the tests.
@@ -99,10 +99,14 @@ sr toolchain oneapi           # Intel oneAPI (icpx, icx-cl)
 sr toolchain sushisycl        # SushiSYCL (sushisycl++)
 ```
 
-`sr setup` does not install SushiSYCL. Name the prefix of an installed one as `sushisycl_root` under
-`[tool]` in `cli/config.local.toml`, or in the environment variable `SR_SUSHISYCL_ROOT`; in a SushiSYCL
-checkout `sy build --type release` and then `sy package --no-archive` install one into `build/dist`. Its
-kernels run on the CPU without a further driver, and on the GPUs `SR_GPU_BACKEND` resolves.
+After `sr toolchain sushisycl`, `sr setup` installs SushiSYCL: the package of its release, the
+`clang++` it compiles through and, for an NVIDIA GPU, NVIDIA's `ptxas` and libdevice, whose licence it
+asks for. It installs no CUDA toolkit. Its kernels run on the CPU without a further driver, and on the
+GPUs `SR_GPU_BACKEND` resolves.
+
+To use a build of your own, name its prefix as `sushisycl_root` under `[tool]` in
+`cli/config.local.toml`, or in the environment variable `SR_SUSHISYCL_ROOT`; in a SushiSYCL checkout
+`sy build --type release` and then `sy package --no-archive` install one into `build/dist`.
 
 The trees of the toolchain you leave stay until `sr clean` removes them: `sr clean --type debug
 --toolchain oneapi --yes` names one, and `sr clean --yes` removes those of every toolchain. The

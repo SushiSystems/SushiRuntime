@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- 2026-12-30 — ci: Added a job that builds and tests SushiRuntime on SushiSYCL, on Linux and Windows (`ci.yml`).
+- 2026-12-30 — cli: Added the install of SushiSYCL to `sr setup`, for a checkout on `sr toolchain sushisycl` (`sushistack.deps.toml`).
 - 2026-12-30 — topology: Fixed the processor being device 0 on a machine with a GPU under SushiSYCL and AdaptiveCpp: it now comes after every GPU and accelerator, as on intel-llvm (`hw_discovery.cpp`).
 
 ## v0.13.0 — 2026-12-29

@@ -126,7 +126,8 @@ reports (CUDA UUID, HIP UUID, Level Zero UUID, PCI address), plus a stable ordin
 none. One `DeviceKeySource` strategy per source computes it, which splits the 170-line
 `probe_all_devices` into one unit each. Beyond the existing PCI key, discovery merges entries by
 UUID and prefers a native backend over OpenCL for one card. `DeviceIndex` stays as the dense index of
-this run; rules, profiles and stored plans name `DeviceKey`.
+this run: the cards first, in key order, then the processors, so index 0 is a card on every toolchain
+wherever there is one. Rules, profiles and stored plans name `DeviceKey`.
 
 A device enters the list only when the program holds a kernel it can run. A Ryzen processor's own GPU
 stands beside an AMD card in the driver's list, and a program compiled for the card has no image for

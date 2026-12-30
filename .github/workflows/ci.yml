@@ -199,6 +199,54 @@ jobs:
       - name: sr test --label medium --distributed
         run: sr test --label medium --distributed
 
+  sushisycl:
+    name: SushiSYCL on ${{ matrix.os }} (small, medium)
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      SR_SYCL_TOOLCHAIN: sushisycl
+      # Every kernel is compiled for an NVIDIA GPU too, which no runner has; the tests run on the processor.
+      SUSHI_DEVICES: cpu,sm_86
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: ./.github/actions/setup-sr
+      - name: choco install ccache
+        if: runner.os == 'Windows'
+        run: choco install ccache -y --no-progress
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ccache
+          key: ccache-${{ runner.os }}-sushisycl-release-${{ hashFiles('**/CMakeLists.txt', 'cmake/**', 'cli/sushiruntime/services/cmake_arguments.py') }}-${{ github.sha }}
+          restore-keys: ccache-${{ runner.os }}-sushisycl-release-
+      # sr setup puts SushiSYCL, its clang++ and NVIDIA's ptxas and libdevice under ~/.sushisystems.
+      # The pinned sushicore names their releases, so its version is part of the key.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.sushisystems
+          key: sushisystems-${{ runner.os }}-sushisycl-${{ hashFiles('cli/sushistack.deps.toml', 'cli/pyproject.toml', '.github/constraints.txt') }}
+      - name: sr setup --yes --accept-licences
+        run: sr setup --yes --accept-licences
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.sushisystems
+          key: sushisystems-${{ runner.os }}-sushisycl-${{ hashFiles('cli/sushistack.deps.toml', 'cli/pyproject.toml', '.github/constraints.txt') }}
+      - name: sr build --distributed
+        run: sr build --distributed
+      # Saved even when a later step fails or times out, so the next run starts warm.
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: always()
+        with:
+          path: .ccache
+          key: ccache-${{ runner.os }}-sushisycl-release-${{ hashFiles('**/CMakeLists.txt', 'cmake/**', 'cli/sushiruntime/services/cmake_arguments.py') }}-${{ github.sha }}
+      - name: sr test --label small --distributed
+        run: sr test --label small --distributed
+      - name: sr test --label medium --distributed
+        run: sr test --label medium --distributed
+
   sanitizers:
     name: ASan and UBSan (small)
     timeout-minutes: 90
@@ -238,7 +286,7 @@ jobs:
   gate:
     name: gate
     if: always()
-    needs: [checks, cli, linux, linux-intel-llvm, linux-adaptivecpp, windows, sanitizers, docs]
+    needs: [checks, cli, linux, linux-intel-llvm, linux-adaptivecpp, windows, sushisycl, sanitizers, docs]
     timeout-minutes: 5
     runs-on: ubuntu-latest
     steps:

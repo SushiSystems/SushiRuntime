@@ -214,7 +214,7 @@ The block is the `hwloc` entry of `cli/sushistack.deps.toml`.
 | --- | --- | --- |
 | `description` | string | The purpose, shown by `hub doctor` |
 | `required` | bool | `false`: a missing package warns and does not stop the build |
-| `provides` | string | A capability tag. Entries that share one are alternatives: any one of them satisfies the need. The three SYCL toolchains carry `sycl-toolchain` |
+| `provides` | string | A capability tag. Entries that share one are alternatives: any one of them satisfies the need. The four SYCL toolchains carry `sycl-toolchain` |
 | `gpu_only` | bool | `true`: installed only when a GPU of the machine is at the level `build` or above |
 | `linux_apt` | string list | apt package names; an empty list means not an apt package |
 | `windows_vcpkg` | string list | vcpkg port names; an empty list means not a vcpkg port |

@@ -53,10 +53,10 @@ installed package.
 ## Status
 
 SushiRuntime is at 0.13.0, below 1.0.0, so a MINOR release may break its public interface. The
-graph, the scheduler, the memory tiers and the hardware discovery work on the three SYCL
-toolchains its releases are tested on; a fourth, SushiSYCL, can be chosen with `sr toolchain sushisycl`. Offload to other machines is optional (`sr build --distributed`) and has the
-limits that [the backlog](docs/backlog/README.md) lists. What is left is in
-[the backlog](docs/backlog/README.md) as well.
+graph, the scheduler, the memory tiers and the hardware discovery work on the four SYCL
+toolchains its releases are tested on: intel/llvm, SushiSYCL, AdaptiveCpp and oneAPI. Offload to other
+machines is optional (`sr build --distributed`) and has the limits that
+[the backlog](docs/backlog/README.md) lists. What is left is in the backlog as well.
 
 ## Performance
 

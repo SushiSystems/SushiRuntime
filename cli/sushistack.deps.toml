@@ -20,7 +20,7 @@
 #
 #   version, url, sha256   The file an installer downloads, per platform, with its digest.
 #
-# Toolchains with empty package lists (intel-llvm, adaptivecpp, oneapi, cuda) are
+# Toolchains with empty package lists (intel-llvm, adaptivecpp, oneapi, sushisycl, cuda) are
 # not apt/vcpkg ports — `hub install` fetches them with its toolchain installer.
 # They appear here so the dependency picture is complete and `hub`
 # report them as the runtime's dependencies.
@@ -49,6 +49,13 @@ check_cmd     = ["acpp", "--version"]
 
 [oneapi]
 description   = "Intel oneAPI DPC++ compiler (icx/icpx) — heavy third SYCL toolchain (several GB)."
+required      = true
+provides      = "sycl-toolchain"
+linux_apt     = []
+windows_vcpkg = []
+
+[sushisycl]
+description   = "SushiSYCL, the company's own SYCL implementation. sr setup installs the package of its release, the clang++ it compiles through and, for an NVIDIA GPU, NVIDIA's ptxas and libdevice."
 required      = true
 provides      = "sycl-toolchain"
 linux_apt     = []
