@@ -8,6 +8,11 @@ on:
   push:
     branches: [ main ]
   workflow_dispatch:
+    inputs:
+      repeat:
+        description: How often the SushiSYCL jobs run each test, up to its first failure; 0 is once.
+        type: number
+        default: 0
   workflow_call:
     inputs:
       post_merge:
@@ -247,10 +252,10 @@ jobs:
         with:
           path: .ccache
           key: ccache-${{ runner.os }}-sushisycl-release-${{ hashFiles('**/CMakeLists.txt', 'cmake/**', 'cli/sushiruntime/services/cmake_arguments.py') }}-${{ github.sha }}
-      - name: sr test --label small --distributed
-        run: sr test --label small --distributed
-      - name: sr test --label medium --distributed
-        run: sr test --label medium --distributed
+      - name: sr test --label small --distributed --repeat ${{ inputs.repeat || 0 }}
+        run: sr test --label small --distributed --repeat ${{ inputs.repeat || 0 }}
+      - name: sr test --label medium --distributed --repeat ${{ inputs.repeat || 0 }}
+        run: sr test --label medium --distributed --repeat ${{ inputs.repeat || 0 }}
 
   sanitizers:
     name: ASan and UBSan (small)

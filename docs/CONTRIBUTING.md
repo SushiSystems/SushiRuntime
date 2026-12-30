@@ -56,7 +56,8 @@ A change is ready when:
 1. The tests pass (`sr test`).
 2. A change to the scheduler, the USM registry, epoch reclamation, the dependency tracker or
    reference counting also passes an ASan build (`sr build --type asan`, then `sr test --asan`).
-   `sr test --repeat N` re-runs a test until it fails.
+   `sr test --repeat N` re-runs a test until it fails. `gh workflow run CI -f repeat=10` does so with the
+   small and medium tests on SushiSYCL, on Linux and Windows.
 3. New behaviour has tests. `tests/` mirrors `modules/`: the test of the header
    `modules/<tier>/<module>/include/SushiRuntime/<module>/<name>.hpp` is
    `tests/<tier>/<module>/test_<name>.cpp`, and its benchmark `benchmark_<name>.cpp` beside it.
