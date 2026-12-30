@@ -33,7 +33,7 @@ windows_vcpkg = ["hwloc"]
 check_cmd     = ["pkg-config", "--exists", "hwloc"]
 
 [intel-llvm]
-description   = "intel/llvm SYCL toolchain (clang++ -fsycl), the primary SYCL compiler. Fetched as a nightly bundle by hub install."
+description   = "intel/llvm SYCL toolchain (clang++ -fsycl), the primary SYCL compiler. sr setup and hub install fetch the release sushicore pins."
 required      = true
 provides      = "sycl-toolchain"
 linux_apt     = []
@@ -55,7 +55,7 @@ linux_apt     = []
 windows_vcpkg = []
 
 [sushisycl]
-description   = "SushiSYCL, the company's own SYCL implementation. sr setup installs the package of its release, the clang++ it compiles through and, for an NVIDIA GPU, NVIDIA's ptxas and libdevice."
+description   = "SushiSYCL, Sushi Systems' own SYCL implementation. sr setup installs the package of its release, the clang++ it compiles through and, for an NVIDIA GPU, NVIDIA's ptxas and libdevice."
 required      = true
 provides      = "sycl-toolchain"
 linux_apt     = []
@@ -63,7 +63,7 @@ windows_vcpkg = []
 
 [cuda]
 # Ubuntu apt ships nvidia-cuda-toolkit 11.x, which is incompatible with the
-# intel/llvm nightly bundle. sushicore installs the release this machine's cards
+# intel/llvm bundle. sushicore installs the release this machine's cards
 # need from NVIDIA's redistributable archives instead; do not rely on apt here.
 description   = "NVIDIA CUDA toolkit (SYCL nvptx64 backend; arch via SR_CUDA_ARCH, which has no default and is resolved from nvidia-smi). The release is chosen per machine: the newest one the driver runs whose nvcc builds for every card, so Pascal gets 12.x. From NVIDIA's redistributable archives, not Ubuntu apt."
 required      = false
@@ -76,7 +76,7 @@ check_cmd     = ["nvcc", "--version"]
 # The digests are the sha256 PyPI's JSON metadata lists for each file. The other three are what the
 # metadata of intel-opencl-rt and tbb requires; renew the four together.
 [intel-opencl-rt]
-description   = "Intel's OpenCL driver of the processor, which makes it a SYCL device. sr setup downloads it from PyPI where no such driver is present; 119 MB on Windows, 224 MB on Linux."
+description   = "Intel's OpenCL driver of the processor, which makes it a SYCL device. sr setup downloads it from PyPI for a toolchain that needs one where no such driver is present; 119 MB on Windows, 224 MB on Linux."
 required      = false
 linux_apt     = []
 windows_vcpkg = []

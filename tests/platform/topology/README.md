@@ -69,7 +69,9 @@ three. `ADeviceTheFilterExcludesIsNotAskedForKernels` leaves GPUs out and assert
 
 `OneCardUnderTwoBackendsWithOneUUIDIsListedOnce` and `OneCardUnderTwoBackendsAtOnePCIAddressIsListedOnce`
 list one card twice and expect one node, on the native backend. `AMachineWithDuplicateCardsListsEachCardOnce`
-adds a CPU and two cards with no id. `NodesAreSortedByKeyAndNumberedFromZero` checks the order, and
+adds a CPU and two cards with no id. `CardsAreSortedByKeyBeforeTheProcessorAndNumberedFromZero` checks the
+order. `Regression_AProcessorOfTheHostBackendComesAfterEveryCard` puts the processor on the host backend,
+whose key sorts first, and expects it last.
 `KeysAreEqualOverTenStartsWithTheSelectorReordered` probes the same machine ten times with the
 device list rotated and reversed and expects the same names, keys and order.
 

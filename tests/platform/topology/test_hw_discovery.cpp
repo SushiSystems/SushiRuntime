@@ -31,6 +31,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <optional>
 #include <set>
 #include <string>
@@ -455,12 +456,14 @@ TEST(Small_HardwareDiscovery, AMachineWithDuplicateCardsListsEachCardOnce)
     EXPECT_EQ(nodes.size(), 5u);
 }
 
-/** @brief Tests that the nodes come out sorted by key, numbered from zero. */
-TEST(Small_HardwareDiscovery, NodesAreSortedByKeyAndNumberedFromZero)
+/** @brief Tests that the cards come out sorted by key, then the processor, numbered from zero. */
+TEST(Small_HardwareDiscovery, CardsAreSortedByKeyBeforeTheProcessorAndNumberedFromZero)
 {
     const std::vector<HardwareNode> nodes = probe(machine_with_duplicates());
 
-    EXPECT_TRUE(std::is_sorted(nodes.begin(), nodes.end(),
+    ASSERT_FALSE(nodes.empty());
+    EXPECT_EQ(nodes.back().kind, DeviceKind::CPU);
+    EXPECT_TRUE(std::is_sorted(nodes.begin(), std::prev(nodes.end()),
                                [](const HardwareNode& left, const HardwareNode& right)
                                { return left.key < right.key; }));
     EXPECT_EQ(first_unsequential_id(nodes), "");
