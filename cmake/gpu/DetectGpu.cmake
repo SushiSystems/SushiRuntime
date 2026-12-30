@@ -62,12 +62,19 @@ sushiruntime_gpu_declare_vendor(intel IntelGpu IntelToolkit spir64 "")
 # Every vendor answers where its toolkit lives through one function in gpu/locate/,
 # with the operating-system branches inside it. The roots are published for the
 # vendor strategy files, which need them for flags such as intel/llvm's --cuda-path.
+# SR_GPU_CAN_COMPILE_<vendor> says whether kernels can be compiled for the vendor's
+# GPUs: its toolkit was found, or the SYCL toolchain has tools of its own for them.
 foreach(_sr_vendor IN LISTS SR_GPU_VENDORS)
     string(TOUPPER "${_sr_vendor}" _sr_vendor_upper)
     include("${CMAKE_CURRENT_LIST_DIR}/locate/${SR_GPU_LOCATOR_${_sr_vendor}}.cmake")
     cmake_language(CALL sushiruntime_gpu_locate_${_sr_vendor}_toolkit
         _sr_toolkit_root _sr_toolkit_searched)
     set(SR_${_sr_vendor_upper}_TOOLKIT_ROOT "${_sr_toolkit_root}")
+    sushi_sycl_brings_gpu_tools(
+        SR_GPU_CAN_COMPILE_${_sr_vendor} "${SR_GPU_DEVICE_PREFIX_${_sr_vendor}}")
+    if(_sr_toolkit_root)
+        set(SR_GPU_CAN_COMPILE_${_sr_vendor} TRUE)
+    endif()
     list(APPEND _sr_toolkit_search_report "${_sr_vendor}: ${_sr_toolkit_searched}")
 endforeach()
 unset(_sr_vendor_upper)
@@ -106,9 +113,10 @@ endif()
 if(_sr_request STREQUAL "auto")
     # The SYCL CUDA/nvptx and amdgcn passes need the vendor toolkit's device
     # libraries, so a mere driver is not enough: a vendor is requested when its
-    # locator in gpu/locate/ found the toolkit, on whichever operating system.
+    # locator in gpu/locate/ found the toolkit, on whichever operating system, or
+    # when the SYCL toolchain brings what the vendor's kernels are compiled with.
     #
-    # Every toolkit found is requested, not the first one. Finding a toolkit still
+    # Every such vendor is requested, not the first one. Finding a toolkit still
     # proves only that a compiler is installed, so each vendor file runs its own
     # hardware probe and declines when nothing answers; the loop below drops the
     # ones that do. That is what keeps "both toolkits installed, one card present"
@@ -122,12 +130,11 @@ if(_sr_request STREQUAL "auto")
     set(_sr_request "")
 
     foreach(_sr_vendor IN LISTS SR_GPU_VENDORS)
-        string(TOUPPER "${_sr_vendor}" _sr_vendor_upper)
         set(_sr_asked "")
         if(SR_GPU_MACHINE_ARCH_${_sr_vendor})
             set(_sr_asked "${${SR_GPU_MACHINE_ARCH_${_sr_vendor}}}")
         endif()
-        if(SR_${_sr_vendor_upper}_TOOLKIT_ROOT)
+        if(SR_GPU_CAN_COMPILE_${_sr_vendor})
             list(APPEND _sr_request "${_sr_vendor}")
         elseif(_sr_asked)
             string(REPLACE ";" ", " _sr_asked "${_sr_asked}")
@@ -139,7 +146,7 @@ if(_sr_request STREQUAL "auto")
 
     if(_sr_request)
         string(REPLACE ";" ", " _sr_request_report "${_sr_request}")
-        message(STATUS "GPU auto-detect: accelerator toolkits found for ${_sr_request_report}.")
+        message(STATUS "GPU auto-detect: kernels can be compiled for ${_sr_request_report}.")
     else()
         # No accelerator toolkit — build the portable CPU/OpenCL (spir64) path.
         set(_sr_request "cpu")

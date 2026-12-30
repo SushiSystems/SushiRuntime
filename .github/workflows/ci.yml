@@ -28,7 +28,8 @@ env:
   SR_SYCL_TOOLCHAIN: oneapi
   CCACHE_DIR: ${{ github.workspace }}/.ccache
   CCACHE_MAXSIZE: 2G
-  # The runners have no graphics card, so the processor is the one device of every job.
+  # The runners have no graphics card, so every job runs its tests on the processor. The job sushisycl
+  # names a GPU to compile for as well.
   SUSHI_DEVICES: cpu
 
 jobs:
@@ -236,6 +237,10 @@ jobs:
           key: sushisystems-${{ runner.os }}-sushisycl-${{ hashFiles('cli/sushistack.deps.toml', 'cli/pyproject.toml', '.github/constraints.txt') }}
       - name: sr build --distributed
         run: sr build --distributed
+      # A GPU the configure leaves out is a warning there, and an error here.
+      - name: grep -e -fsycl-targets=nvidia_gpu_sm_86 build/*/build.ninja
+        shell: bash
+        run: grep -m 1 -o -e "-fsycl-targets=nvidia_gpu_sm_86[^ ]*" build/*/build.ninja
       # Saved even when a later step fails or times out, so the next run starts warm.
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: always()

@@ -24,7 +24,8 @@ endmacro()
 # sushiruntime_gpu_name_portable_devices(<request>)
 #   Replaces auto in <request> with the vendors of the devices that reach every GPU the SYCL
 #   toolchain supports, or with cpu when it needs none. Each vendor of <request> whose variable states
-#   no architecture gets those of the devices. A vendor whose toolkit is missing stops the configure.
+#   no architecture gets those of the devices. A vendor whose toolkit is missing stops the
+#   configure, unless the toolchain has tools of its own for its GPUs.
 macro(sushiruntime_gpu_name_portable_devices _request)
     sushi_sycl_portable_devices(_sr_pd_devices)
     set(_sr_pd_vendors "")
@@ -41,8 +42,7 @@ macro(sushiruntime_gpu_name_portable_devices _request)
         if(NOT _sr_pd_variable)
             continue()
         endif()
-        string(TOUPPER "${_sr_pd_vendor}" _sr_pd_upper)
-        if(NOT SR_${_sr_pd_upper}_TOOLKIT_ROOT)
+        if(NOT SR_GPU_CAN_COMPILE_${_sr_pd_vendor})
             string(REPLACE ";" "; " _sr_pd_report "${_sr_toolkit_search_report}")
             message(FATAL_ERROR
                 "SR_ANY_MACHINE=ON compiles kernels for ${_sr_pd_vendor} too, and its toolkit was "
