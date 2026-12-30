@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 2026-12-30 — distributed: Fixed a crash on Windows when a sealed link encrypts or decrypts: the cipher's states could lie where a vector instruction cannot read them (`chacha20.cpp`).
 - 2026-12-30 — cmake: Fixed a build on SushiSYCL leaving an NVIDIA GPU out on a machine without the CUDA toolkit, whose `nvcc` SushiSYCL does not run (`DetectGpu.cmake`).
 - 2026-12-30 — cli: Changed `sr setup` to install the intel/llvm release v7.2.1 in place of a nightly, and Intel's OpenCL driver only for a toolchain that needs one (`pyproject.toml`).
 - 2026-12-30 — ci: Added a job that builds and tests SushiRuntime on SushiSYCL, on Linux and Windows (`ci.yml`).
