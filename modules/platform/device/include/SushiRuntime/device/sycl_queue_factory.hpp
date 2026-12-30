@@ -36,6 +36,7 @@
 #include <sycl/sycl.hpp>
 
 #include <SushiRuntime/core/export.hpp>
+#include <SushiRuntime/device/platform_contexts.hpp>
 #include <SushiRuntime/device/queue_factory.hpp>
 #include <SushiRuntime/device/queue_flavour.hpp>
 
@@ -47,7 +48,8 @@ namespace SushiRuntime
          * @brief Builds queues on a list of SYCL devices; every queue rethrows its
          *        asynchronous errors when asked for them.
          *
-         * A device that is neither a CPU nor a GPU needs an in-order plain queue.
+         * A device that is neither a CPU nor a GPU needs an in-order plain queue. A queue built in no
+         * given context is in the factory's own, one per platform, which no other factory shares.
          * @see modules/platform/device/README.md
          */
         class SUSHIRUNTIME_API SYCLQueueFactory final : public QueueFactory
@@ -65,6 +67,9 @@ namespace SushiRuntime
             private:
                 /// @brief Device i of the factory.
                 std::vector<sycl::device> devices_;
+
+                /// @brief The contexts of the queues built in no given one.
+                PlatformContexts contexts_;
         };
     } // namespace Internal::Device
 } // namespace SushiRuntime

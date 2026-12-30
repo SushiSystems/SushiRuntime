@@ -345,11 +345,12 @@ No lock of SushiRuntime takes part. On a loaded machine about 1 in 500 starts of
 test programs stopped so. Start the program again, or leave the CPU device out with
 `ONEAPI_DEVICE_SELECTOR=!opencl:cpu`, under which `tbb12.dll` is not loaded.
 
-**Two `Runtime` objects that replay at once can compute wrong values on intel-llvm.** This defect is not
-fixed yet. When both run the same kernel at the same time and at least one of the two graphs has
-`allow_replay(true)`, a kernel can compute wrong values, and no error is reported. It was seen on Windows on the CPU, through OpenCL, and on an NVIDIA GPU, through CUDA. Let
-such runtimes run in turns until it is fixed: the same graphs, run one runtime after the other, gave
-the right values. Two graphs without replay were not measured.
+**A kernel fails or computes wrong values over memory you allocated through SYCL yourself.** Each
+`Runtime` makes its own SYCL context, one per platform, and USM is valid in the context it was
+allocated in. A `sycl::queue` you make from a device is in the platform's default context, and another
+`Runtime` is in its own, so neither one's memory belongs in this runtime's kernels. Take the memory
+from `runtime.buffer()`, or allocate it with the queue `runtime.advanced().queue(device)` returns
+before you hand it to `Interop::borrow()`. Between two runtimes, copy through the host.
 
 **The process stops in `Runtime::create()` with a message naming two versions.** The loader
 found a shared library of another release. See §5.

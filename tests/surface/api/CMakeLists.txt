@@ -82,6 +82,7 @@ sushiruntime_add_module_tests(
         graph/test_recorder/test_recorder_scratch.cpp
         graph/test_recorder/test_recorder_semantics.cpp
         graph/test_region.cpp
+        graph/plumbing/test_step_driver/test_concurrent_replay.cpp
         graph/plumbing/test_step_driver/test_replay.cpp
         graph/plumbing/test_step_driver/test_run_placement.cpp
         graph/test_recorder/test_registration_index.cpp
@@ -153,6 +154,7 @@ sushiruntime_add_module_tests(
         graph/test_recorder/test_recorder_scratch.cpp
         graph/test_recorder/test_recorder_semantics.cpp
         graph/test_region.cpp
+        graph/plumbing/test_step_driver/test_concurrent_replay.cpp
         graph/plumbing/test_step_driver/test_replay.cpp
         graph/plumbing/test_step_driver/test_run_placement.cpp
         graph/test_recorder/test_registration_index.cpp

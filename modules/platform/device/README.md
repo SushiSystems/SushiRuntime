@@ -9,6 +9,7 @@ The module is internal: its headers are for the other modules of the library and
   compute units). `DeviceQueueSet::devices()` returns it.
 - Every SYCL queue of every device, in one table with four slots per device: in-order or not,
   times profiling or not.
+- The SYCL contexts those queues are in: one per platform, made for this set alone.
 - The routing from a NUMA node to the devices that sit on it.
 
 The set is built once, from a `std::vector<DeviceDescriptor>` and the profiling flag, or from a
@@ -25,8 +26,8 @@ It includes no header of `topology`, `execution`, `scheduler`, `graph`, `memory`
 caller turns whatever it discovered into descriptors; the module never asks the machine what
 devices exist.
 
-The sources are `modules/platform/device/source/device_queue_set.cpp`, `numa_route_table.cpp` and
-`sycl_queue_factory.cpp`.
+The sources are `modules/platform/device/source/device_queue_set.cpp`, `numa_route_table.cpp`,
+`platform_contexts.cpp` and `sycl_queue_factory.cpp`.
 
 ## Public headers
 
@@ -38,6 +39,8 @@ The sources are `modules/platform/device/source/device_queue_set.cpp`, `numa_rou
 | `device/integrated_device.hpp` | `is_integrated()` and `shared_pool_of()` |
 | `device/queue_factory.hpp` | `QueueFactory`, the port the set builds every queue through, and `properties_of()` |
 | `device/sycl_queue_factory.hpp` | `SYCLQueueFactory`, the factory over SYCL devices |
+| `device/platform_contexts.hpp` | `PlatformContexts`, the contexts of a device list, one per platform |
+| `device/equal_groups.hpp` | `number_equal_groups()`, which numbers the groups of equal keys of a list |
 | `device/in_memory_queue_factory.hpp` | `InMemoryQueueFactory`, a factory of host queues that records each build |
 | `device/numa_route_table.hpp` | `NUMARouteTable`, the routes from a NUMA node to its devices, built from NUMA ids alone |
 
@@ -67,7 +70,7 @@ The sources are `modules/platform/device/source/device_queue_set.cpp`, `numa_rou
 
 ### The plain queue
 
-The constructor builds one queue per device in that device's own SYCL context. A device that is
+Each device has one plain queue, in the context the queue factory gives it. A device that is
 neither a CPU nor a GPU gets an in-order queue, because an FPGA or a custom accelerator may not
 support out-of-order queues. When the set is built with `profiling` true, every plain
 queue carries `enable_profiling`, so a profiled run pays no first-use latency.
@@ -80,12 +83,17 @@ carried.
 ### The queue factory
 
 `QueueFactory` answers, per device, whether its plain queue must run in order and which driver
-it reports, and builds a queue of a flavour, in a given context or in its own. The set asks it
+it reports, and builds a queue of a flavour, in a given context or in one it chooses. The set asks it
 for every queue it holds, and builds none at construction: a plain queue on its first use, a
 lazy flavour on its first use in the context of the device's plain queue.
 
 `SYCLQueueFactory` builds on the SYCL devices it was given; a device that is neither a CPU nor a
 GPU needs an in-order plain queue, and every queue rethrows its asynchronous errors when asked.
+A queue built in no given context is in one of the factory's `PlatformContexts`: the factory's devices
+of one platform share a context, made on the first queue that needs it, and no other factory has it.
+So two runtimes of one process share no context, and neither shares one with a `sycl::queue` the
+caller makes, which SYCL puts in the platform's default context. The reason is in
+[the replay design](../../../docs/design/GRAPH_REPLAY/DAG_REPLAY_AND_BATCHING.md#one-sycl-context-per-runtime-and-platform).
 `InMemoryQueueFactory` holds no device: each `make()` builds a queue on the SYCL CPU device
 (`sycl::cpu_selector_v`), or on the first device of a given context, so the queues of two
 devices are two different queues and no accelerator is touched. A queue is a device, so a test

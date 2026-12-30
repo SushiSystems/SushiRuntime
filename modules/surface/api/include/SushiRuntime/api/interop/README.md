@@ -82,7 +82,9 @@ residency unchecked.
 A null token, a null address for a count above 0 and a device index the runtime does not drive
 are rules the caller broke, and stop the process through `SR_VERIFY`. The memory must be reachable
 by every node that names the buffer: host memory for host tasks, USM of the stated residency in the
-context of the stated device for device kernels. The runtime's allocator does not record it, so a
+context of the stated device for device kernels. That context is the runtime's own, so such USM is
+allocated with the queue `AdvancedControls::queue()` returns; memory of a `sycl::queue` the caller
+made, or of another runtime, is in another context. The runtime's allocator does not record it, so a
 task over it runs where its placement says, through `Recorder::task(access, body, placement)` or
 an untracked verb's `On`.
 

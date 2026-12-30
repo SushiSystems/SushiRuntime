@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- 2026-12-30 — device: Fixed silently wrong values on intel-llvm when two `Runtime` objects of a process ran the same kernel at once and one replayed: each now has its own SYCL context per platform (`platform_contexts.cpp`).
+- 2026-12-30 — device: Changed which memory a kernel may read: USM of a `sycl::queue` you made, or of another `Runtime`, is in another context; allocate it with `runtime.advanced().queue(device)` (`INTEGRATION.md`).
+
 ## v0.13.1 — 2026-12-30
 
 - 2026-12-30 — cmake: Improved every `std::atomic` in a Windows build with clang++ 23, which called a function for each load and store: sushicore 0.32.3 compiles with `-mcx16` (`pyproject.toml`).

@@ -66,7 +66,7 @@ namespace SushiRuntime
 
                 /**
                  * @brief Builds one queue of a flavour on a device.
-                 * @param shared_context Context to build in; null gives the queue its own.
+                 * @param shared_context Context to build in; null leaves the choice to the factory.
                  * @pre device < count().
                  */
                 [[nodiscard]] virtual sycl::queue make(std::size_t device, QueueFlavour flavour,

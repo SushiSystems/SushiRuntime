@@ -62,3 +62,32 @@ namespace TestSupport
     /** @brief Runs the QueueFactory contract on a device, the boundary the in-memory factory stands in for. */
     INSTANTIATE_TYPED_TEST_SUITE_P(Medium_SYCLQueueFactory, QueueFactoryContract, ::SYCLFactoryMaker, );
 } // namespace TestSupport
+
+/** @brief Fixture of the context tests, which build queues on the device of the program's queue. */
+class Medium_SYCLQueueFactoryContext : public TestSupport::RuntimeTest
+{
+};
+
+/** @brief Tests that the queues of two factories over one device are in two contexts. */
+TEST_F(Medium_SYCLQueueFactoryContext, TwoFactoriesOverOneDeviceShareNoContext)
+{
+    const sycl::device device = queue().get_device();
+    SYCLQueueFactory first({device});
+    SYCLQueueFactory second({device});
+
+    const sycl::queue built = first.make(0, {}, nullptr);
+    const sycl::queue beside = second.make(0, {}, nullptr);
+
+    EXPECT_FALSE(built.get_context() == beside.get_context());
+}
+
+/** @brief Tests that two queues a factory builds in no given context share the factory's own. */
+TEST_F(Medium_SYCLQueueFactoryContext, TwoBuildsOfOneFactoryShareItsContext)
+{
+    SYCLQueueFactory factory({queue().get_device()});
+
+    const sycl::queue first = factory.make(0, {}, nullptr);
+    const sycl::queue second = factory.make(0, {}, nullptr);
+
+    EXPECT_TRUE(first.get_context() == second.get_context());
+}

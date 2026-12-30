@@ -66,6 +66,24 @@ It is medium because `make()` returns a `sycl::queue`, which the factory builds 
 also checks the factory's record of builds, which builds queues through `make()` (decision 69);
 `Small_InMemoryQueueFactory` checks the in-order list. `Medium_SYCLQueueFactory` runs the same
 contract on the device of the program's queue, the boundary the in-memory factory stands in for.
+`Medium_SYCLQueueFactoryContext` checks the context of a queue built in no given one: two builds of
+one factory share it, and two factories over one device do not.
+
+## test_equal_groups.cpp
+
+Small. Rows of keys and the group of each: an empty list, one key, two equal ones, and lists whose
+equal keys stand apart. The keys stand for the platforms of a device list, so a list with two GPUs
+of one platform is tested on a machine that has one.
+
+## test_platform_contexts.cpp
+
+Medium, on the device of the program's queue. The same device listed twice is two devices of one
+platform.
+
+| Test | What it proves |
+| --- | --- |
+| `TwoDevicesOfOnePlatformShareAContext` | Both positions of a list answer the same context. |
+| `TwoListsOfOneDeviceShareNoContext` | Two lists of one device answer two contexts. |
 
 ## test_numa_route_table.cpp
 

@@ -391,6 +391,19 @@ backends on layer 1; the tests that need a recording skip on those.
 | `AReusedPlanWithChangedCapturesReplaysTheNewWork` | A graph cleared and recorded again before each run, whose two kernels capture a value that changes from run to run, reuses its plan and leaves the chain twin's bytes: the replay runs the new captures, whether it kept, updated or recorded again. |
 | `AReusedPlanWithEqualCapturesLeavesTheBytesOfTheChain` | The same graph recorded with the same captures every run leaves the chain twin's bytes. |
 
+## test_step_driver/test_concurrent_replay.cpp
+
+Medium, on the processor alone. Two runtimes of the test each run 40 new graphs of 64 kernels on a
+thread of their own, and both threads leave every round's start together. All kernels are of one type
+and add the runtime's own step to its own buffer, 1 in one runtime and 1000 in the other, so a kernel
+that ran with the other runtime's arguments leaves a wrong sum. Each runtime runs one graph alone
+first, which prices its replays. Both tests skip where the processor's backend does not replay.
+
+| Test | What it proves |
+| --- | --- |
+| `TwoRuntimesThatRecordAtOnceKeepTheirOwnArguments` | Both runtimes replay, and every word of both buffers holds its own sum. |
+| `ARecordingBesideAnotherRuntimesSubmissionsKeepsItsOwnArguments` | One replays and the other launches on the chain, with the same result. |
+
 ## test_step_driver/test_run_placement.cpp
 
 Small, on a host runtime. A `ScriptedPolicy` answers from a list, one answer per run, and keeps every

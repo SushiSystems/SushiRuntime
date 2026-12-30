@@ -51,7 +51,7 @@ namespace SushiRuntime
         } // namespace
 
         SYCLQueueFactory::SYCLQueueFactory(std::vector<sycl::device> devices)
-            : devices_(std::move(devices))
+            : devices_(std::move(devices)), contexts_(devices_)
         {
         }
 
@@ -86,11 +86,10 @@ namespace SushiRuntime
         sycl::queue SYCLQueueFactory::make(std::size_t device, QueueFlavour flavour,
                                            const sycl::context* shared_context)
         {
-            const sycl::device& target = devices_.at(device);
-            if (shared_context)
-                return sycl::queue(*shared_context, target, rethrow_async_errors,
-                                   properties_of(flavour));
-            return sycl::queue(target, rethrow_async_errors, properties_of(flavour));
+            const sycl::context& context =
+                shared_context ? *shared_context : contexts_.context_of(device);
+            return sycl::queue(context, devices_.at(device), rethrow_async_errors,
+                               properties_of(flavour));
         }
     } // namespace Internal::Device
 } // namespace SushiRuntime
