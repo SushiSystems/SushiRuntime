@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- 2026-12-30 — topology: Fixed the processor being device 0 on a machine with a GPU under SushiSYCL and AdaptiveCpp: it now comes after every GPU and accelerator, as on intel-llvm (`hw_discovery.cpp`).
+
 ## v0.13.0 — 2026-12-29
 
 - 2026-12-29 — docs: Added to the integration guide why a program on Windows can stop while it opens its devices, beside an NVIDIA driver and Intel's OpenCL CPU runtime (`docs/guides/INTEGRATION.md`).

@@ -226,7 +226,7 @@ namespace SushiRuntime
                 return kept;
             }
 
-            /** @brief Gives each candidate its key, sorts them by it and numbers them from zero. */
+            /** @brief Gives each candidate its key and numbers them from zero: cards by key, then processors. */
             std::vector<HardwareNode> keyed_in_order(std::vector<Candidate> candidates)
             {
                 const std::vector<DeviceKey> keys =
@@ -234,8 +234,15 @@ namespace SushiRuntime
 
                 std::vector<std::size_t> order(candidates.size());
                 std::iota(order.begin(), order.end(), std::size_t{0});
-                std::sort(order.begin(), order.end(), [&keys](std::size_t left, std::size_t right)
-                          { return keys[left] < keys[right]; });
+                std::sort(order.begin(), order.end(),
+                          [&](std::size_t left, std::size_t right)
+                          {
+                              const bool left_is_cpu = candidates[left].node.kind == DeviceKind::CPU;
+                              const bool right_is_cpu = candidates[right].node.kind == DeviceKind::CPU;
+                              if (left_is_cpu != right_is_cpu)
+                                  return right_is_cpu;
+                              return keys[left] < keys[right];
+                          });
 
                 std::vector<HardwareNode> nodes;
                 nodes.reserve(candidates.size());

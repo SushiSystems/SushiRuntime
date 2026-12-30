@@ -235,8 +235,8 @@ TEST(Small_HardwareDiscovery, AKeptNodeCarriesTheIdAndClassItWasListedWith)
     const std::vector<HardwareNode> nodes = probe({cpu, accelerator});
 
     ASSERT_EQ(nodes.size(), 2U);
-    EXPECT_EQ(nodes[1].device_id, 7U);
-    EXPECT_EQ(nodes[1].kind, DeviceKind::Accelerator);
+    EXPECT_EQ(nodes[0].device_id, 7U);
+    EXPECT_EQ(nodes[0].kind, DeviceKind::Accelerator);
 }
 
 /** @brief Tests that the GPU-only filter keeps the GPUs of a mixed list and nothing else. */
@@ -263,7 +263,7 @@ TEST(Small_HardwareDiscovery, LogicalIDsAreSequentialOverTheKeptDevices)
         probe({listed("cpu a", DeviceKind::CPU), listed("cpu b", DeviceKind::CPU),
                listed("gpu", DeviceKind::GPU, "0000:01:00.0")});
 
-    EXPECT_EQ(names_of(nodes), (std::vector<std::string>{"cpu a", "gpu"}));
+    EXPECT_EQ(names_of(nodes), (std::vector<std::string>{"gpu", "cpu a"}));
     EXPECT_EQ(first_unsequential_id(nodes), "");
 }
 
@@ -464,6 +464,18 @@ TEST(Small_HardwareDiscovery, NodesAreSortedByKeyAndNumberedFromZero)
                                [](const HardwareNode& left, const HardwareNode& right)
                                { return left.key < right.key; }));
     EXPECT_EQ(first_unsequential_id(nodes), "");
+}
+
+/** @brief Tests that device 0 is a card wherever there is one, whichever backend runs the processor. */
+TEST(Small_HardwareDiscovery, Regression_AProcessorOfTheHostBackendComesAfterEveryCard)
+{
+    DeviceDescriptor cpu = listed("cpu", DeviceKind::CPU);
+    cpu.backend = DeviceBackend::Host;
+
+    const std::vector<HardwareNode> nodes = probe({cpu, gpu_on(DeviceBackend::OpenCL, "card two", 2),
+                                                   gpu_on(DeviceBackend::CUDA, "card one", 1)});
+
+    EXPECT_EQ(names_of(nodes), (std::vector<std::string>{"card one", "card two", "cpu"}));
 }
 
 /** @brief Tests that the keys and the order are equal over ten starts with the device order changed. */

@@ -178,8 +178,9 @@ device is named by its PCI address or its ordinal.
 Devices that share a backend, an id kind and an id take the ordinals 0, 1, 2 in the sorted order
 of their vendor, name, memory size and compute units, never in the order the enumerator listed
 them. The input position decides only between devices equal in all four. Discovery then sorts the
-list by key and numbers it from 0, so the logical ids, and the `DeviceIndex` values built from
-them, do not change when the selector lists the devices in another order.
+cards by key, puts the processors after them and numbers the list from 0. Device 0 is a card wherever
+there is one, on every toolchain. The logical ids, and the `DeviceIndex` values built from them, do
+not change when the selector lists the devices in another order.
 
 #### fp64 is checked at discovery
 
