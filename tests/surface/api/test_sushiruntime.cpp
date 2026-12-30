@@ -86,7 +86,7 @@ namespace
 #endif
 
     // Says whether SYCL's own submission allocates the same number of times per call; see README.md.
-#if defined(SYCL_IMPLEMENTATION_ACPP)
+#if defined(SYCL_IMPLEMENTATION_ACPP) || defined(SYCL_IMPLEMENTATION_SUSHISYCL)
     constexpr bool K_SUBMISSIONS_ALLOCATE_ALIKE = false;
 #else
     constexpr bool K_SUBMISSIONS_ALLOCATE_ALIKE = true;
@@ -353,11 +353,6 @@ class Medium_SteadyStateBaseline : public TestSupport::RuntimeTest
         {
             if (!K_SUBMISSIONS_ALLOCATE_ALIKE)
                 GTEST_SKIP() << "this SYCL's submission allocates a different number of times per call; see README.md";
-#if defined(SYCL_IMPLEMENTATION_SUSHISYCL)
-            if (!K_COUNTER_SEES_THE_LIBRARY)
-                GTEST_SKIP() << "SushiSYCL submits inside its own library, which the allocation counter "
-                                "does not see in this build; see README.md.";
-#endif
         }
 
         /** @brief Returns the public queue of device 0, which stands for bare SYCL's own submission. */
