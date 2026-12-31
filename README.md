@@ -50,14 +50,6 @@ Every build and test in this repository goes through `sr`.
 [the integration guide](docs/guides/INTEGRATION.md) shows how another project links the
 installed package.
 
-## Status
-
-SushiRuntime is at 0.13.2, below 1.0.0, so a MINOR release may break its public interface. The
-graph, the scheduler, the memory tiers and the hardware discovery work on the four SYCL
-toolchains its releases are tested on: intel/llvm, SushiSYCL, AdaptiveCpp and oneAPI. Offload to other
-machines is optional (`sr build --distributed`) and has the limits that
-[the backlog](docs/backlog/README.md) lists, with everything else that is left.
-
 ## Performance
 
 Medians of five processes a row on an NVIDIA GeForce RTX 3080 Ti under Windows 10 (driver CUDA
