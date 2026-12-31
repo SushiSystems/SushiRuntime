@@ -22,7 +22,7 @@ def _option(argv: list[str], flag: str) -> str | None:
 def _ctest(rig, **options) -> list[str]:
     """Runs testing.test over a built Debug tree and returns the one ctest command."""
     built = rig()
-    (built.root / "build" / "default-debug").mkdir(parents=True)
+    (built.root / "build" / "intel-llvm-debug").mkdir(parents=True)
     assert testing.test(surroundings=built.surroundings, **options) == 0
     ctest = [index for index, command in enumerate(built.runner.commands) if built.argv(index)[0] == "ctest"]
     assert len(ctest) == 1
@@ -59,7 +59,7 @@ def test_ctest_keeps_the_compiled_kernels_in_the_tree(rig, monkeypatch):
     monkeypatch.delenv("SYCL_CACHE_PERSISTENT", raising=False)
     monkeypatch.delenv("SYCL_CACHE_DIR", raising=False)
     built = rig()
-    tree = built.root / "build" / "default-debug"
+    tree = built.root / "build" / "intel-llvm-debug"
     tree.mkdir(parents=True)
     assert testing.test(label=None, surroundings=built.surroundings) == 0
     environments = [command.env for index, command in enumerate(built.runner.commands)

@@ -9,7 +9,7 @@ without it joins a SushiHub workspace later without any change.
 You need:
 
 - Git, Python 3.11 or later and CMake 3.29 or later.
-- A SYCL 2020 compiler. `sr setup` installs the default one, the intel/llvm bundle, and
+- A SYCL 2020 compiler. `sr setup` installs the default one, SushiSYCL, and
   [`CLI_GUIDE.md`](../guides/CLI_GUIDE.md), "Requirements", lists the other three.
 - Network access, for the toolchain, hwloc, googletest, the two sibling libraries below and, where the
   toolchain reaches the processor through an OpenCL driver and finds none, Intel's from PyPI.

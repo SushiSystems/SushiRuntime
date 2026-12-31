@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- 2026-12-31 — cli: Changed the default SYCL toolchain from `intel-llvm` to `sushisycl`, which `sr setup` installs; `sr toolchain intel-llvm` keeps the former one (`sushistack.deps.toml`).
+- 2026-12-31 — cli: Changed the name of a build tree from `default-<type>` to `<toolchain>-<type>` and its flags, such as `sushisycl-release-asan`; a tree with the old name is used on (`build_trees.py`).
+
 ## v0.13.2 — 2026-12-30
 
 - 2026-12-30 — device: Fixed silently wrong values on intel-llvm when two `Runtime` objects of a process ran one kernel at once and one replayed, tested on the CPU: each now has its own SYCL context per platform (`platform_contexts.cpp`).

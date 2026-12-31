@@ -101,16 +101,17 @@ mark is emptied only with `--force`; the CLI's own `build/dist` always is.
 
 ## sushiruntime/services/build_trees.py
 
-Each build type has its own tree, `build/default-<type>`: `default-debug`, `default-release` and
-`default-relwithdebinfo`. A toolchain other than intel-llvm is part of the name, as in
-`build/sushisycl-debug` and `build/asan-oneapi-release`, so a switch back finds the objects where it
-left them. The type picks the tree, so switching type recompiles nothing. Debug is the
+A tree is `build/<toolchain>-<type>` with the words of its flags behind it, such as
+`build/intel-llvm-debug`, `build/sushisycl-release` and `build/oneapi-release-asan`, so a switch of the
+toolchain or the type finds the objects where it left them. A tree that an earlier release configured
+without the toolchain or with the flags in front, `default-debug` or `distributed-release`, is used on. The
+type picks the tree, so switching type recompiles nothing. Debug is the
 default for `build`, `test`, `run` and `env`; `bench` and `package` default to Release. `--type`
 picks another tree, and `--build-dir` names a tree outright: `build`, `test` and `package` take it, and
 each refuses a tree another toolchain built.
 
-`--distributed` is part of the tree's name: `build/distributed-<type>`, and
-`build/asan-distributed-release` beside a sanitizer. `build`, `test`, `run`, `bench`, `package` and
+`--distributed` is part of the tree's name: `build/<toolchain>-<type>-distributed`, and
+`build/<toolchain>-release-asan-distributed` beside a sanitizer. `build`, `test`, `run`, `bench`, `package` and
 `clean` take it. A command without it works in the plain tree with the layer off.
 
 `--runs-on any-machine` adds `any-machine` to the name the same way, through sushicore's `PurposeSwitch`
@@ -120,7 +121,7 @@ choose for every command that names nothing.
 
 ### The ASan tree
 
-AddressSanitizer builds go to an isolated `build/asan-release` tree, kept apart from the CUDA
+AddressSanitizer builds go to an isolated `build/<toolchain>-release-asan` tree, kept apart from the CUDA
 trees so that neither clobbers the other. ASan forces CUDA off, because the CUDA Unified Runtime
 adapter's `urVirtualMemReserve` collides with the virtual address range ASan reserves. The
 tree stays a Release build and never sets `SR_THREAD_SANITIZER`; TSan and ASan cannot coexist. For the same reason `sr run --asan`
@@ -204,7 +205,7 @@ reconfigured once so that the tree is known to match the requested configuration
 A build never removes a tree. It refuses one that CMake cannot change in place, and the message says how
 to go on: a tree of another toolchain (`sushicore.toolchain_tree.refuse_another_toolchain`), and a tree
 of another build type or generator, for another source folder, moved from the path it was configured at, or
-a `default-<type>` tree configured with the distributed layer on (`sushicore.tree_guard.refuse_unfit_tree`).
+a plain tree configured with the distributed layer on (`sushicore.tree_guard.refuse_unfit_tree`).
 Changed flags, options, packages and devices are configured in place.
 
 Every configure passes the compile and link launchers of the memory gate

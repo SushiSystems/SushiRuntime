@@ -9,20 +9,20 @@
 SushiRuntime is the SYCL foundation beneath SushiBLAS, SushiAI and SushiEngine, so every build
 inefficiency here hits both SushiRuntime development and every downstream consumer's `pkg-*`
 rebuilds. Existing `.ninja_log` recordings (summing latest recorded durations per edge rather than
-a single clean wall run) show 86.1 CPU-min in `build/default-debug`, 163.7 CPU-min in
-`build/default-release`, and 23.8 to 41.3 CPU-min in `pkg-*` Release builds. The sources before phase
+a single clean wall run) show 86.1 CPU-min in the Debug tree, 163.7 CPU-min in
+the Release tree, and 23.8 to 41.3 CPU-min in `pkg-*` Release builds. The sources before phase
 1 had five defects that explain most of that cost.
 
 1. **Unconditional standalone header checks consume 39% to 47% of every build.**
    `cmake/SushiRuntimeModule.cmake` calls `sushiruntime_add_header_check()` whenever
-   `SR_BUILD_TESTS OR NOT ARG_INTERNAL`. In `build/default-debug`, 476 of 1,210 compiled object
+   `SR_BUILD_TESTS OR NOT ARG_INTERNAL`. In the Debug tree, 476 of 1,210 compiled object
    files (39.3%) are generated `header_check/*.cpp` units. Even in consumer package builds
    (`build/pkg-ff7425502c8c`), 186 of 395 compiled objects (47.1%) are header-check units that never
    enter `sushiruntime.dll`.
 2. **83 to 102 test device units vs. 2 library device units.** The shipped `sushiruntime.dll`
    compiles only 2 device sources (`runtime_probe_kernels.cpp` and `probed_replay_costs.cpp`), yet
-   `default-debug` runs 83 test device compiles (27.6 CPU-min) and 25 device links (184 s), while
-   `default-release` runs 102 test device compiles (44.4 CPU-min) and 31 device links (295 s,
+   the Debug tree runs 83 test device compiles (27.6 CPU-min) and 25 device links (184 s), while
+   the Release tree runs 102 test device compiles (44.4 CPU-min) and 31 device links (295 s,
    `sushiruntime.dll` = 128.3 s).
 3. **Serial SYCL device linking and unconditional executable device links.**
    The SYCL target file sets no `-fsycl-max-parallel-link-jobs` flag, so clang
@@ -37,7 +37,7 @@ a single clean wall run) show 86.1 CPU-min in `build/default-debug`, 163.7 CPU-m
 5. **Duplicated CMake policy, stale launcher path, zero PCH and zero unity test batching.**
    `CMakeLists.txt` requires CMake 3.20 and duplicates `cmake/SushiRuntimeVcpkg.cmake`,
    `cmake/BuildPolicy.cmake` and the SYCL target file instead of
-   `include(SushiBuild)`. `build/default-debug/CMakeCache.txt` points `build_gate.py` at an
+   `include(SushiBuild)`. The Debug tree's `CMakeCache.txt` points `build_gate.py` at an
    installed `site-packages` copy rather than the workspace `sushicore`, and all 997 host compiles
    (395 test host units in Debug, 582 in Release) run without PCH, unity batching or `ccache`.
 

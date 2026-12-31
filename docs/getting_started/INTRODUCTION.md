@@ -17,7 +17,7 @@ git clone https://github.com/SushiSystems/SushiRuntime.git
 cd SushiRuntime
 pip install -e ./cli
 sr setup                          # hwloc, a SYCL toolchain, SushiLog and SushiProfiler
-sr build                          # a Debug build in build/default-debug
+sr build                          # a Debug build in build/<toolchain>-debug
 sr test
 ```
 

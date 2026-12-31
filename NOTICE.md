@@ -12,6 +12,7 @@ code. Every component below is fetched or installed at build time.
 | --- | --- | --- | --- | --- |
 | hwloc | Linked by the runtime; `cmake/Dependencies.cmake`, `[hwloc]` in `cli/sushistack.deps.toml` | https://github.com/open-mpi/hwloc | Not pinned here; vcpkg port 2.11.2 was read | BSD-3-Clause; read from the vcpkg port's `copyright` file |
 | GoogleTest | Tests only, not installed; `find_package(GTest)` in `cmake/SushiRuntimeTests.cmake` | https://github.com/google/googletest | Not pinned here; vcpkg port 1.17.0 was read | BSD-3-Clause, Copyright 2008 Google Inc.; read from the vcpkg port's `copyright` file |
+| SushiSYCL | The default compiler driver and SYCL runtime; `[sushisycl]` in `cli/sushistack.deps.toml` | https://github.com/SushiSystems/SushiSYCL | v0.1.0, which sushicore pins | Apache License 2.0, from its `LICENSE` |
 | intel/llvm SYCL toolchain | Compiler and SYCL runtime; `[intel-llvm]` in `cli/sushistack.deps.toml`, `.config/docker/Dockerfile` | https://github.com/intel/llvm | v7.2.1, which sushicore pins; `.config/docker/Dockerfile` pins `nightly-2026-06-12` | Apache-2.0 WITH LLVM-exception; read from `sycl/LICENSE.TXT` on the upstream `sycl` branch |
 | Unified Runtime | Loaded by the SYCL runtime; ships inside the intel/llvm bundle | https://github.com/intel/llvm, `unified-runtime/` | That of the bundle | Apache-2.0 WITH LLVM-exception; read from `unified-runtime/LICENSE.TXT` at commit `d5f649b7` |
 | AdaptiveCpp | Secondary SYCL toolchain; `[adaptivecpp]` in `cli/sushistack.deps.toml`, `.config/docker/Dockerfile` | https://github.com/AdaptiveCpp/AdaptiveCpp | v24.10.0 | BSD-2-Clause, Copyright The AdaptiveCpp Contributors; read from upstream `LICENSE` at the tag |
@@ -25,7 +26,7 @@ code. Every component below is fetched or installed at build time.
 | Taskflow | The graph runtime comparison's contenders only, header-only, not installed; `applications/benchmarks/graph_runtimes/contenders/` | https://github.com/taskflow/taskflow | Commit `4d760c4` (4.1.0) | MIT, Copyright 2018-2026 Dr. Tsung-Wei Huang; read from the checkout's `LICENSE` |
 | typer | `sr` command line; `cli/pyproject.toml` | https://pypi.org/project/typer/ | `>=0.12`; 0.26.7 was read | MIT; read from the installed package metadata |
 | rich | `sr` command line; `cli/pyproject.toml` | https://pypi.org/project/rich/ | `>=13.0`; 15.0.0 was read | MIT; read from the installed package metadata |
-| sushicore | `sr` command line; `cli/pyproject.toml` | https://github.com/SushiSystems/SushiCore | `>=0.32.4` | Apache-2.0; read from the installed package metadata |
+| sushicore | `sr` command line; `cli/pyproject.toml` | https://github.com/SushiSystems/SushiCore | `>=0.34.0` | Apache-2.0; read from the installed package metadata |
 
 The Python packages those three pull in were not read.
 
@@ -37,6 +38,7 @@ component `sushiruntime_redist`. The default install does not carry them.
 | Binary | Component | Comes from | Licence |
 | --- | --- | --- | --- |
 | `hwloc-15.dll` | hwloc | vcpkg `hwloc` | BSD-3-Clause |
+| `sushisycl.dll`, `sushisycl_backend_*.dll`, in a build with `sushisycl` | SushiSYCL | The SushiSYCL package | Apache License 2.0 |
 | `sycl.dll`, `sycl<N>.dll` | intel/llvm SYCL runtime | The intel/llvm bundle, beside the compiler | Apache-2.0 WITH LLVM-exception |
 | `ur_loader.dll`, `ur_adapter_opencl.dll`, `ur_adapter_level_zero.dll`, `ur_adapter_level_zero_v2.dll`, `ur_win_proxy_loader.dll` | Unified Runtime | The intel/llvm bundle, beside the compiler | Apache-2.0 WITH LLVM-exception |
 

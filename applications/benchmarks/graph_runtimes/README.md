@@ -21,8 +21,8 @@ sr bench graph_runtimes --contenders                   # also raw CUDA, Taskflow
 
 `sr bench` asks each program for its rows with `--list-rows` and the options given, then runs
 every row in a process of its own, with the options that row's line names; Timing says why.
-`--contenders` configures and builds `contenders/` in `build/contenders-release` with nvcc and,
-on Windows, `cl`, then runs each contender program it built the same way. It finds
+`--contenders` configures and builds `contenders/` in `build/<compiler>-release-contenders` with nvcc
+and, on Windows, `cl`, then runs each contender program it built the same way. It finds
 the CUDA toolkit through `cuda_root` in `cli/config.local.toml` or `CUDA_PATH`, a Kokkos
 install through `kokkos_root` or `third_party/kokkos-install` below the SushiSystems home, and a
 Taskflow checkout through `taskflow_root` or `third_party/taskflow`. A missing Kokkos or Taskflow
@@ -41,7 +41,7 @@ is reported and skipped; raw CUDA always builds.
 | `--launch-nodes N` | 16 | A launch of a replay runs as many whole steps as fit in N nodes, and at least one |
 | `--samples N` | 15 | Timed samples per row |
 | `--warmup N` | 30 | Untimed samples before them; a race of three layouts needs 25 of one step |
-| `--csv FILE` | `build/default-release/graph_runtimes.csv` | The result file rows are appended to |
+| `--csv FILE` | `graph_runtimes.csv` in the Release tree | The result file rows are appended to |
 | `--list-rows`, first | | Measures nothing; prints one line per row, the options that run that row alone |
 
 ## The workloads

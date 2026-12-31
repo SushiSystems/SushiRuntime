@@ -19,21 +19,21 @@ K_ROOT = Path("checkout")
 
 
 @pytest.mark.parametrize("build_type, folder", [
-    (BuildType.debug, "default-debug"),
-    (BuildType.release, "default-release"),
-    (BuildType.relwithdebinfo, "default-relwithdebinfo"),
-    (BuildType.asan, "asan-release"),
-    (BuildType.tsan, "tsan-relwithdebinfo"),
+    (BuildType.debug, "intel-llvm-debug"),
+    (BuildType.release, "intel-llvm-release"),
+    (BuildType.relwithdebinfo, "intel-llvm-relwithdebinfo"),
+    (BuildType.asan, "intel-llvm-release-asan"),
+    (BuildType.tsan, "intel-llvm-relwithdebinfo-tsan"),
 ])
 def test_each_build_type_has_its_own_tree(build_type, folder):
-    """The tree of a build type is build/<name>-<type>, and ASan keeps its own name."""
-    assert build_trees.build_tree(K_ROOT, build_type) == K_ROOT / "build" / folder
+    """The tree of a build type is build/<toolchain>-<type>, with the word of a sanitizer behind it."""
+    assert build_trees.build_tree(K_ROOT, build_type, toolchain="intel-llvm") == K_ROOT / "build" / folder
 
 
 @pytest.mark.parametrize("build_type, distributed, folder", [
     (BuildType.debug, False, "sushisycl-debug"),
-    (BuildType.debug, True, "sushisycl-distributed-debug"),
-    (BuildType.asan, False, "asan-sushisycl-release"),
+    (BuildType.debug, True, "sushisycl-debug-distributed"),
+    (BuildType.asan, False, "sushisycl-release-asan"),
 ])
 def test_another_toolchain_has_trees_of_its_own(build_type, distributed, folder):
     """A switch back finds the objects of the first toolchain where it left them."""

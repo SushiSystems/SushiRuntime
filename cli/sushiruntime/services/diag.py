@@ -41,7 +41,7 @@ DIAGNOSTICS = Diagnostics(
 def env_dump(show_all: bool = False, build_type: BuildType = K_DEFAULT_TYPE) -> int:
     """Print the build environment of the tree of *build_type*.
 
-    Each build type has its own tree, and ASan its own ``asan-release`` one, so a
+    Each build type has its own tree, and ASan one of its own too, so a
     sanitized build never shares object files with the ordinary one; asking
     which environment a build ran under therefore has to say *which* build.
     """

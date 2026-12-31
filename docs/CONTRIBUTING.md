@@ -39,9 +39,9 @@ toolchain paths of one machine are kept (`cli/config.local.toml`).
 ## 3. Building and testing a change
 
 ```bash
-sr build                  # Debug, in build/default-debug
-sr build --type release   # Release, in build/default-release
-sr build --type asan      # AddressSanitizer, in the build/asan-release tree
+sr build                  # Debug, in build/<toolchain>-debug
+sr build --type release   # Release, in build/<toolchain>-release
+sr build --type asan      # AddressSanitizer, in build/<toolchain>-release-asan
 sr build --distributed    # also compile the distributed module
 
 sr test                           # small, medium and large

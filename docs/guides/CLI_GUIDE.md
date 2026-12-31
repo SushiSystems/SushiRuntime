@@ -9,12 +9,12 @@ For a first build, read [the introduction](../getting_started/INTRODUCTION.md).
 ## Requirements
 
 - A SYCL 2020 compiler. `sr toolchain` or `-DSUSHI_SYCL_TOOLCHAIN` selects one of four:
-  - `intel-llvm`: `clang++ -fsycl` from an intel/llvm release. The default; the container image
-    builds with a nightly of it.
+  - `sushisycl`: SushiSYCL (`sushisycl++`), which compiles through the `clang++` of the intel/llvm
+    bundle. The default.
+  - `intel-llvm`: `clang++ -fsycl` from an intel/llvm release. The container image builds with a
+    nightly of it.
   - `adaptivecpp`: AdaptiveCpp (`acpp`).
   - `oneapi`: Intel oneAPI DPC++ (`icpx` on Linux, `icx-cl` on Windows).
-  - `sushisycl`: SushiSYCL (`sushisycl++`), which compiles through the `clang++` of the intel/llvm
-    bundle.
 - CMake 3.29 or newer.
 - hwloc.
 - GoogleTest, for the tests.
@@ -89,17 +89,17 @@ command's help ends with examples.
 
 `sr toolchain <name>` records the choice in `cli/config.local.toml`. Every later `sr build`
 passes it to CMake as `-DSUSHI_SYCL_TOOLCHAIN`, derives the compiler from it and works in a tree of
-that toolchain, such as `build/sushisycl-debug`; intel-llvm keeps the plain names.
+that toolchain, `build/<toolchain>-<type>`, such as `build/sushisycl-debug`.
 
 ```bash
 sr toolchain                  # list the toolchains and show which one is active
-sr toolchain intel-llvm       # intel/llvm (clang++ -fsycl), the default
+sr toolchain sushisycl        # SushiSYCL (sushisycl++), the default
+sr toolchain intel-llvm       # intel/llvm (clang++ -fsycl)
 sr toolchain adaptivecpp      # AdaptiveCpp (acpp)
 sr toolchain oneapi           # Intel oneAPI (icpx, icx-cl)
-sr toolchain sushisycl        # SushiSYCL (sushisycl++)
 ```
 
-After `sr toolchain sushisycl`, `sr setup` installs SushiSYCL: the package of its release, the
+For `sushisycl`, `sr setup` installs SushiSYCL: the package of its release, the
 `clang++` it compiles through and, for an NVIDIA GPU, NVIDIA's `ptxas` and libdevice, whose licence it
 asks for. It installs no CUDA toolkit. Its kernels run on the CPU without a further driver, and on the
 GPUs `SR_GPU_BACKEND` resolves.
@@ -118,9 +118,9 @@ environment variable `SR_SYCL_TOOLCHAIN` overrides the recorded choice for one c
 Configures when needed and builds the library, its tests, the examples and the benchmarks.
 
 ```bash
-sr build                  # Debug build (the default), in build/default-debug
-sr build --type release   # Release build, in build/default-release
-sr build --type asan      # AddressSanitizer, in the separate build/asan-release tree, CUDA off
+sr build                  # Debug build (the default), in build/<toolchain>-debug
+sr build --type release   # Release build, in build/<toolchain>-release
+sr build --type asan      # AddressSanitizer, in build/<toolchain>-release-asan, CUDA off
 sr build --distributed    # also compile the distributed module
 sr build --no-test        # skip the test programs (SR_BUILD_TESTS=OFF)
 sr build --jobs 8         # compile with eight parallel jobs
@@ -133,9 +133,10 @@ sr build --force          # on Linux, fall back to clang++/clang when the select
 ```
 
 `--type` (`-t`) takes `debug`, `release`, `relwithdebinfo`, `asan` or `tsan`. Each type builds
-in its own tree, `build/default-<type>`, so switching type recompiles nothing; the `asan` type
-builds into `build/asan-release` with CUDA off, and `tsan` into `build/tsan-relwithdebinfo` on
-Linux. A configure that would give a tree another type than the one cached in it is refused. `test`,
+in its own tree, `build/<toolchain>-<type>`, so switching type recompiles nothing; the `asan` type
+builds into `build/<toolchain>-release-asan` with CUDA off, and `tsan` into
+`build/<toolchain>-relwithdebinfo-tsan` on Linux. A tree that an earlier release configured as
+`default-<type>` or `asan-release` is used on. A configure that would give a tree another type than the one cached in it is refused. `test`,
 `run` and `env` take `--type` too and default to Debug; `bench` and `package` default to Release.
 
 A build compiles for the GPUs whose level in [`sr devices`](#sr-devices) is `build` or above, on Windows and
@@ -147,9 +148,9 @@ a card that is not here: `SUSHI_DEVICES=3080,gfx1200`. `SR_AMD_ARCH` in the envi
 over the choice. `sr build --type asan` compiles for no GPU.
 
 `sr build --runs-on any-machine` compiles for every GPU the SYCL toolchain can reach, in a tree of its own,
-`build/any-machine-<type>`. Neither `sr devices` nor `SR_AMD_ARCH` has a say in it. It compiles each kernel
+`build/<toolchain>-<type>-any-machine`. Neither `sr devices` nor `SR_AMD_ARCH` has a say in it. It compiles each kernel
 once per GPU generation, so it takes longer, and it stops when what a maker's cards need is missing. Only
-`sr package` needs it, and that command packs `build/any-machine-release` unless told otherwise:
+`sr package` needs it, and that command packs `build/<toolchain>-release-any-machine` unless told otherwise:
 
 ```bash
 sr setup --runs-on any-machine   # once: for NVIDIA and for AMD, whatever cards are here
@@ -217,7 +218,7 @@ the test bed.
 ```bash
 sr test --filter 'Small_OffloadGate.*'           # only the cases the GoogleTest filter names
 sr test --type release                           # run the Release tree instead of the Debug one
-sr test --asan                                   # run the build/asan-release tree (--type asan)
+sr test --asan                                   # run the AddressSanitizer tree (--type asan)
 sr test --distributed                            # run against a build made with --distributed
 sr test --module scheduler                       # the tests of one module, whatever their size
 sr test --repeat 50                              # re-run each test up to 50 times, stop on the first failure
@@ -248,7 +249,7 @@ option after `--`.
 
 ## `sr bench`
 
-Runs every `sr_<module>_benchmarks` program in `build/default-release/tests/`, one after another.
+Runs every `sr_<module>_benchmarks` program in `build/<toolchain>-release/tests/`, one after another.
 `--type` picks another tree. A benchmark measures and is not a test, so CTest does not register these
 programs.
 
@@ -263,7 +264,7 @@ instead; what follows `--` goes to its program. `graph_runtimes` appends its row
 `graph_runtimes.csv` in the tree unless the options name a `--csv`. Its program lists the rows the
 options select, and each row runs in a process of its own.
 `--contenders` also configures and builds the scenario's contenders, raw CUDA, Taskflow and
-Kokkos, in `build/contenders-release` and runs each one's rows the same way.
+Kokkos, in `build/<compiler>-release-contenders` and runs each one's rows the same way.
 
 ```bash
 sr bench graph_runtimes                                # SushiRuntime's rows
@@ -314,15 +315,15 @@ sr run sr_distributed_worker --distributed -- --master 127.0.0.1:5555
 ```
 
 `--type` picks the tree the program runs from, Debug by default, and `--asan` runs programs from
-`build/asan-release/`.
+the AddressSanitizer tree.
 
 ## `sr clean` and `sr docs`
 
 ```bash
 sr clean                         # list every build tree and remove none
 sr clean --yes                   # remove every tree, the sanitizer ones included
-sr clean --type debug --yes      # remove build/default-debug only
-sr clean --type asan --yes       # remove build/asan-release only; --type tsan the TSan tree
+sr clean --type debug --yes      # remove the plain Debug tree only
+sr clean --type asan --yes       # remove the ASan tree only; --type tsan the TSan tree
 sr docs        # build the API reference into build/docs/api-site/html
 sr docs bundle --release 1.0.0   # pack the manual and the reference for docs.sushisystems.io
 ```
@@ -389,8 +390,9 @@ sr container run --no-gpu       # omit --gpus all
 ```
 
 The `oneapi` toolchain is opt-in because of its size. After `sr container build --oneapi`,
-`sr toolchain oneapi` and `sr build` work inside the container; the CLI sources
-`/opt/intel/oneapi/setvars.sh`.
+`SR_SYCL_TOOLCHAIN=oneapi sr build` works inside the container; the CLI sources
+`/opt/intel/oneapi/setvars.sh`. The image sets that variable to `intel-llvm`, because it holds no
+SushiSYCL, and the variable wins over `sr toolchain`.
 
 GPU passthrough needs the NVIDIA Container Toolkit on the host.
 
@@ -402,7 +404,7 @@ sr config         # print the resolved configuration and the source of each valu
 sr env            # print the environment cmake, ctest and run subprocesses get
 sr env --all      # every variable, not only the build-relevant ones (-a)
 sr env --type release   # the environment of the Release tree
-sr env --asan     # the environment of the build/asan-release tree
+sr env --asan     # the environment of the AddressSanitizer tree
 ```
 
 ## `sr devices`

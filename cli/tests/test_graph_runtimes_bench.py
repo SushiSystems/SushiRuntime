@@ -53,7 +53,7 @@ K_ROW_TWO = "--workload chain --size 1 --path replay"
 
 def _program_in_tree(built) -> tuple[Path, Path]:
     """Writes sr_graph_runtimes into the rig's Release tree; returns it and the tree."""
-    tree = built.root / "build" / "default-release"
+    tree = built.root / "build" / "intel-llvm-release"
     program = _write_program(tree / "applications" / "benchmarks" / "graph_runtimes",
                              "sr_graph_runtimes")
     return program, tree
@@ -187,7 +187,7 @@ def test_the_contenders_compile_with_the_configured_jobs(rig, tmp_path):
     cuda = tmp_path / "cuda"
     _write_file(cuda / "bin" / "nvcc")
     built = rig(cfg=Config(platform="linux", generator="Ninja", cxx="clang++",
-                           cuda_root=str(cuda), build_jobs=3))
+                           toolchain="intel-llvm", cuda_root=str(cuda), build_jobs=3))
     _program_in_tree(built)
     bench.bench_scenario("graph_runtimes", True, [], surroundings=built.surroundings)
     compile_line = next(command.argv for command in built.runner.commands

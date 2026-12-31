@@ -133,7 +133,8 @@ def rig(tmp_path, monkeypatch) -> Callable[..., Rig]:
 
         surroundings = Surroundings(
             console=console, runner=runner, root=root,
-            cfg=cfg or Config(platform="linux", generator="Ninja", cxx="clang++"),
+            cfg=cfg or Config(platform="linux", generator="Ninja", cxx="clang++",
+                              toolchain="intel-llvm"),
             provision_packages=packages)
         if capture_code or capture_output:
             runner.script(capture_code, (capture_output,))

@@ -36,8 +36,8 @@ vcpkg_triplet = "x64-windows"
 # cmake_exe    = "C:/Users/<you>/scoop/shims/cmake.exe"
 # ctest_exe    = "C:/Users/<you>/scoop/shims/ctest.exe"
 # rc_exe       = "C:/Program Files (x86)/Windows Kits/10/bin/<ver>/x64/rc.exe"
-# SYCL toolchains installed by `sr setup` or `hub install` (intel-llvm is the default):
-#   llvm_root  = intel/llvm bundle root holding bin/clang++.exe (intel-llvm)
+# SYCL toolchains installed by `sr setup` or `hub install` (sushisycl is the default):
+#   llvm_root  = intel/llvm bundle root holding bin/clang++.exe (sushisycl, intel-llvm)
 #   acpp_exe   = AdaptiveCpp's acpp launcher (adaptivecpp)
 #   sushisycl_root = the prefix SushiSYCL is installed in (sushisycl)
 # llvm_root    = "<SUSHISTACK_HOME>/dependencies/toolchains/llvm-sycl"

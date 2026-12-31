@@ -20,7 +20,7 @@
 #
 #   version, url, sha256   The file an installer downloads, per platform, with its digest.
 #
-# Toolchains with empty package lists (intel-llvm, adaptivecpp, oneapi, sushisycl, cuda) are
+# Toolchains with empty package lists (sushisycl, intel-llvm, adaptivecpp, oneapi, cuda) are
 # not apt/vcpkg ports — `hub install` fetches them with its toolchain installer.
 # They appear here so the dependency picture is complete and `hub`
 # report them as the runtime's dependencies.
@@ -32,8 +32,15 @@ linux_apt     = ["libhwloc-dev"]
 windows_vcpkg = ["hwloc"]
 check_cmd     = ["pkg-config", "--exists", "hwloc"]
 
+[sushisycl]
+description   = "SushiSYCL, Sushi Systems' own SYCL implementation and the default SYCL compiler. sr setup installs the package of its release, the clang++ it compiles through and, for an NVIDIA GPU, NVIDIA's ptxas and libdevice."
+required      = true
+provides      = "sycl-toolchain"
+linux_apt     = []
+windows_vcpkg = []
+
 [intel-llvm]
-description   = "intel/llvm SYCL toolchain (clang++ -fsycl), the primary SYCL compiler. sr setup and hub install fetch the release sushicore pins."
+description   = "intel/llvm SYCL toolchain (clang++ -fsycl). sr setup and hub install fetch the release sushicore pins."
 required      = true
 provides      = "sycl-toolchain"
 linux_apt     = []
@@ -49,13 +56,6 @@ check_cmd     = ["acpp", "--version"]
 
 [oneapi]
 description   = "Intel oneAPI DPC++ compiler (icx/icpx) — heavy third SYCL toolchain (several GB)."
-required      = true
-provides      = "sycl-toolchain"
-linux_apt     = []
-windows_vcpkg = []
-
-[sushisycl]
-description   = "SushiSYCL, Sushi Systems' own SYCL implementation. sr setup installs the package of its release, the clang++ it compiles through and, for an NVIDIA GPU, NVIDIA's ptxas and libdevice."
 required      = true
 provides      = "sycl-toolchain"
 linux_apt     = []

@@ -15,6 +15,7 @@ from pathlib import Path
 
 import pytest
 from sushicore.cli_console import LazyConsole
+from sushicore.provision.config import K_DEFAULT_TOOLCHAIN
 from typer.testing import CliRunner
 
 from sushiruntime import cli, config
@@ -127,10 +128,10 @@ def test_env_keeps_its_own_asan_flag(flag, tmp_path, monkeypatch):
     """`sr env --asan` reads the environment of the sanitizer tree, with --all or without."""
     _checkout(tmp_path, monkeypatch)
     assert CliRunner().invoke(app, ["env", flag, "--asan"]).exit_code == 0
-    assert (tmp_path / "build" / "asan-release").is_dir()
+    assert (tmp_path / "build" / f"{K_DEFAULT_TOOLCHAIN}-release-asan").is_dir()
 
 
-def _demo_tree(built, name: str = "default-debug") -> None:
+def _demo_tree(built, name: str = "intel-llvm-debug") -> None:
     """Makes the Debug tree *name* of the rig checkout and an executable called demo in it."""
     tree = built.root / "build" / name
     tree.mkdir(parents=True)
@@ -142,19 +143,19 @@ def _demo_tree(built, name: str = "default-debug") -> None:
 def test_run_distributed_hands_the_program_only_its_own_arguments(rig):
     """`sr run --distributed` runs from the distributed tree and adds nothing to the command."""
     built = rig()
-    _demo_tree(built, "distributed-debug")
+    _demo_tree(built, "intel-llvm-debug-distributed")
     result = CliRunner().invoke(
         app, ["run", "demo", "--distributed", "--", "--port", "5555"], obj=built.surroundings)
     assert result.exit_code == 0, result.output
     program, *arguments = built.argv()
-    assert Path(program).parent.name == "distributed-debug"
+    assert Path(program).parent.name == "intel-llvm-debug-distributed"
     assert arguments == ["--port", "5555"]
 
 
 def test_run_without_the_flag_does_not_look_in_the_distributed_tree(rig):
     """`sr run` finds no program that only the distributed tree holds."""
     built = rig()
-    _demo_tree(built, "distributed-debug")
+    _demo_tree(built, "intel-llvm-debug-distributed")
     result = CliRunner().invoke(app, ["run", "demo"], obj=built.surroundings)
     assert result.exit_code == 1
     assert built.runner.commands == []
@@ -166,7 +167,7 @@ def _examples_tree(built) -> None:
     examples.mkdir(parents=True)
     (examples / "CMakeLists.txt").write_text("add_executable(demo demo.cpp)\n", encoding="utf-8")
     _demo_tree(built)
-    tree = built.root / "build" / "default-debug"
+    tree = built.root / "build" / "intel-llvm-debug"
     (tree / ("zeta_tests.exe" if os.name == "nt" else "zeta_tests")).write_text("", encoding="utf-8")
     for program in tree.iterdir():
         program.chmod(0o755)

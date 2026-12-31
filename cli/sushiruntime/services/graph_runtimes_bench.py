@@ -15,9 +15,10 @@ from pathlib import Path
 from typing import final
 
 from sushicore.build_admission import hardware_threads
-from sushicore.build_tree import tree_dir
+from sushicore.compiler_name import compiler_name
 from sushicore.job_resolution import resolve_jobs
 from sushicore.provision import home
+from sushicore.tree_name import TreeName
 
 from ..config import Config
 from ..env import load_build_env
@@ -34,8 +35,8 @@ K_SUSHIRUNTIME_PROGRAM = "sr_graph_runtimes"
 K_CONTENDER_PROGRAMS = ("raw_cuda_graph_runtimes", "taskflow_graph_runtimes",
                         "kokkos_graph_runtimes")
 
-#: The contenders' tree is build/contenders-<type>.
-K_CONTENDER_TREE = "contenders"
+#: The word of the contenders' tree, a CMake project of its own in build/<compiler>-<type>-contenders.
+K_CONTENDER_WORD = "contenders"
 
 #: The result file rows go to when the options name none, below SushiRuntime's tree.
 K_RESULTS = "graph_runtimes.csv"
@@ -73,6 +74,12 @@ def find_contender_toolchain(cfg: Config, environment: dict[str, str],
     taskflow = _first_present(cfg.expand(cfg.taskflow_root), roots, K_TASKFLOW_CHECKOUT,
                               Path("taskflow") / "taskflow.hpp")
     return ContenderToolchain(nvcc, kokkos, taskflow)
+
+
+def contender_tree(root: Path, cmake_build_type: str, is_windows: bool) -> Path:
+    """Return the contenders' tree; its compiler is cl on Windows and CMake's default elsewhere."""
+    compiler = compiler_name("", is_windows=is_windows)
+    return TreeName(compiler, cmake_build_type, features=(K_CONTENDER_WORD,)).directory(root)
 
 
 def contender_configure_arguments(cmake: str, cfg: Config, source: Path, tree: Path,
@@ -178,7 +185,7 @@ class GraphRuntimesBench:
             return None
         for name, found in (("Kokkos", toolchain.kokkos), ("Taskflow", toolchain.taskflow)):
             ws.console.info(f"{name}: {found if found else 'not found, skipped'}")
-        tree = tree_dir(ws.root, K_CONTENDER_TREE, self._cmake_build_type)
+        tree = contender_tree(ws.root, self._cmake_build_type, cfg.is_windows)
         environment = load_build_env(cfg, ws.root, tree)
         source = ws.root / K_GRAPH_RUNTIMES / "contenders"
         if ws.driver.needs_configure(tree, "Ninja", root=source):

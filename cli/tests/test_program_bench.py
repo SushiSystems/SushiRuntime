@@ -16,7 +16,7 @@ from sushiruntime.services import bench
 
 def _program_in_tree(built) -> Path:
     """Writes sr_cluster_transfer into the rig's distributed Release tree and returns it."""
-    folder = (built.root / "build" / "distributed-release" / "applications" / "benchmarks" /
+    folder = (built.root / "build" / "intel-llvm-release-distributed" / "applications" / "benchmarks" /
               "cluster_transfer")
     folder.mkdir(parents=True)
     program = folder / ("sr_cluster_transfer" + (".exe" if os.name == "nt" else ""))

@@ -42,8 +42,8 @@ from .services import packaging as packaging_svc
 from .services import run as run_svc
 from .services import testing as testing_svc
 from .services.build_trees import (
-    K_BENCH_TYPE, K_DEFAULT_TREE, K_DEFAULT_TYPE, K_PACKAGE_TYPE, K_PURPOSE_SWITCH,
-    K_TREE_VARIANTS, BuildType, build_tree)
+    K_BENCH_TYPE, K_DEFAULT_TYPE, K_PACKAGE_TYPE, K_PURPOSE_SWITCH, K_TREE_CATALOG,
+    BuildType)
 from .services.surroundings import Surroundings
 from .services.testing import Label
 
@@ -117,7 +117,7 @@ register_devices_command(
     "build",
     rich_help_panel=K_PROJECT,
     epilog="sr build\n"
-           "sr build --type release  # The Release tree, build/default-release\n"
+           "sr build --type release  # The Release tree, build/<toolchain>-release\n"
            "sr build --jobs 8  # Compile with eight parallel jobs\n"
            "sr build --keep-going  # Show the errors of independent sources in one run\n"
            "sr build --report  # Time and memory per kind of build edge\n"
@@ -130,12 +130,12 @@ def build(
     type: BuildType = typer.Option(
         K_DEFAULT_TYPE, "--type", "-t", case_sensitive=False,
         help="Build type; each type has its own tree under build/. "
-             "'asan' uses an isolated build/asan-release tree (CUDA off); 'tsan' builds "
-             "ThreadSanitizer into build/tsan-relwithdebinfo."),
+             "'asan' uses the isolated build/<toolchain>-release-asan (CUDA off); 'tsan' builds "
+             "ThreadSanitizer into build/<toolchain>-relwithdebinfo-tsan."),
     distributed: bool = typer.Option(
         False, "--distributed",
         help="Build the master-worker distributed layer, in a tree of its own: "
-             "build/distributed-<type>."),
+             "build/<toolchain>-<type>-distributed."),
     runs_on: Optional[Purpose] = runs_on_option("build"),
     force: bool = typer.Option(
         False, "--force",
@@ -191,7 +191,7 @@ def test(
         help="Run the tests of one module (its folder name); replaces --label."),
     type: BuildType = _tree_option(K_DEFAULT_TYPE, "the tests run from"),
     asan: bool = typer.Option(
-        False, "--asan", help="Run the build/asan-release tree; the same as --type asan."),
+        False, "--asan", help="Run the AddressSanitizer tree; the same as --type asan."),
     repeat: int = typer.Option(
         0, "--repeat", "-r", min=0,
         help="Re-run each test up to N times, stopping on the first failure "
@@ -276,7 +276,7 @@ def run(
     type: BuildType = _tree_option(K_DEFAULT_TYPE, "the executable is run from"),
     asan: bool = typer.Option(
         False, "--asan",
-        help="Run binaries from the build/asan-release tree; the same as --type asan."),
+        help="Run binaries from the AddressSanitizer tree; the same as --type asan."),
 ):
     """Run a built executable. Args after `--` are forwarded to it."""
     raise typer.Exit(
@@ -328,10 +328,7 @@ def package(
 
 register_clean_command(
     app, lambda ctx: _surroundings(ctx) or Surroundings(), program="sr", panel=K_PROJECT,
-    names={None: K_DEFAULT_TREE}, variants=K_TREE_VARIANTS,
-    build_types=[BuildType.debug.value, BuildType.release.value, BuildType.relwithdebinfo.value],
-    type_trees={build_type.value: build_tree(Path(), build_type).name
-                for build_type in (BuildType.asan, BuildType.tsan)},
+    catalog=K_TREE_CATALOG,
     toolchains=ToolchainTrees(DEFAULT_REGISTRY.names(), lambda target: target.cfg.toolchain))
 
 
@@ -437,14 +434,14 @@ register_diagnostic_commands(
     epilog="sr env\n"
            "sr env --all  # Every variable, not just the build-relevant ones\n"
            "sr env --type release  # The Release tree's environment\n"
-           "sr env --asan  # The build/asan-release tree's environment",
+           "sr env --asan  # The AddressSanitizer tree's environment",
 )
 def env(
     all: bool = typer.Option(
         False, "--all", "-a", help="Show every variable, not just build-relevant ones."),
     type: BuildType = _tree_option(K_DEFAULT_TYPE, "whose environment is printed"),
     asan: bool = typer.Option(
-        False, "--asan", help="Inspect the build/asan-release tree's environment."),
+        False, "--asan", help="Inspect the AddressSanitizer tree's environment."),
 ):
     """Print the environment cmake/ctest/run subprocesses execute under."""
     raise typer.Exit(diag_svc.env_dump(show_all=all, build_type=_tree_type(type, asan)))

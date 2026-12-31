@@ -77,7 +77,7 @@ def test_the_run_dirs_lead_the_search_path_of_the_build(rig):
     """The build puts the package folders first on the path and records them for test and run."""
     built = rig()
     assert build.build(BuildType.release, surroundings=built.surroundings) == 0
-    tree = built.root / "build" / "default-release"
+    tree = built.root / "build" / "intel-llvm-release"
     compile_env = built.runner.commands[-1].env
     assert compile_env["LD_LIBRARY_PATH"].split(os.pathsep)[0] == K_LOG_LIB
     assert library_packages.read_run_dirs(tree) == [K_LOG_LIB]
@@ -86,7 +86,7 @@ def test_the_run_dirs_lead_the_search_path_of_the_build(rig):
 def test_the_recorded_run_dirs_lead_the_search_path_of_a_later_run(rig, monkeypatch):
     """A later run finds the package folders ahead of what the shell already had."""
     built = rig()
-    tree = built.root / "build" / "default-release"
+    tree = built.root / "build" / "intel-llvm-release"
     library_packages.record_run_dirs(tree, [K_LOG_LIB])
     monkeypatch.setenv("LD_LIBRARY_PATH", "/old")
     env = run_environment.run_environment(built.surroundings.cfg, built.root, tree)

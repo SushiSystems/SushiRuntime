@@ -32,7 +32,7 @@ RUN apt-get update && apt-get install -y curl ca-certificates && \
 
 # intel/llvm nightly SYCL bundle — a pre-built, vendor-neutral clang++ -fsycl
 # toolchain with CUDA + OpenCL backends. This is the `intel-llvm` toolchain the
-# image builds with — the project's primary, tested path.
+# image builds with.
 ARG INTEL_LLVM_DATE=2026-06-12
 RUN wget -q \
     https://github.com/intel/llvm/releases/download/nightly-${INTEL_LLVM_DATE}/sycl_linux.tar.gz \
@@ -82,7 +82,7 @@ ENV PATH="/opt/adaptivecpp/bin:$PATH"
 # configured above for the OpenCL CPU runtime, so this only adds the compiler
 # package. It installs under /opt/intel/oneapi; the `sr` CLI sources its
 # setvars.sh automatically (cli/config.toml [tool.linux] oneapi_root) so
-# `sr toolchain oneapi && sr build` works with no extra steps.
+# `SR_SYCL_TOOLCHAIN=oneapi sr build` works with no extra steps.
 ARG WITH_ONEAPI=0
 RUN if [ "$WITH_ONEAPI" = "1" ]; then \
         apt-get update && \
@@ -123,14 +123,15 @@ RUN /usr/bin/python3 -m pip install --no-cache-dir --upgrade pip setuptools whee
     printf "alias sr='/usr/bin/python3 -m sushiruntime'\nalias sushiruntime='/usr/bin/python3 -m sushiruntime'\n" >> ~/.bashrc
 
 # The image is a ready build/run *environment*, not a pre-built artifact: both
-# toolchains (intel-llvm primary, AdaptiveCpp secondary) plus the deps and the
+# toolchains (intel-llvm and AdaptiveCpp) plus the deps and the
 # `sr` CLI are installed. Build on demand inside the container — there is no point
 # baking a build into the image:
-#   sr toolchain intel-llvm   # or: adaptivecpp
-#   sr build
-# The default toolchain is intel-llvm; switch with `sr toolchain`. The oneAPI
-# toolchain (icpx) is available only when the image was built with WITH_ONEAPI=1
-# (`sr docker build --oneapi`); then `sr toolchain oneapi && sr build`
-# works (the CLI sources /opt/intel/oneapi/setvars.sh on its own).
+#   sr build                                  # with intel-llvm, set below
+#   SR_SYCL_TOOLCHAIN=adaptivecpp sr build    # with AdaptiveCpp
+# The variable is set because the default toolchain, SushiSYCL, is not in the image.
+# The oneAPI toolchain (icpx) is available only when the image was built with
+# WITH_ONEAPI=1 (`sr container build --oneapi`); then SR_SYCL_TOOLCHAIN=oneapi works
+# (the CLI sources /opt/intel/oneapi/setvars.sh on its own).
+ENV SR_SYCL_TOOLCHAIN=intel-llvm
 
 CMD ["/bin/bash"]

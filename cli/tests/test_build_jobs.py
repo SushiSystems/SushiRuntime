@@ -17,7 +17,8 @@ from sushiruntime.services.build_trees import BuildType
 
 pytestmark = pytest.mark.medium
 
-K_FIVE_JOBS = Config(platform="linux", generator="Ninja", cxx="clang++", build_jobs=5)
+K_FIVE_JOBS = Config(platform="linux", generator="Ninja", cxx="clang++",
+                     toolchain="intel-llvm", build_jobs=5)
 
 
 def _parallel(argv: list[str]) -> str | None:
@@ -54,7 +55,7 @@ def test_build_takes_the_build_jobs_key_when_no_jobs_are_given(rig):
 def test_the_build_jobs_key_is_the_most_a_test_run_takes(rig):
     """The key bounds a run given no --jobs; free memory may lower it further."""
     built = rig(cfg=K_FIVE_JOBS)
-    (built.root / "build" / "default-debug").mkdir(parents=True)
+    (built.root / "build" / "intel-llvm-debug").mkdir(parents=True)
     assert testing.test(label=None, surroundings=built.surroundings) == 0
     assert any("default 5" in text for text in built.console.texts("info"))
 
