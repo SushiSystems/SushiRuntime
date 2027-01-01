@@ -255,7 +255,7 @@ flags to these options.
 
 | CMake option | Default | Effect |
 | --- | --- | --- |
-| `SUSHI_SYCL_TOOLCHAIN` | That of a package found first, else the one the compiler belongs to, else `intel-llvm` | The SYCL toolchain: `intel-llvm`, `adaptivecpp`, `oneapi` or `sushisycl`. sushicore declares it, and `sr` always passes it |
+| `SUSHI_SYCL_TOOLCHAIN` | That of a package found first, else the one the compiler belongs to, else `sushisycl` | The SYCL toolchain: `intel-llvm`, `adaptivecpp`, `oneapi` or `sushisycl`. sushicore declares it, and `sr` always passes it |
 | `SR_GPU_BACKEND` | `auto` | The GPU backend: `auto`, `cuda`, `rocm`, `intel`, `cpu` or `none` |
 | `SR_CUDA_ARCH` | none | CUDA compute capabilities, one (`86`) or a list (`61;86`). intel-llvm and oneAPI compile one image for the oldest of a list, SushiSYCL one for each |
 | `SR_AMD_ARCH` | none | AMD GPU ISAs, one (`gfx1030`) or a list (`gfx1030;gfx1100`) |
