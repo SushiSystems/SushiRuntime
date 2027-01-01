@@ -38,12 +38,12 @@
 /** @brief Expands to the major version of the headers being compiled against. */
 #define SUSHIRUNTIME_VERSION_MAJOR 0
 /** @brief Expands to the minor version of the headers being compiled against. */
-#define SUSHIRUNTIME_VERSION_MINOR 13
+#define SUSHIRUNTIME_VERSION_MINOR 14
 /** @brief Expands to the patch version of the headers being compiled against. */
-#define SUSHIRUNTIME_VERSION_PATCH 2
+#define SUSHIRUNTIME_VERSION_PATCH 0
 
 /** @brief Expands to the dotted version of the headers being compiled against, as a literal. */
-#define SUSHIRUNTIME_VERSION_STRING "0.13.2"
+#define SUSHIRUNTIME_VERSION_STRING "0.14.0"
 
 /**
  * @brief Encodes a major, minor and patch version as one integer.
